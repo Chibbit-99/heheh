@@ -247,7 +247,7 @@ function TimerPanel({ state, now, todayTotal, onToggle, update }: { state: Study
           </Select>
         </div>
       )}
-      <Button variant="primary" className="h-10 min-w-40 px-6 text-sm" onClick={onToggle} disabled={state.subjects.length === 0}>
+      <Button variant="primary" size="lg" className="min-w-40" onClick={onToggle} disabled={state.subjects.length === 0}>
         {busy ? <Square aria-hidden size={13} strokeWidth={2.25} /> : <Play aria-hidden size={15} strokeWidth={2} />}
         {busy ? 'Stop' : subject ? `Start ${subject.name}` : 'Start'}
       </Button>
@@ -297,7 +297,7 @@ function SubjectRow({ subject, today, share, running, update }: { subject: Study
           <Pencil size={12} strokeWidth={1.75} />
         </IconButton>
         {removing ? (
-          <Button variant="ghost" className="h-7 px-2 text-danger" onClick={() => void update(api().invoke('study:subject-remove', subject.id))}>
+          <Button variant="ghost" size="sm" className="text-danger" onClick={() => void update(api().invoke('study:subject-remove', subject.id))}>
             Remove?
           </Button>
         ) : (
@@ -319,7 +319,7 @@ function Activities({ state, bySubjectToday, update }: { state: StudyState; bySu
       <div className="flex items-center justify-between gap-3 px-5 pt-4 pb-2">
         <h2 className="text-md font-semibold tracking-[-0.01em]">Activities</h2>
         {!adding && (
-          <Button variant="ghost" className="h-7 px-2" onClick={() => setAdding(true)}>
+          <Button variant="ghost" size="sm" onClick={() => setAdding(true)}>
             <Plus aria-hidden size={13} strokeWidth={2} />
             Add activity
           </Button>
@@ -864,7 +864,6 @@ export function FocusPage() {
     <>
       <header className="flex flex-wrap items-end justify-between gap-4">
         <div className="flex flex-col gap-2">
-          <span className="text-xs text-text-muted">Focus</span>
           <h1 className="text-display leading-[1.1] font-semibold tracking-[-0.035em] max-[720px]:text-xl">Focus timer</h1>
           <p className="text-sm text-text-muted">Time what you focus on: work, study, writing or practice. It adds up the day and pauses itself when you step away.</p>
           <p className="flex flex-wrap items-center gap-x-3 gap-y-1 text-2xs text-text-faint">

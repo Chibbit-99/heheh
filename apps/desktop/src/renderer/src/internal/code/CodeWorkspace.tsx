@@ -28,6 +28,9 @@ import {
   Monitor,
   Minus,
   MoreHorizontal,
+  PenLine,
+  RotateCcw,
+  FileCode,
   Move,
   PanelRight,
   Plug,
@@ -46,7 +49,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, cx, IconButton, Input } from '@scbrowser/ui'
+import { Button, Checkbox, cx, IconButton, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Notice, Spinner, Textarea } from '@scbrowser/ui'
 import {
   CODE_CHAT_PREFIX,
   CODER_BUILTIN_COMMANDS,
@@ -83,14 +86,16 @@ import {
   type CoderToolName,
   type CoderWorktree,
   type CoderGitState,
-  WHATS_NEW
+  WHATS_NEW,
+  parseTestRun,
+  type TestRun
 } from '@scbrowser/shared'
 import { api } from '../api'
 import { ReplyMarkdown, Thinking } from '../../shared/ReplyContent'
 import { AiNetworkHelp } from '../../shared/AiNetworkHelp'
-import { applyEvent, emptyState, savedItems, sessionMarkdown, shortDuration, shortTokens, type CodeState, type Item } from './codeState'
-import { AgentCard, Checklist, CopyButton, ReasoningBlock, Spinner, useElapsed } from './CodeParts'
-import { Composer, effortLabel, type ModelPick, type SendPayload } from './Composer'
+import { applyEvent, emptyState, savedItems, sessionHtml, sessionMarkdown, shortDuration, shortTokens, type CodeState, type Item } from './codeState'
+import { AgentCard, Checklist, CONTEXT_SHADES, CopyButton, ReasoningBlock, useElapsed } from './CodeParts'
+import { Composer, effortLabel, ModelRows, type ModelPick, type SendPayload } from './Composer'
 import { SessionPanel, type CodeWhere, type PanelTab } from './SessionPanel'
 import { CloudCard } from './CloudCard'
 import { CloneCard, CloneIcon, SetupCard } from './ProjectStart'
@@ -180,20 +185,48 @@ function splitSummary(summary: string): [string, string] {
 }
 
 function ToolState({ ok }: { ok: boolean | null }) {
-  if (ok === null) return <span role="status" aria-label="Running" className="size-3 shrink-0 animate-spin rounded-full border-2 border-border-strong border-t-accent" />
+  if (ok === null) return <Spinner label="Running" />
   if (ok) return <Check aria-label="Done" size={12} strokeWidth={2} className="shrink-0 text-text-faint" />
   return <X aria-label="Failed" size={12} strokeWidth={2} className="shrink-0 text-danger" />
 }
 
 /** Undoing one step at a time, reached from each step's row. */
-const StepActions = createContext<{ undo: (id: string, redo: boolean) => void; busy: boolean } | null>(null)
+const StepActions = createContext<{ undo: (id: string, redo: boolean) => void; busy: boolean; send: (task: string) => void } | null>(null)
+
+/** What a test command found, read from its output: counts, the failing names, and a way to fix them. */
+function TestResults({ run }: { run: TestRun }) {
+  const actions = useContext(StepActions)
+  const parts = [run.passed && `${run.passed} passed`, run.failed && `${run.failed} failed`, run.skipped && `${run.skipped} skipped`].filter(Boolean).join(' · ')
+  return (
+    <div role="status" aria-label="Test results" className="ml-[22px] flex flex-col gap-1.5 rounded-md border border-border px-2.5 py-2 text-xs">
+      <div className="flex min-h-6 items-center gap-2">
+        {run.failed ? <X aria-hidden size={13} strokeWidth={2} className="shrink-0 text-danger" /> : <Check aria-hidden size={13} strokeWidth={2} className="shrink-0 text-success" />}
+        <span className="tabular-nums">{parts || 'No tests ran'}</span>
+        {run.failed > 0 && actions && !actions.busy && (
+          <Button variant="ghost" size="sm" className="ml-auto" onClick={() => actions.send(`Fix the failing ${run.failed === 1 ? 'test' : 'tests'}${run.failures.length ? `: ${run.failures.join(', ')}` : ''}. Run them again to check.`)}>
+            Fix {run.failed === 1 ? 'it' : 'them'}
+          </Button>
+        )}
+      </div>
+      {run.failures.length > 0 && (
+        <ul className="flex flex-col gap-0.5 pl-[21px] font-mono text-2xs text-text-muted">
+          {run.failures.map((name) => (
+            <li key={name} className="truncate" title={name}>
+              {name}
+            </li>
+          ))}
+        </ul>
+      )}
+    </div>
+  )
+}
 
 /** Undo, or Redo once undone, shown on a step that changed files while nothing is working. */
 function UndoStep({ item }: { item: ToolItem }) {
   const actions = useContext(StepActions)
   if (!actions || !item.undoable || item.ok !== true || actions.busy) return null
   return item.undone ? (
-    <Button variant="ghost" className="h-6 px-1.5 text-2xs" onClick={() => actions.undo(item.id, true)}>
+    <Button variant="ghost" size="sm" onClick={() => actions.undo(item.id, true)}>
       Redo
     </Button>
   ) : (
@@ -203,21 +236,59 @@ function UndoStep({ item }: { item: ToolItem }) {
   )
 }
 
+/** Each step's verb while it runs and once it's done, so the log reads as what happened. */
+const TENSES: Record<string, [string, string]> = {
+  Read: ['Reading', 'Read'],
+  List: ['Listing', 'Listed'],
+  Write: ['Writing', 'Wrote'],
+  Edit: ['Editing', 'Edited'],
+  Delete: ['Deleting', 'Deleted'],
+  Find: ['Looking for', 'Looked for'],
+  Search: ['Searching', 'Searched'],
+  Run: ['Running', 'Ran'],
+  Fetch: ['Fetching', 'Fetched'],
+  Move: ['Moving', 'Moved'],
+  Use: ['Using', 'Used'],
+  Format: ['Formatting', 'Formatted'],
+  Hook: ['Running hook', 'Ran hook'],
+  Diagnostics: ['Checking the code', 'Checked the code'],
+  Preview: ['Using the preview', 'Used the preview'],
+  Tabs: ['Looking at tabs', 'Looked at tabs'],
+  Github: ['Looking at GitHub', 'Looked at GitHub'],
+  Lsp: ['Asking the language server', 'Asked the language server'],
+  Skill: ['Loading a skill', 'Loaded a skill'],
+  Output: ['Checking a job', 'Checked a job'],
+  Kill: ['Stopping a job', 'Stopped a job']
+}
+
+/** "Run npm test" as "Running npm test" or "Ran npm test"; anything it doesn't know stays as it is. */
+export function stepWords(summary: string, running: boolean): [string, string] {
+  const [verb, rest] = splitSummary(summary)
+  const tenses = TENSES[verb]
+  const target = verb === 'List' && (rest === '.' || rest === './') ? 'the project folder' : rest
+  if (!tenses) return [verb, target]
+  const said = tenses[running ? 0 : 1]
+  // "Search the web for x" and "Search for x" keep their own words after the verb.
+  return [said, target]
+}
+
 function ToolRow({ item, onStop }: { item: ToolItem; onStop?: (id: string) => void }) {
   const [open, setOpen] = useState(false)
   const Icon = TOOL_ICONS[item.tool] ?? SquareTerminal
-  const [verb, target] = splitSummary(item.summary)
   const running = item.ok === null
+  const [verb, target] = stepWords(item.summary, running)
   const live = running && item.live
+  // A finished test command shows what it found, so nobody has to read the output for it.
+  const tests = useMemo(() => (item.tool === 'run' && !running && item.output ? parseTestRun(item.output) : null), [item.tool, item.output, running])
   return (
     <div className="group/tool flex flex-col gap-1">
-      <div className="flex h-6.5 min-w-0 items-center gap-1">
-        <button type="button" aria-expanded={open} disabled={!item.output} onClick={() => setOpen(!open)} className="group flex h-6.5 max-w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs text-text-muted transition-colors enabled:hover:bg-surface-hover">
+      <div className="flex h-7 min-w-0 items-center gap-1">
+        <button type="button" aria-expanded={item.output ? open : undefined} disabled={!item.output} onClick={() => setOpen(!open)} className="group flex h-7 max-w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs text-text-muted transition-colors enabled:hover:bg-surface-hover">
+          <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint transition-transform', open && 'rotate-90', !item.output && 'opacity-0')} />
           <Icon aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
           <span className={cx('shrink-0 text-text', item.undone && 'text-text-faint line-through')}>{verb}</span>
           <span className={cx('min-w-0 truncate font-mono text-2xs', item.undone && 'line-through')}>{target}</span>
           {item.undone && <span className="shrink-0 text-2xs text-text-faint">Undone</span>}
-          <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint opacity-0 transition group-hover:opacity-100', open && 'rotate-90 opacity-100')} />
           {!item.undone && <ToolState ok={item.ok} />}
         </button>
         <UndoStep item={item} />
@@ -228,6 +299,7 @@ function ToolRow({ item, onStop }: { item: ToolItem; onStop?: (id: string) => vo
         )}
       </div>
       {live && <Detail text={live} diff={false} tail />}
+      {tests && <TestResults run={tests} />}
       {open && item.output && <Detail text={item.output} diff={false} />}
     </div>
   )
@@ -317,14 +389,14 @@ function ToolGroup({ tools, onStop, helpers }: { tools: ToolItem[]; onStop: (id:
   if (tools.length === 1) return <StepRow item={tools[0]!} onStop={onStop} helpers={helpers} />
   return (
     <div className="flex flex-col gap-0.5">
-      <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className="flex h-6.5 max-w-full min-w-0 items-center gap-2 self-start rounded-md px-1.5 text-left text-xs text-text-muted transition-colors hover:bg-surface-hover">
+      <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className="flex h-7 max-w-full min-w-0 items-center gap-2 self-start rounded-md px-1.5 text-left text-xs text-text-muted transition-colors hover:bg-surface-hover">
         <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint transition-transform', open && 'rotate-90')} />
         <span className="min-w-0 truncate">{describeTools(tools)}</span>
         {failed > 0 && <span className="shrink-0 text-danger">{failed} failed</span>}
         {running && <ToolState ok={null} />}
       </button>
       {open && (
-        <div className="ml-3 flex flex-col gap-0.5 border-l border-border pl-2">
+        <div className="ml-[13px] flex flex-col gap-0.5 border-l border-border pl-1.5">
           {tools.map((tool) => (
             <StepRow key={tool.id} item={tool} onStop={onStop} helpers={helpers} />
           ))}
@@ -336,33 +408,43 @@ function ToolGroup({ tools, onStop, helpers }: { tools: ToolItem[]; onStop: (id:
 
 const APPROVAL_ICONS = { change: FilePen, command: SquareTerminal, tool: Plug }
 
+/** "Run a command in /home/me/project" as "Run a command in project": the folder's name is enough. */
+export const shortSummary = (summary: string) => summary.replace(/ in ((?:[A-Za-z]:)?[\\/][^\s]*?)[\\/]?$/, (_, path: string) => ` in ${path.split(/[\\/]/).filter(Boolean).at(-1) ?? path}`)
+
 function ApprovalCard({ item, onAnswer }: { item: Extract<Item, { kind: 'approval' }>; onAnswer: (answer: CoderAnswer) => void }) {
   const pending = item.answer === null
   if (!pending) {
     return (
-      <div className="flex h-6.5 min-w-0 items-center gap-2 px-1.5 text-xs text-text-muted">
+      <div className="flex h-7 min-w-0 items-center gap-2 px-1.5 text-xs text-text-muted">
         <X aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
         <span className="shrink-0">Declined</span>
-        <span className="min-w-0 truncate font-mono text-2xs">{item.type === 'command' ? item.detail : item.summary}</span>
+        <span className="min-w-0 truncate font-mono text-2xs">{item.type === 'command' ? item.detail : shortSummary(item.summary)}</span>
       </div>
     )
   }
   const Icon = APPROVAL_ICONS[item.type] ?? Plug
   const yes = item.type === 'command' ? 'Run' : item.type === 'change' ? 'Apply change' : 'Allow'
   return (
-    <div role="group" aria-label={item.summary} className="flex flex-col gap-2 rounded-lg border border-border-strong bg-surface p-2.5">
-      <div className="flex items-center gap-2 px-0.5 text-sm font-medium">
+    <div role="group" aria-label={item.summary} className="flex flex-col gap-2.5 rounded-lg border border-border-strong bg-surface p-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
         <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-        <span className="min-w-0 truncate">{item.summary}</span>
+        <span title={item.summary} className="min-w-0 truncate">
+          {shortSummary(item.summary)}
+        </span>
       </div>
       <Detail text={item.detail} diff={item.type === 'change'} />
       <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {item.rule && (
+          <p className="mr-auto min-w-0 text-2xs text-text-faint">
+            Always allow saves <code className="font-mono text-text-muted">{item.rule}</code> for this project
+          </p>
+        )}
         <Button variant="ghost" onClick={() => onAnswer('deny')}>
           Decline
         </Button>
         {item.rule ? (
-          <Button onClick={() => onAnswer('always')} title="Saved for this project. You can remove it in Terra Code settings.">
-            Always allow <code className="max-w-48 truncate font-mono text-2xs">{item.rule}</code> here
+          <Button aria-label={`Always allow ${item.rule} here`} onClick={() => onAnswer('always')} title="Saved for this project. You can remove it in Terra Code settings.">
+            Always allow
           </Button>
         ) : (
           item.always && <Button onClick={() => onAnswer('always')}>{item.always}</Button>
@@ -397,7 +479,7 @@ function JobsBar({ jobs, onStop }: { jobs: CoderJob[]; onStop: (id: number) => v
               <div className="flex min-w-0 items-center gap-2">
                 <span className="shrink-0 text-2xs text-text-faint tabular-nums">{job.id}</span>
                 <code className="min-w-0 flex-1 truncate font-mono text-2xs">{job.command}</code>
-                <Button variant="ghost" onClick={() => onStop(job.id)}>
+                <Button variant="ghost" size="sm" onClick={() => onStop(job.id)}>
                   Stop
                 </Button>
               </div>
@@ -425,14 +507,14 @@ function ChangesBar({ files, git, busy, onReview, onCommit }: { files: CoderChan
       <span className="text-success">+{added}</span>
       <span className="text-danger">−{removed}</span>
       <span className="ml-auto flex items-center gap-0.5">
+        <Button variant="ghost" size="sm" onClick={onReview}>
+          Review
+        </Button>
         {git && (
-          <Button variant="ghost" disabled={busy} onClick={onCommit}>
+          <Button size="sm" disabled={busy} onClick={onCommit}>
             Commit
           </Button>
         )}
-        <Button variant="ghost" onClick={onReview}>
-          Review
-        </Button>
       </span>
     </section>
   )
@@ -442,7 +524,8 @@ function ChangesBar({ files, git, busy, onReview, onCommit }: { files: CoderChan
  * Commits the session's changes with a message the quick model writes first, which the person can
  * change, and can go straight on to push them or open a pull request.
  */
-function CommitCard({ session, git, pushByDefault, onDone, onCancel }: { session: string; git: CoderGitState | null; pushByDefault: boolean; onDone: (note: string, next: 'push' | 'pr' | null) => void; onCancel: () => void }) {
+function CommitCard({ session, git, files, pushByDefault, onDone, onCancel }: { session: string; git: CoderGitState | null; /** The session's changes, each one ticked to go in this commit. */ files: CoderChange[]; pushByDefault: boolean; onDone: (note: string, next: 'push' | 'pr' | null) => void; onCancel: () => void }) {
+  const [picked, setPicked] = useState<Set<string>>(() => new Set(files.map((file) => file.path)))
   const [message, setMessage] = useState('')
   const [writing, setWriting] = useState(true)
   const [branch, setBranch] = useState('')
@@ -465,7 +548,7 @@ function CommitCard({ session, git, pushByDefault, onDone, onCancel }: { session
     setBusy(true)
     setError(null)
     void api()
-      .invoke('coder:commit', session, message, onBranch ? branch : null, all, force)
+      .invoke('coder:commit', session, message, onBranch ? branch : null, all, force, all || picked.size === files.length ? null : [...picked])
       .then(
         (head) => onDone(`Committed ${head}.`, next),
         (failure: Error) => {
@@ -475,31 +558,36 @@ function CommitCard({ session, git, pushByDefault, onDone, onCancel }: { session
       )
   }
   return (
-    <section aria-label="Commit" className="flex flex-col gap-2 rounded-lg border border-border-strong bg-surface p-2.5">
-      <div className="flex items-center gap-2 px-0.5 text-sm font-medium">
+    <section aria-label="Commit" className="flex flex-col gap-2.5 rounded-lg border border-border-strong bg-surface p-3">
+      <div className="flex items-center gap-2 text-sm font-medium">
         <GitCommitHorizontal aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
         Commit
       </div>
-      <textarea
-        aria-label="Commit message"
-        value={message}
-        placeholder={writing ? 'Writing a message…' : 'What changed, and why'}
-        onChange={(e) => setMessage(e.target.value)}
-        rows={3}
-        className="resize-none rounded-md border border-border bg-field px-2.5 py-1.5 font-mono text-xs outline-none placeholder:text-text-faint focus:border-border-strong"
-      />
-      <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-0.5 text-xs text-text-muted">
-        <label className="flex items-center gap-1.5">
-          <input type="checkbox" checked={onBranch} onChange={(e) => setOnBranch(e.target.checked)} className="accent-(--sc-accent)" />
+      <Textarea aria-label="Commit message" value={message} placeholder={writing ? 'Writing a message…' : 'What changed, and why'} onChange={(e) => setMessage(e.target.value)} rows={3} className="resize-none font-mono text-xs" />
+      <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+        <Checkbox checked={onBranch} onChange={setOnBranch}>
           On a new branch
-        </label>
-        {onBranch && <Input aria-label="Branch name" value={branch} placeholder="feature/name" onChange={(e) => setBranch(e.target.value)} className="h-6.5 w-44 font-mono text-xs" />}
-        <label className="flex items-center gap-1.5">
-          <input type="checkbox" checked={all} onChange={(e) => setAll(e.target.checked)} className="accent-(--sc-accent)" />
+        </Checkbox>
+        {onBranch && <Input aria-label="Branch name" value={branch} placeholder="feature/name" onChange={(e) => setBranch(e.target.value)} className="h-7 w-44 font-mono text-xs" />}
+        <Checkbox checked={all} onChange={setAll}>
           Include changes made outside this session
-        </label>
+        </Checkbox>
       </div>
-      {error && <p className="px-0.5 text-xs text-danger">{error}</p>}
+      {files.length > 1 && !all && (
+        <ul aria-label="Files to commit" className="sc-scroll-quiet flex max-h-36 flex-col gap-1.5 overflow-y-auto rounded-md border border-border px-2.5 py-2">
+          {files.map((file) => (
+            <li key={file.path} className="flex min-w-0 items-center gap-2">
+              <Checkbox checked={picked.has(file.path)} onChange={(on) => setPicked((current) => new Set(on ? [...current, file.path] : [...current].filter((path) => path !== file.path)))} className="min-w-0 flex-1">
+                <span className="block truncate font-mono text-2xs">{file.path}</span>
+              </Checkbox>
+              <span className="shrink-0 text-2xs tabular-nums">
+                <span className="text-success">+{file.added}</span> <span className="text-danger">−{file.removed}</span>
+              </span>
+            </li>
+          ))}
+        </ul>
+      )}
+      {error && <p className="text-xs text-danger">{error}</p>}
       <div className="flex justify-end gap-1.5">
         <Button variant="ghost" onClick={onCancel}>
           Cancel
@@ -519,7 +607,7 @@ function CommitCard({ session, git, pushByDefault, onDone, onCancel }: { session
             Commit and push
           </Button>
         )}
-        <Button variant="primary" disabled={busy || !message.trim() || (onBranch && !branch.trim())} onClick={() => submit(false, canPush && pushByDefault ? 'push' : null)}>
+        <Button variant="primary" disabled={busy || !message.trim() || (onBranch && !branch.trim()) || (!all && files.length > 0 && picked.size === 0)} onClick={() => submit(false, canPush && pushByDefault ? 'push' : null)}>
           {canPush && pushByDefault ? 'Commit and push' : 'Commit'}
         </Button>
       </div>
@@ -633,12 +721,14 @@ function DiffRows({ rows, startLine, path, comments, onComment, onRemove }: { ro
 function HunkView({ hunk, busy, onDecide, children }: { hunk: CoderHunk; busy: boolean; onDecide: (decision: CoderDecision) => void; children: ReactNode }) {
   return (
     <div className="overflow-hidden rounded-md border border-border">
-      <div className="flex h-8 items-center gap-1 border-b border-border bg-surface pr-1 pl-2.5 text-2xs text-text-faint">
+      <div className="flex h-9 items-center gap-1 border-b border-border bg-surface pr-1 pl-2.5 text-2xs text-text-faint">
         <span className="mr-auto tabular-nums">Line {hunk.line}</span>
-        <Button variant="ghost" disabled={busy} onClick={() => onDecide('reject')}>
+        <Button variant="ghost" size="sm" disabled={busy} onClick={() => onDecide('reject')}>
+          <Undo2 aria-hidden size={12} strokeWidth={1.75} />
           Put back
         </Button>
-        <Button variant="ghost" disabled={busy} onClick={() => onDecide('accept')}>
+        <Button size="sm" disabled={busy} onClick={() => onDecide('accept')}>
+          <Check aria-hidden size={12} strokeWidth={2} />
           Keep
         </Button>
       </div>
@@ -687,74 +777,89 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
       setError(cleanError(failure instanceof Error ? failure.message : 'Not every change could be kept.'))
     }
   }
+  // With one file there's nothing to pick between, so the list steps aside.
+  const many = files.length > 1
+  const back = (
+    <IconButton size="sm" label="Back to the conversation" onClick={onClose}>
+      <ArrowLeft size={14} strokeWidth={1.75} />
+    </IconButton>
+  )
   return (
     <div role="region" aria-label="Review changes" className="flex min-h-0 flex-1">
-      <div className="flex w-64 shrink-0 flex-col border-r border-border">
-        <div className="flex h-10 shrink-0 items-center gap-1 px-2">
-          <IconButton size="sm" label="Back to the conversation" onClick={onClose}>
-            <ArrowLeft size={14} strokeWidth={1.75} />
-          </IconButton>
-          <h2 className="text-sm font-medium">Review</h2>
-          <span className="ml-auto pr-1 text-2xs text-text-faint tabular-nums">{files.length}</span>
-        </div>
-        <ul className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
-          {files.map((file) => {
-            const Icon = STATUS_ICONS[file.status]
-            return (
-              <li key={file.path}>
-                <button type="button" aria-current={file.path === path} onClick={() => setChosen(file.path)} className={cx('flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors', file.path === path ? 'bg-surface-hover' : 'hover:bg-surface-hover')}>
-                  <Icon aria-label={file.status} size={13} strokeWidth={1.75} className={cx('shrink-0', file.status === 'created' ? 'text-success' : file.status === 'deleted' ? 'text-danger' : 'text-text-muted')} />
-                  <span dir="rtl" title={file.path} className="min-w-0 flex-1 truncate text-left font-mono text-2xs">
-                    {file.path}
-                  </span>
-                  {comments.some((comment) => comment.path === file.path) && (
-                    <span className="flex shrink-0 items-center gap-0.5 text-2xs text-text-muted tabular-nums">
-                      <MessageSquare aria-hidden size={10} strokeWidth={2} />
-                      {comments.filter((comment) => comment.path === file.path).length}
+      {many && (
+        <div className="flex w-64 shrink-0 flex-col border-r border-border">
+          <div className="flex h-11 shrink-0 items-center gap-1 px-2">
+            {back}
+            <h2 className="text-sm font-medium">Review</h2>
+            <span className="ml-auto pr-1 text-2xs text-text-faint tabular-nums">{files.length} files</span>
+          </div>
+          <ul className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto px-1.5 pb-1.5">
+            {files.map((file) => {
+              const Icon = STATUS_ICONS[file.status]
+              return (
+                <li key={file.path}>
+                  <button type="button" aria-current={file.path === path} onClick={() => setChosen(file.path)} className={cx('flex h-7 w-full min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs transition-colors', file.path === path ? 'bg-surface-active' : 'hover:bg-surface-hover')}>
+                    <Icon aria-label={file.status} size={13} strokeWidth={1.75} className={cx('shrink-0', file.status === 'created' ? 'text-success' : file.status === 'deleted' ? 'text-danger' : 'text-text-muted')} />
+                    <span dir="rtl" title={file.path} className="min-w-0 flex-1 truncate text-left font-mono text-2xs">
+                      {file.path}
                     </span>
-                  )}
-                </button>
-              </li>
-            )
-          })}
-        </ul>
-        <div className="flex shrink-0 items-center gap-1 border-t border-border p-1.5">
-          {confirming ? (
-            <>
-              <Button variant="ghost" onClick={() => setConfirming(false)}>
-                Cancel
-              </Button>
-              <Button
-                variant="primary"
-                className="ml-auto"
-                onClick={() => {
-                  setConfirming(false)
-                  void api().invoke('coder:undo', session).then((count) => onChange([], `Put ${count} ${count === 1 ? 'file' : 'files'} back as they were.`), (failure: Error) => setError(cleanError(failure.message)))
-                }}
-              >
-                Put all back
-              </Button>
-            </>
-          ) : (
-            <>
-              <Button variant="ghost" disabled={busy} onClick={() => setConfirming(true)}>
-                <Undo2 aria-hidden size={13} strokeWidth={1.75} />
-                Undo all
-              </Button>
-              <Button variant="ghost" className="ml-auto" disabled={busy} onClick={() => void keepAll()}>
-                Keep all
-              </Button>
-            </>
-          )}
+                    {comments.some((comment) => comment.path === file.path) && (
+                      <span className="flex shrink-0 items-center gap-0.5 text-2xs text-text-muted tabular-nums">
+                        <MessageSquare aria-hidden size={10} strokeWidth={2} />
+                        {comments.filter((comment) => comment.path === file.path).length}
+                      </span>
+                    )}
+                    <span className="shrink-0 text-2xs tabular-nums">
+                      <span className="text-success">+{file.added}</span> <span className="text-danger">−{file.removed}</span>
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+          </ul>
+          <div className="flex shrink-0 items-center gap-1 border-t border-border p-2">
+            {confirming ? (
+              <>
+                <span className="min-w-0 flex-1 truncate px-1 text-2xs text-text-muted">Put every file back?</span>
+                <Button variant="ghost" size="sm" onClick={() => setConfirming(false)}>
+                  Cancel
+                </Button>
+                <Button
+                  variant="primary"
+                  size="sm"
+                  onClick={() => {
+                    setConfirming(false)
+                    void api().invoke('coder:undo', session).then((count) => onChange([], `Put ${count} ${count === 1 ? 'file' : 'files'} back as they were.`), (failure: Error) => setError(cleanError(failure.message)))
+                  }}
+                >
+                  Put all back
+                </Button>
+              </>
+            ) : (
+              <>
+                <Button variant="ghost" size="sm" disabled={busy} onClick={() => setConfirming(true)}>
+                  <Undo2 aria-hidden size={12} strokeWidth={1.75} />
+                  Put all back
+                </Button>
+                <Button variant="primary" size="sm" className="ml-auto" disabled={busy} onClick={() => void keepAll()}>
+                  <Check aria-hidden size={12} strokeWidth={2} />
+                  Keep all
+                </Button>
+              </>
+            )}
+          </div>
         </div>
-      </div>
+      )}
       <div className="flex min-w-0 flex-1 flex-col">
-        <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-2 pl-4">
-          <span className="min-w-0 flex-1 truncate font-mono text-xs">{path}</span>
-          <Button variant="ghost" disabled={busy} onClick={() => decide(null, 'reject')}>
+        <div className="flex h-11 shrink-0 items-center gap-1 border-b border-border pr-2 pl-2">
+          {!many && back}
+          <span title={path ?? undefined} className="min-w-0 flex-1 truncate px-1.5 font-mono text-xs">
+            {path}
+          </span>
+          <Button variant="ghost" size="sm" disabled={busy} onClick={() => decide(null, 'reject')}>
             Put back file
           </Button>
-          <Button variant="ghost" disabled={busy} onClick={() => decide(null, 'accept')}>
+          <Button variant={many ? 'secondary' : 'primary'} size="sm" disabled={busy} onClick={() => decide(null, 'accept')}>
             Keep file
           </Button>
         </div>
@@ -783,10 +888,10 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
               {comments.length} {comments.length === 1 ? 'comment' : 'comments'}
               {new Set(comments.map((comment) => comment.path)).size > 1 && <span className="text-text-muted"> in {new Set(comments.map((comment) => comment.path)).size} files</span>}
             </span>
-            <Button variant="ghost" onClick={() => setComments([])}>
+            <Button variant="ghost" size="sm" onClick={() => setComments([])}>
               Clear
             </Button>
-            <Button variant="primary" onClick={() => onSendComments(commentsTask(comments))}>
+            <Button variant="primary" size="sm" onClick={() => onSendComments(commentsTask(comments))}>
               Send to Terra Code
             </Button>
           </div>
@@ -796,50 +901,72 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
   )
 }
 
-/** A finished plan, to start as it is or after changing it, asking first or not. */
+/**
+ * A finished plan as one thing to approve, as Claude's desktop app shows one: its steps inside the
+ * card, then Edit, Start asking first and Start along the bottom.
+ */
 function PlanCard({ plan, onStart }: { plan: string; onStart: (mode: 'ask' | 'edits', text: string) => void }) {
   const [editing, setEditing] = useState(false)
   const [text, setText] = useState(plan)
   useEffect(() => setText(plan), [plan])
   return (
-    <section aria-label="Plan ready" className="flex flex-col gap-2 rounded-lg border border-border-strong bg-surface p-2">
-      <div className="flex flex-wrap items-center gap-x-2 gap-y-1.5 pl-1">
+    <section aria-label="Plan ready" className="flex flex-col overflow-hidden rounded-lg border border-border-strong bg-surface">
+      <div className="flex items-center gap-2 border-b border-border px-3 py-2.5">
         <ListChecks aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
-        <span className="text-sm font-medium">Plan ready</span>
-        <span className="min-w-0 flex-1 truncate text-xs text-text-muted">{editing ? 'Change it, then start' : 'Start it, or change it first'}</span>
-        <div className="ml-auto flex items-center gap-1.5">
-          {!editing && (
-            <Button variant="ghost" onClick={() => setEditing(true)}>
-              Edit plan
-            </Button>
-          )}
-          <Button disabled={!text.trim()} onClick={() => onStart('ask', text)} title="Ask before each change and command">
-            Start, asking first
-          </Button>
-          <Button variant="primary" disabled={!text.trim()} onClick={() => onStart('edits', text)} title="Make changes without asking; commands still ask">
-            Start
-          </Button>
-        </div>
+        <span className="text-sm font-medium">Plan</span>
+        <span className="min-w-0 flex-1 truncate text-xs text-text-faint">{editing ? 'Change it, then start' : 'Nothing has changed yet'}</span>
       </div>
-      {editing && (
-        <textarea
-          aria-label="Plan"
-          value={text}
-          onChange={(e) => setText(e.target.value)}
-          rows={Math.min(16, Math.max(5, text.split('\n').length + 1))}
-          className="resize-y rounded-md border border-border bg-field px-2.5 py-2 text-xs leading-relaxed outline-none focus:border-border-strong"
-        />
+      {editing ? (
+        <div className="p-3">
+          <Textarea aria-label="Plan" value={text} onChange={(e) => setText(e.target.value)} rows={Math.min(16, Math.max(5, text.split('\n').length + 1))} className="w-full text-xs" />
+        </div>
+      ) : (
+        <div className="sc-scroll-quiet max-h-[50vh] overflow-y-auto px-3 py-2.5 text-sm select-text">
+          <ReplyMarkdown text={text} onOpenLink={(href) => void api().invoke('browser:open', href)} />
+        </div>
       )}
+      <div className="flex flex-wrap items-center justify-end gap-1.5 border-t border-border bg-bg/40 px-3 py-2">
+        {!editing && (
+          <Button variant="ghost" size="sm" className="mr-auto" onClick={() => setEditing(true)}>
+            Edit plan
+          </Button>
+        )}
+        <Button size="sm" disabled={!text.trim()} onClick={() => onStart('ask', text)} title="Ask before each change and command">
+          Start, asking first
+        </Button>
+        <Button variant="primary" size="sm" disabled={!text.trim()} onClick={() => onStart('edits', text)} title="Make changes without asking; commands still ask">
+          Start
+        </Button>
+      </div>
     </section>
   )
 }
 
 /** What the person sent, with a way back to just before it. */
-function TaskBubble({ item, canRewind, onRewind }: { item: Extract<Item, { kind: 'task' }>; canRewind: boolean; onRewind: (what: 'both' | 'code' | 'conversation') => void }) {
+function TaskBubble({ item, canRewind, onRewind, onRetryWith }: { item: Extract<Item, { kind: 'task' }>; canRewind: boolean; onRewind: (what: 'both' | 'code' | 'conversation') => void; /** For the last message: undo it and put it back in the box with another model chosen. */ onRetryWith?: (model: ModelPick | null) => void }) {
   const [confirming, setConfirming] = useState(false)
   return (
     <div className="group/task ml-auto flex max-w-[85%] flex-col items-end gap-1">
       <div className="flex items-start gap-1">
+        {onRetryWith && !confirming && (
+          <Menu
+            label="Try again with"
+            align="end"
+            className="mt-1 opacity-0 group-hover/task:opacity-100 focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100"
+            trigger={(props) => (
+              <IconButton size="sm" label="Try again with another model" {...props}>
+                <RotateCcw size={12} strokeWidth={1.75} />
+              </IconButton>
+            )}
+          >
+            {(close) => (
+              <>
+                <MenuLabel>Puts files and the conversation back to before this message, then offers it again with the model you pick</MenuLabel>
+                <ModelRows pick={undefined} onPick={(pick) => (close(), onRetryWith(pick))} />
+              </>
+            )}
+          </Menu>
+        )}
         {canRewind && !confirming && (
           <IconButton size="sm" label="Rewind to before this" className="mt-1 opacity-0 group-hover/task:opacity-100 focus-visible:opacity-100" onClick={() => setConfirming(true)}>
             <Undo2 size={12} strokeWidth={1.75} />
@@ -885,46 +1012,24 @@ function TaskBubble({ item, canRewind, onRewind }: { item: Extract<Item, { kind:
   )
 }
 
-/** A small menu of its own, as these are only a few rows. */
-function Menu({ label, icon, children }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
-  const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
-  useEffect(() => {
-    if (!open) return
-    const away = (event: MouseEvent) => !ref.current?.contains(event.target as Node) && setOpen(false)
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', away)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('mousedown', away)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
+/** An icon button in the bar that opens a menu under it. */
+function BarMenu({ label, icon, children }: { label: string; icon: ReactNode; children: (close: () => void) => ReactNode }) {
   return (
-    <div ref={ref} className="relative">
-      <IconButton size="sm" label={label} aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
-        {icon}
-      </IconButton>
-      {open && (
-        <div role="menu" aria-label={label} className="sc-glass-strong absolute top-full right-0 z-30 mt-1 flex w-64 flex-col rounded-lg p-1 text-text shadow-3">
-          {children(() => setOpen(false))}
-        </div>
+    <Menu
+      label={label}
+      align="end"
+      trigger={(props) => (
+        <IconButton size="sm" label={label} {...props}>
+          {icon}
+        </IconButton>
       )}
-    </div>
+    >
+      {children}
+    </Menu>
   )
 }
 
-function MenuItem({ icon: Icon, label, hint, disabled, danger, onClick }: { icon: LucideIcon; label: string; hint?: string; disabled?: boolean; danger?: boolean; onClick: () => void }) {
-  return (
-    <button type="button" role="menuitem" disabled={disabled} onClick={onClick} className={cx('flex min-h-8 items-center gap-2.5 rounded-md px-2 py-1 text-left text-xs transition-colors enabled:hover:bg-surface-hover disabled:opacity-50', danger && 'text-danger')}>
-      <Icon aria-hidden size={13} strokeWidth={1.75} className={cx('shrink-0', danger ? 'text-danger' : 'text-text-muted')} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span>{label}</span>
-        {hint && <span className="text-2xs text-text-faint">{hint}</span>}
-      </span>
-    </button>
-  )
-}
+const menuIcon = (Icon: LucideIcon) => <Icon size={14} strokeWidth={1.75} />
 
 export interface CodeWorkspaceProps {
   /** A saved chat to open. */
@@ -1022,7 +1127,7 @@ function ShellCard({ item }: { item: Extract<Item, { kind: 'shell' }> }) {
 /** /context: what fills the model's memory, as one bar in parts and a line for each. */
 function ContextCard({ breakdown }: { breakdown: CoderContextBreakdown }) {
   const { parts, used, limit } = breakdown
-  const shades = ['bg-accent', 'bg-accent/70', 'bg-accent/45', 'bg-text-muted', 'bg-text-faint', 'bg-border-strong', 'bg-text-muted/60', 'bg-text-faint/60']
+  const shades = CONTEXT_SHADES
   const share = (tokens: number) => Math.max(0, Math.min(100, (tokens / Math.max(1, limit)) * 100))
   return (
     <section aria-label="What fills the model’s memory" className="flex flex-col gap-2 rounded-lg border border-border bg-surface px-3 py-2.5">
@@ -1053,6 +1158,11 @@ function ContextCard({ breakdown }: { breakdown: CoderContextBreakdown }) {
 
 /** Terra Code (beta): a model works on files in one folder, and asks before changing anything. */
 export function CodeWorkspace({ chat = null, onChat, initialTask = null, onInitialTaskTaken, leading, onShowSessions, name = null }: CodeWorkspaceProps) {
+  /** Whether the setup card is on the empty screen; the starters wait until it's done with. */
+  const [setupShown, setSetupShown] = useState<boolean | null>(null)
+  /** A file the Files tab asked to attach to the message. */
+  const [attachRequest, setAttachRequest] = useState<{ path: string; at: number } | null>(null)
+  const [renaming, setRenaming] = useState(false)
   const [status, setStatus] = useState<CoderStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
   const [mode, setMode] = useState<CoderMode>('ask')
@@ -1429,10 +1539,10 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
         onChatRef.current?.(id)
       })
 
-  const exportSession = () => {
+  const exportSession = (format: 'md' | 'html' = 'md') => {
     const first = items.find((item) => item.kind === 'task')
-    const title = first && first.kind === 'task' ? (first.shown ?? first.text).slice(0, 80) : 'Terra Code'
-    void api().invoke('coder:export', title, sessionMarkdown(title, items, todo))
+    const title = name || (first && first.kind === 'task' ? (first.shown ?? first.text).slice(0, 80) : 'Terra Code')
+    void api().invoke('coder:export', title, format === 'html' ? sessionHtml(title, items, todo) : sessionMarkdown(title, items, todo), format)
   }
 
   const separateCopy = () => {
@@ -1483,6 +1593,10 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
     if (action === 'sync') return gitRun(async () => `${await api().invoke('coder:git-pull', id)} ${await api().invoke('coder:git-push', id)}`)
     if (action === 'abort') return gitRun(() => api().invoke('coder:git-abort', id))
     if (action === 'resolve') return resolveConflicts()
+    // Making a repository lives in the GitHub settings, which link the folder to it and push.
+    if (action === 'publish') return openSettings('github')
+    if (action.startsWith('explain:')) return void start(`Explain what commit ${action.slice(8)} did and why, from \`git show\`. Don't change anything.`, { shown: `Explain commit ${action.slice(8, 15)}` })
+    if (action.startsWith('revert:')) return void start(`Revert commit ${action.slice(7)} with \`git revert --no-edit\`, then say what it undid. If it doesn't revert cleanly, stop and tell me.`, { shown: `Revert commit ${action.slice(7, 14)}` })
     if (action.startsWith('switch:')) return gitRun(() => api().invoke('coder:git-switch', id, action.slice('switch:'.length), false), () => void refresh())
     setCommitting(false)
     setGitCard(action as 'pr' | 'merge-pr' | 'new-branch' | 'merge-branch')
@@ -1908,7 +2022,8 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
         (error: Error) => note(cleanError(error.message), true)
       )
 
-  const stepActions = { undo: undoStep, busy: working }
+  const stepActions = { undo: undoStep, busy: working, send: (task: string) => send({ text: task, images: [], mentions: [] }) }
+  const finalTask = items.findLast((item): item is Extract<Item, { kind: 'task' }> => item.kind === 'task')
   const firstTask = items.find((item): item is Extract<Item, { kind: 'task' }> => item.kind === 'task')
   const title = name || (firstTask ? (firstTask.shown ?? firstTask.text).split('\n')[0]! : null)
   const compactNow = () => command('/compact')
@@ -1926,7 +2041,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       </Button>
       {git && !worktree && (
         <div className="min-w-0 shrink @max-[520px]:hidden">
-          <GitMenu git={git} busy={gitBusy} working={working} onAction={gitAction} />
+          <GitMenu session={session.current} git={git} busy={gitBusy} working={working} onAction={gitAction} />
         </div>
       )}
       {!git && status.branch && !worktree && (
@@ -1936,13 +2051,23 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
         </span>
       )}
       {worktree && (
-        <Menu label={`Separate copy on ${worktree.branch}`} icon={<span className="flex items-center gap-1 px-1 font-mono text-2xs text-text-muted"><GitBranch aria-hidden size={12} strokeWidth={1.75} />{worktree.branch}</span>}>
+        <Menu
+          label={`Separate copy on ${worktree.branch}`}
+          className="min-w-0 shrink"
+          trigger={(props) => (
+            <button type="button" {...props} aria-label={`Separate copy on ${worktree.branch}`} className="flex h-7 min-w-0 items-center gap-1 rounded-md px-1.5 font-mono text-2xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text aria-expanded:bg-surface-hover">
+              <GitBranch aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />
+              <span className="truncate">{worktree.branch}</span>
+            </button>
+          )}
+        >
           {(close) => (
             <>
-              <p className="px-2 pt-1 pb-1.5 text-2xs text-text-faint">This session works in its own copy, made from {worktree.base}.</p>
-              <MenuItem icon={GitBranch} label={`Merge into ${worktree.base}`} hint="Commit here first" disabled={working} onClick={() => (close(), worktreeAction('coder:worktree-merge'))} />
-              <MenuItem icon={FolderTree} label="Show the copy’s folder" onClick={() => (close(), void api().invoke('browser:open', `file://${worktree.path}`))} />
-              <MenuItem icon={Trash2} label="Remove the copy" hint="Its branch stays if it isn’t merged" danger disabled={working} onClick={() => (close(), worktreeAction('coder:worktree-remove'))} />
+              <MenuLabel>This session works in its own copy, made from {worktree.base}.</MenuLabel>
+              <MenuItem icon={menuIcon(GitBranch)} label={`Merge into ${worktree.base}`} hint="Commit here first" disabled={working} onClick={() => (close(), worktreeAction('coder:worktree-merge'))} />
+              <MenuItem icon={menuIcon(FolderTree)} label="Show the copy’s folder" onClick={() => (close(), void api().invoke('browser:open', `file://${worktree.path}`))} />
+              <MenuSeparator />
+              <MenuItem icon={menuIcon(Trash2)} label="Remove the copy" hint="Its branch stays if it isn’t merged" danger disabled={working} onClick={() => (close(), worktreeAction('coder:worktree-remove'))} />
             </>
           )}
         </Menu>
@@ -1950,25 +2075,47 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       {title && (
         <>
           <span aria-hidden className="h-4 w-px shrink-0 bg-border @max-[560px]:hidden" />
-          <span title={title} className="min-w-0 flex-1 truncate px-1 text-xs text-text-muted @max-[560px]:hidden">
-            {title}
-          </span>
+          {renaming ? (
+            <input
+              autoFocus
+              aria-label="Name this session"
+              defaultValue={title}
+              maxLength={80}
+              onFocus={(e) => e.currentTarget.select()}
+              onBlur={() => setRenaming(false)}
+              onKeyDown={(e) => {
+                if (e.key === 'Escape') setRenaming(false)
+                if (e.key !== 'Enter') return
+                const next = e.currentTarget.value.trim()
+                setRenaming(false)
+                if (next && next !== title) command(`/rename ${next}`)
+              }}
+              className="h-7 min-w-0 flex-1 rounded-md border border-border-strong bg-field px-2 text-xs outline-none @max-[560px]:hidden"
+            />
+          ) : (
+            <button type="button" title={`${title}\nClick to rename`} onClick={() => setRenaming(true)} className="h-7 min-w-0 shrink truncate rounded-md px-1.5 text-left text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text @max-[560px]:hidden">
+              {title}
+            </button>
+          )}
         </>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
         <IconButton size="sm" label="New session" onClick={newSession}>
           <Plus size={14} strokeWidth={1.75} />
         </IconButton>
-        <Menu label="More" icon={<MoreHorizontal size={14} strokeWidth={1.75} />}>
+        <BarMenu label="More" icon={<MoreHorizontal size={14} strokeWidth={1.75} />}>
           {(close) => (
             <>
-              <MenuItem icon={GitBranch} label="New session in a separate copy" hint="Its own git worktree, so sessions can run side by side" disabled={!status.git || !!worktree} onClick={() => (close(), separateCopy())} />
-              <MenuItem icon={Copy} label="Carry on in a copy" hint="This conversation, as a new chat" disabled={items.length === 0 || working} onClick={() => (close(), fork())} />
-              <MenuItem icon={Download} label="Save as Markdown" disabled={items.length === 0} onClick={() => (close(), exportSession())} />
-              {status.folder && <MenuItem icon={FolderTree} label="Show the folder" onClick={() => (close(), void api().invoke('coder:open-folder'))} />}
+              <MenuItem icon={menuIcon(PenLine)} label="Rename" disabled={!title} onClick={() => (close(), setRenaming(true))} />
+              <MenuItem icon={menuIcon(GitBranch)} label="New session in a separate copy" hint="Its own git worktree, so sessions can run side by side" disabled={!status.git || !!worktree} onClick={() => (close(), separateCopy())} />
+              <MenuItem icon={menuIcon(Copy)} label="Carry on in a copy" hint="This conversation, as a new chat" disabled={items.length === 0 || working} onClick={() => (close(), fork())} />
+              <MenuSeparator />
+              <MenuItem icon={menuIcon(Download)} label="Save as Markdown" disabled={items.length === 0} onClick={() => (close(), exportSession('md'))} />
+              <MenuItem icon={menuIcon(FileCode)} label="Save as a page" hint="To send someone, or attach to a pull request" disabled={items.length === 0} onClick={() => (close(), exportSession('html'))} />
+              {status.folder && <MenuItem icon={menuIcon(FolderTree)} label="Show the folder" onClick={() => (close(), void api().invoke('coder:open-folder'))} />}
             </>
           )}
-        </Menu>
+        </BarMenu>
         <span aria-hidden className="mx-1 h-4 w-px bg-border @max-[400px]:hidden" />
         <IconButton size="sm" label={shown ? 'Hide the session panel' : 'Show the session panel'} aria-pressed={shown && screen === 'log'} disabled={screen !== 'log'} onClick={() => togglePanel()}>
           <PanelRight size={14} strokeWidth={1.75} />
@@ -1984,6 +2131,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
   }
   const panel = (
     <SessionPanel
+      sessionId={session.current}
       status={status}
       worktree={worktree}
       mode={mode}
@@ -2018,6 +2166,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       onCloudPr={setCloudPr}
       onOpenSettings={openSettings}
       onOpenFile={(path) => void api().invoke('coder:open-file', session.current, path, null).catch((error: Error) => note(cleanError(error.message), true))}
+      onAttach={fromPanel((path: string) => setAttachRequest({ path, at: Date.now() }))}
     />
   )
 
@@ -2058,16 +2207,17 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
             >
               <div className="mx-auto flex max-w-200 flex-col gap-3 px-6 py-6 max-[760px]:px-3">
                 {status.hosted && !hostedNoteClosed && (
-                  <div role="note" className="flex items-center gap-2 rounded-md border border-border px-2.5 py-1.5 text-xs text-text-muted">
-                    <KeyRound aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
-                    <span className="min-w-0 flex-1">Coding uses many requests. Your own API key avoids the free {status.providerName ?? 'scTerra AI'} daily limit.</span>
-                    <a href="sc://ai/" className="shrink-0 font-medium text-accent hover:text-accent-hover">
-                      Add a key
-                    </a>
-                    <IconButton size="sm" label="Close this note" className="size-5!" onClick={closeHostedNote}>
-                      <X size={12} strokeWidth={1.75} />
-                    </IconButton>
-                  </div>
+                  <Notice
+                    icon={<KeyRound size={13} strokeWidth={1.75} />}
+                    onClose={closeHostedNote}
+                    action={
+                      <a href="sc://ai/" className="text-accent hover:text-accent-hover">
+                        Add a key
+                      </a>
+                    }
+                  >
+                    Coding uses many requests. Your own API key avoids the free {status.providerName ?? 'scTerra AI'} daily limit.
+                  </Notice>
                 )}
                 {items.length === 0 && (
                   <div className="flex flex-col gap-6 pt-[10vh]">
@@ -2114,9 +2264,9 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
                         }}
                       />
                     )}
-                    {status.folder && <GithubStartLine folder={status.folder} onSetUp={() => openSettings('github')} />}
-                    {status.folder && status.ready && <SetupCard folder={status.folder} onStart={(task, shown) => start(task, { shown })} />}
-                    {status.folder && status.ready && (
+                    {status.folder && !(status.ready && setupShown !== false) && <GithubStartLine folder={status.folder} onSetUp={() => openSettings('github')} />}
+                    {status.folder && status.ready && <SetupCard folder={status.folder} onShown={setSetupShown} aside={<GithubStartLine folder={status.folder} onSetUp={() => openSettings('github')} />} onStart={(task, shown) => start(task, { shown })} />}
+                    {status.folder && status.ready && setupShown === false && (
                       <div className="grid grid-cols-2 gap-2 max-[640px]:grid-cols-1">
                         {STARTERS.map((starter) => (
                           <button key={starter.label} type="button" onClick={() => send({ text: starter.task, images: [], mentions: [] })} className="group flex h-11 min-w-0 items-center gap-2.5 rounded-lg border border-border px-3 text-left transition-colors hover:border-border-strong hover:bg-surface-hover">
@@ -2141,8 +2291,18 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
                 {blocks.map((item, i) => {
                   switch (item.kind) {
                     case 'task':
-                      return <TaskBubble key={i} item={item} canRewind={!!item.turnId && !working} onRewind={(what) => rewind(item.turnId!, what)} />
+                      return (
+                        <TaskBubble
+                          key={i}
+                          item={item}
+                          canRewind={!!item.turnId && !working}
+                          onRewind={(what) => rewind(item.turnId!, what)}
+                          onRetryWith={item === finalTask && item.turnId && !working ? (pick) => (setModel(pick), rewind(item.turnId!, 'both')) : undefined}
+                        />
+                      )
                     case 'text':
+                      // A plan's reply is shown inside its card instead.
+                      if (plan && item.text === plan) return null
                       return (
                         <div key={i} className="group/text relative text-sm select-text">
                           <ReplyMarkdown text={item.text} onOpenLink={(href) => void api().invoke('browser:open', href)} />
@@ -2224,7 +2384,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
             )}
           </div>
 
-          <div className={cx('mx-auto w-full max-w-200 shrink-0 flex-col gap-1.5 px-6 pt-1 pb-3 max-[760px]:px-3', screen === 'log' ? 'flex' : 'hidden')}>
+          <div className={cx('mx-auto w-full max-w-200 shrink-0 flex-col gap-1.5 px-6 pt-1 pb-3 max-[760px]:px-3', screen === 'log' && status.folder ? 'flex' : 'hidden')}>
             {git && !committing && !gitCard && <ConflictBar git={git} working={working} onResolve={resolveConflicts} onAbort={() => gitAction('abort')} />}
             {gitCard && git ? (
               <div className="sc-scroll-quiet max-h-[60vh] overflow-y-auto">
@@ -2237,11 +2397,17 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
                 <CommitCard
                   session={session.current}
                   git={git}
+                  files={changes}
                   pushByDefault={prefs?.coderShipAfterCommit ?? false}
                   onCancel={() => setCommitting(false)}
                   onDone={(said, next) => {
                     setCommitting(false)
                     setState((current) => ({ ...current, changes: [], items: [...current.items, { kind: 'note', text: said, error: false }] }))
+                    // Files left out of the commit are still the session's changes.
+                    void api()
+                      .invoke('coder:changes', session.current)
+                      .then((files) => setState((current) => ({ ...current, changes: files })))
+                      .catch(() => undefined)
                     setGitTick((count) => count + 1)
                     if (next === 'push') gitRun(() => api().invoke('coder:git-push', session.current))
                     else if (next === 'pr') setGitCard('pr')
@@ -2286,12 +2452,15 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
               seed={seed}
               onSend={send}
               onStop={() => void api().invoke('coder:stop', session.current)}
+              attach={attachRequest}
+              aside={
+                statusLine && (
+                  <p aria-label="Status line" title={statusLine} className="max-w-[50%] min-w-0 truncate px-1 font-mono text-2xs text-text-faint">
+                    {statusLine}
+                  </p>
+                )
+              }
             />
-            {statusLine && (
-              <p aria-label="Status line" title={statusLine} className="truncate px-1 font-mono text-2xs text-text-faint">
-                {statusLine}
-              </p>
-            )}
           </div>
         </div>
 

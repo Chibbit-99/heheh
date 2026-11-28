@@ -122,26 +122,35 @@ export function BlockerPage() {
 
   return (
     <>
-      <Section title="Blocker">
-        <div className="flex items-center justify-between">
-          <span>Site blocker</span>
-          <Switch label="Site blocker" checked={config.enabled} onChange={(enabled) => setConfig({ enabled })} />
-        </div>
-        <div className="flex items-center justify-between">
-          <span>Focus Mode</span>
-          <Switch label="Focus Mode" checked={settings.focusMode} onChange={(on) => setFocus(on)} />
-        </div>
-        <div className="flex flex-wrap items-center justify-between gap-2">
-          <span className="text-xs text-text-faint">{minutesLeft > 0 ? `A focus session is on, ending in ${minutesLeft} min.` : 'Or focus for a while, and it turns itself off.'}</span>
-          <div role="group" aria-label="Focus session" className="flex gap-1.5">
-            {[15, 25, 50].map((minutes) => (
-              <Button key={minutes} variant="ghost" className="h-7 px-2.5 text-xs" onClick={() => setFocus(true, minutes)}>
-                {minutes} min
-              </Button>
-            ))}
+      <section aria-label="Blocker" className="flex flex-col gap-2">
+        <h2 className="px-1 text-sm font-medium text-text">Blocker</h2>
+        {/* Rows with hairlines between them, as Settings has. */}
+        <div className="flex flex-col divide-y divide-border rounded-lg bg-surface shadow-1">
+          <div className="flex min-h-12 items-center justify-between gap-4 px-3 py-2">
+            <div className="min-w-0">
+              <div>Site blocker</div>
+              <div className="text-xs text-text-faint">Blocks the sites below, on the days and hours each one says.</div>
+            </div>
+            <Switch label="Site blocker" checked={config.enabled} onChange={(enabled) => setConfig({ enabled })} />
+          </div>
+          <div className="flex min-h-12 flex-wrap items-center justify-between gap-x-4 gap-y-2 px-3 py-2">
+            <div className="min-w-0 flex-1 basis-48">
+              <div>Focus Mode</div>
+              <div className="text-xs text-text-faint">{minutesLeft > 0 ? `On, ending by itself in ${minutesLeft} min.` : 'Blocks the sites set to Focus Mode until you turn it off, or for a while.'}</div>
+            </div>
+            <div className="flex items-center gap-1.5">
+              <div role="group" aria-label="Focus session" className="flex gap-1">
+                {[15, 25, 50].map((minutes) => (
+                  <Button key={minutes} size="sm" onClick={() => setFocus(true, minutes)}>
+                    {minutes} min
+                  </Button>
+                ))}
+              </div>
+              <Switch label="Focus Mode" checked={settings.focusMode} onChange={(on) => setFocus(on)} />
+            </div>
           </div>
         </div>
-      </Section>
+      </section>
 
       <Section title="Blocked sites" hint="Subdomains count too. Blocking reddit.com also covers old.reddit.com.">
         {config.rules.map((rule) => (

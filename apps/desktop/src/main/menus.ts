@@ -261,6 +261,20 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
     { label: tab?.pinned ? 'Unpin tab' : 'Pin tab', click: () => tabs.setPinned(id, !tab?.pinned) },
     { label: tab?.muted ? 'Unmute tab' : 'Mute tab', click: () => tabs.setMuted(id, !tab?.muted) },
     ...(tab && /^https?:/i.test(tab.url) ? [{ label: actions.siteMuted(tab.url) ? 'Unmute site' : 'Mute site', click: () => actions.toggleSiteMute(id) }] : []),
+    ...(tab && /^https?:/i.test(tab.url)
+      ? [
+          { label: 'Keep this site awake', type: 'checkbox' as const, checked: actions.siteAwake(tab.url), click: () => actions.toggleSiteAwake(id) },
+          {
+            label: 'Reload every',
+            submenu: [null, 1, 5, 15, 30].map((minutes) => ({
+              label: minutes === null ? 'Off' : minutes === 1 ? 'Minute' : `${minutes} minutes`,
+              type: 'radio' as const,
+              checked: tabs.autoReloadOf(id) === minutes,
+              click: () => tabs.setAutoReload(id, minutes)
+            }))
+          }
+        ]
+      : []),
     ...(treeFolds(open).parents.has(id) ? [{ label: tab?.collapsed ? 'Expand branch' : 'Collapse branch', click: () => tabs.toggleCollapsed(id) }] : []),
     { type: 'separator' },
     splitIds.length > 0

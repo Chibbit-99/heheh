@@ -2,7 +2,7 @@ import { ArrowUp, BookmarkPlus, Check, ChevronDown, ChevronLeft, ChevronRight, C
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import contentCss from '@scbrowser/ui/content.css?raw'
 import tokensCss from '@scbrowser/ui/tokens.css?raw'
-import { Button, cx, IconButton, Select } from '@scbrowser/ui'
+import { Button, cx, IconButton, menuKeys, Select } from '@scbrowser/ui'
 import {
   cardKey,
   changeCounts,
@@ -80,7 +80,7 @@ function DownloadMenu({ report, save, speakerNotes }: { report: Report; save: Sa
         <ChevronDown aria-hidden size={14} strokeWidth={1.75} />
       </Button>
       {open && (
-        <div role="menu" aria-label="Download as" className={cx(menuPanel, 'w-56')}>
+        <div role="menu" onKeyDown={menuKeys} aria-label="Download as" className={cx(menuPanel, 'w-56')}>
           {DOCUMENT_FORMATS.map((format) => (
             <button key={format} type="button" role="menuitem" onClick={() => download(format)} className={menuItem}>
               {REPORT_FORMATS[format].label}
@@ -119,7 +119,7 @@ function MoreMenu({ items }: { items: { label: string; icon: ReactNode; onClick:
         <EllipsisVertical size={15} strokeWidth={1.75} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label="More report actions" className={cx(menuPanel, 'w-52')}>
+        <div role="menu" onKeyDown={menuKeys} aria-label="More report actions" className={cx(menuPanel, 'w-52')}>
           {items.map((item) => (
             <button
               key={item.label}
@@ -151,7 +151,7 @@ function Outline({ headings, onJump }: { headings: { text: string; level: 2 | 3;
         <List size={15} strokeWidth={1.75} />
       </IconButton>
       {open && (
-        <div role="menu" aria-label="Sections" className="sc-scroll-quiet absolute top-full left-0 z-10 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-2">
+        <div role="menu" onKeyDown={menuKeys} aria-label="Sections" className="sc-scroll-quiet absolute top-full left-0 z-10 mt-1 flex max-h-96 w-64 flex-col overflow-y-auto rounded-md border border-border bg-surface p-1 shadow-2">
           {headings.map((heading) => (
             <button
               key={heading.index}
@@ -665,7 +665,7 @@ export function ReportPane(props: ReportPaneProps) {
           <span className="min-w-0 flex-1 truncate">Click any text to change it. Empty a line to remove it. Esc undoes the one you're in.</span>
           {loadHighlights && onEdit && (
             <div className="relative shrink-0">
-              <Button className="h-7 bg-surface! px-2 text-xs" aria-expanded={picking} onClick={() => setPicking(!picking)}>
+              <Button size="sm" className="bg-surface!" aria-expanded={picking} onClick={() => setPicking(!picking)}>
                 <Highlighter aria-hidden size={12} strokeWidth={1.75} />
                 Add a highlight
               </Button>

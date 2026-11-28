@@ -325,8 +325,7 @@ function ShortcutRow({ id, label, settings, update, recording, setRecording }: {
         {changed && (
           <Button
             variant="ghost"
-            aria-label={`Reset ${label}`}
-            className="h-7 px-2 text-xs"
+            aria-label={`Reset ${label}`} size="sm"
             onClick={() => {
               const { [id]: _gone, ...rest } = overrides
               update({ shortcuts: rest })

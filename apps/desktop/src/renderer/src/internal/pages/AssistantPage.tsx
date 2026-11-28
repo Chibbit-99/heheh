@@ -1,6 +1,6 @@
 import { ArrowUp, Check, ChevronRight, Code2, Download, Pencil, Plug, Globe, Layers, LayoutTemplate, MessageSquare, PanelLeft, Plus, Settings, Square, SquareTerminal, Trash2 } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, cx, IconButton } from '@scbrowser/ui'
+import { Button, Chip, cx, IconButton } from '@scbrowser/ui'
 import { isCompactCommand, noteMarkdown, splitRemember, withSummary, calendarDaysBetween, CONTINUE_PROMPT, REPAIR_PROMPT, settleReply, splitReply, stitchReply, presetById, reportMarkdown, templateFrom, replaceReport, repliesReports, type ReportThemeId, rememberCommand, MAX_MENTIONED_TABS, conversationFiles, isCodeChat, presetPrompt, REPORT_PRESETS, reportVersions, reviseFilePrompt, reviseReportPrompt, shownMessage, type AiStatus, type AssistantEvent, type ChatSummary, type FileVersion, type Report, type ReportPreset, type SavedTurn } from '@scbrowser/shared'
 import { CopyReply, latestReport, RememberOffer, ReplyContent, RetryReply, SaveNoteReply, Thinking, type OpenSource } from '../../shared/ReplyContent'
 import { CUT_OFF, STOP_NOTES } from '../../shared/stopNotes'
@@ -41,14 +41,14 @@ function ViewSwitch({ view, onChange }: { view: View; onChange: (view: View) => 
       role="tab"
       aria-selected={view === id}
       onClick={() => onChange(id)}
-      className={cx('flex h-6 items-center gap-1.5 rounded-sm px-2 text-xs transition-colors', view === id ? 'bg-surface text-text shadow-1' : 'text-text-muted hover:text-text')}
+      className={cx('flex h-6 items-center gap-1.5 rounded-sm px-2.5 text-xs font-medium transition-colors focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring', view === id ? 'bg-text text-surface' : 'text-text-muted hover:bg-surface-hover hover:text-text')}
     >
       <Icon aria-hidden size={12} strokeWidth={1.75} />
       {label}
     </button>
   )
   return (
-    <div role="tablist" aria-label="Assistant mode" className="flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-bg p-0.5">
+    <div role="tablist" aria-label="Assistant mode" className="flex shrink-0 items-center gap-0.5 rounded-md border border-border bg-surface p-[3px]">
       {option('chat', 'Chat', MessageSquare)}
       {option('code', 'Code', SquareTerminal)}
     </div>
@@ -540,7 +540,7 @@ export function AssistantPage() {
       {notice && <p role="status" className="px-1 pb-1 text-xs text-text-muted">{notice}</p>}
       {preset && <PresetChip preset={preset} onRemove={() => setPreset(null)} />}
       <PickedTabs tabs={researchTabs} onRemove={(id) => setResearch(research.filter((other) => other !== id))} />
-      <div className="flex flex-col rounded-lg border border-border bg-field transition-colors focus-within:border-border-strong">
+      <div className="flex flex-col rounded-xl border border-border bg-field shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-colors focus-within:border-border-strong">
         <textarea
           autoFocus
           rows={2}
@@ -563,48 +563,38 @@ export function AssistantPage() {
               }
             }
           }}
-          className="max-h-60 min-h-14 w-full resize-none bg-transparent px-3 pt-2.5 text-sm text-text outline-none [field-sizing:content] placeholder:text-text-faint"
+          className="max-h-60 min-h-14 w-full resize-none bg-transparent px-3.5 pt-3 text-sm leading-relaxed text-text outline-none [field-sizing:content] placeholder:text-text-faint"
         />
-        <div className="flex items-center justify-between gap-2 p-2">
-          <button
-            type="button"
-            aria-pressed={gallery || !!preset}
-            onClick={() => setGallery(!gallery)}
-            className={cx('flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs transition-colors hover:bg-surface-hover', gallery || preset ? 'bg-accent-soft text-accent' : 'text-text-faint hover:text-text')}
-          >
+        {/* The same footer as Terra Code's box: toggles as chips, the model, and Send or Stop. */}
+        <div className="flex items-center gap-1.5 px-2 pb-2">
+          <Chip on={gallery || !!preset} onClick={() => setGallery(!gallery)}>
             <LayoutTemplate aria-hidden size={12} strokeWidth={1.75} />
             Report
-          </button>
-          <button
-            type="button"
-            aria-pressed={picking || research.length > 0}
+          </Chip>
+          <Chip
+            on={picking || research.length > 0}
             onClick={() => {
               setPicking(!picking)
               setGallery(false)
             }}
-            className={cx('flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs transition-colors hover:bg-surface-hover', picking || research.length > 0 ? 'bg-accent-soft text-accent' : 'text-text-faint hover:text-text')}
           >
             <Layers aria-hidden size={12} strokeWidth={1.75} />
             {research.length > 0 ? `${research.length} ${research.length === 1 ? 'tab' : 'tabs'}` : 'Tabs'}
-          </button>
-          <button
-            type="button"
-            aria-pressed={webSearch}
-            title={webSearch ? 'Searches DuckDuckGo for each message and sends the top results to the model' : 'Search the web for each message'}
-            onClick={() => setWebSearch(!webSearch)}
-            className={cx('flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 text-xs transition-colors hover:bg-surface-hover', webSearch ? 'bg-accent-soft text-accent' : 'text-text-faint hover:text-text')}
-          >
+          </Chip>
+          <Chip on={webSearch} title={webSearch ? 'Searches DuckDuckGo for each message and sends the top results to the model' : 'Search the web for each message'} onClick={() => setWebSearch(!webSearch)}>
             <Globe aria-hidden size={12} strokeWidth={1.75} />
             Web
-          </button>
-          <span className="min-w-0 flex-1 truncate text-xs text-text-faint">{status?.model}</span>
+          </Chip>
+          <span title="Change it in AI settings" className="min-w-0 flex-1 truncate px-1 text-right text-xs text-text-faint">
+            {status?.model}
+          </span>
           {streamId ? (
-            <IconButton size="sm" label="Stop" onClick={() => void api().invoke('ai:cancel', streamId)}>
-              <Square size={12} strokeWidth={2} />
+            <IconButton label="Stop" onClick={() => void api().invoke('ai:cancel', streamId)} className="size-7 bg-surface-active! text-text!">
+              <Square size={11} strokeWidth={2} className="fill-current" />
             </IconButton>
           ) : (
-            <IconButton size="sm" label="Send" disabled={!draft.trim()} className={draft.trim() ? 'bg-text! text-surface! hover:opacity-85' : ''} onClick={submit}>
-              <ArrowUp size={14} strokeWidth={2} />
+            <IconButton label="Send" disabled={!draft.trim()} className={cx('size-7', draft.trim() ? 'bg-text! text-surface! hover:opacity-85' : 'bg-surface-active! text-text-faint! opacity-100!')} onClick={submit}>
+              <ArrowUp size={15} strokeWidth={2} />
             </IconButton>
           )}
         </div>
@@ -742,7 +732,7 @@ export function AssistantPage() {
                         <p className="flex items-center gap-2 text-xs text-text-muted">
                           {turn.note}
                           {turn.note === CUT_OFF && newest && !streaming && status?.ready && (
-                            <Button className="h-6 px-2 text-xs" onClick={() => send(CONTINUE_PROMPT)}>
+                            <Button size="sm" onClick={() => send(CONTINUE_PROMPT)}>
                               Continue
                             </Button>
                           )}

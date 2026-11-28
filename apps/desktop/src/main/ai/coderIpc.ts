@@ -1,6 +1,6 @@
 import { spawn } from 'node:child_process'
 import { randomUUID } from 'node:crypto'
-import { stat, writeFile } from 'node:fs/promises'
+import { readdir, realpath, stat, writeFile } from 'node:fs/promises'
 import { homedir } from 'node:os'
 import { isAbsolute, join, relative, resolve } from 'node:path'
 import { app, dialog, Notification, shell, type BaseWindow, type WebContents } from 'electron'
@@ -539,12 +539,15 @@ export function coderHandlers(services: CoderIpcServices): CoderHandlers {
       if (worktree) setWorktree(to, worktree)
       return to
     },
-    'coder:export': async (title, markdown) => {
+    'coder:export': async (title, content, format) => {
       coderOnly()
       const name = text(title, 200).replace(/[\\/:*?"<>|\n]+/g, ' ').trim().slice(0, 80) || 'Terra Code'
-      const result = await dialog.showSaveDialog(window as Electron.BrowserWindow, { title: 'Save this session', defaultPath: `${name}.md`, filters: [{ name: 'Markdown', extensions: ['md'] }] })
+      // A page is built in the renderer with every piece of text escaped and a policy that blocks
+      // scripts and requests, so opening it later runs nothing.
+      const html = format === 'html'
+      const result = await dialog.showSaveDialog(window as Electron.BrowserWindow, { title: 'Save this session', defaultPath: `${name}.${html ? 'html' : 'md'}`, filters: [html ? { name: 'Web page', extensions: ['html'] } : { name: 'Markdown', extensions: ['md'] }] })
       if (result.canceled || !result.filePath) return false
-      await writeFile(result.filePath, text(markdown, MAX_CODE_CHAT_CHARS), 'utf8')
+      await writeFile(result.filePath, text(content, MAX_CODE_CHAT_CHARS * 2), 'utf8')
       return true
     },
     'coder:models': () => {
@@ -696,15 +699,50 @@ export function coderHandlers(services: CoderIpcServices): CoderHandlers {
       const written = await ai.complete(COMMIT_MESSAGE_PROMPT, summary)
       return written.replace(/^```\w*\n?|```$/g, '').replace(/^["']|["']$/g, '').trim()
     },
-    'coder:commit': async (sessionId, message, branch, all, force) => {
+    'coder:commit': async (sessionId, message, branch, all, force, only) => {
       coderOnly()
       const id = text(sessionId, 64)
       if (ai.coder.runningSessions().includes(id)) throw new Error('Stop Terra Code before committing.')
-      const paths = all === true ? null : await changedPaths(id)
-      if (paths && paths.length === 0) throw new Error('This session hasn’t changed anything to commit.')
+      const changed = all === true ? null : await changedPaths(id)
+      // Some of the session's files, when the person picked them; never anything outside its changes.
+      const picked = Array.isArray(only) && changed ? changed.filter((path) => only.some((one) => text(one, 1024) === path)) : null
+      const paths = picked ?? changed
+      if (paths && paths.length === 0) throw new Error(picked ? 'Pick at least one file to commit.' : 'This session hasn’t changed anything to commit.')
       const done = await commit(folderFor(id), text(message, 10_000), paths, branch === null ? null : text(branch, 100).trim() || null, force === true)
-      await ai.coder.keepAll(id)
+      if (picked && picked.length < (changed?.length ?? 0)) {
+        // The rest stay as the session's changes, to review or commit next.
+        for (const path of picked) await ai.coder.decide(id, path, null, 'accept')
+      } else await ai.coder.keepAll(id)
       return done
+    },
+    'coder:git-log': async (sessionId) => {
+      coderOnly()
+      const folder = folderFor(text(sessionId, 64))
+      if (!folder || !(await gitIsRepo(folder))) return []
+      const out = await runGit(folder, ['log', '-20', '--format=%H%x1f%s%x1f%an%x1f%aI'])
+      if (!out.ok) return []
+      return out.out
+        .split('\n')
+        .filter(Boolean)
+        .map((line) => {
+          const [sha = '', subject = '', author = '', when = ''] = line.split('\x1f')
+          return { sha, subject, author, when }
+        })
+        .filter((entry) => /^[0-9a-f]{40}$/.test(entry.sha))
+    },
+    'coder:list-dir': async (sessionId, path) => {
+      coderOnly()
+      const root = folderFor(text(sessionId, 64))
+      if (!root) return []
+      // Only inside the project (links followed), as everything Terra Code reaches.
+      const wanted = await inside(root, text(path, 1024) || '.')
+      const realRoot = await realpath(root)
+      const entries = await readdir(wanted, { withFileTypes: true }).catch(() => [])
+      return entries
+        .filter((entry) => entry.name !== '.git' && (entry.isDirectory() || entry.isFile()))
+        .map((entry) => ({ name: entry.name, path: relative(realRoot, join(wanted, entry.name)).split('\\').join('/'), dir: entry.isDirectory() }))
+        .sort((a, b) => Number(b.dir) - Number(a.dir) || a.name.localeCompare(b.name))
+        .slice(0, 500)
     },
     'coder:git-state': async (sessionId, withPr) => {
       coderOnly()

@@ -198,9 +198,9 @@ test('the preview tab opens the dev server, reads it and its console errors', as
 test('the model can be chosen for one session, and pictures go with the message', async () => {
   const page = await open()
   await page.getByRole('button', { name: 'mock-model', exact: true }).click()
-  await page.getByRole('dialog', { name: 'Model for this session' }).getByRole('button', { name: 'mock-model' }).click()
+  await page.getByRole('menu', { name: 'Model for this session' }).getByRole('menuitemradio', { name: 'mock-model' }).click()
   await page.getByRole('button', { name: /^Thinking: / }).click()
-  await page.getByRole('dialog', { name: 'Thinking' }).getByRole('radio', { name: /^High/ }).click()
+  await page.getByRole('menu', { name: 'Thinking' }).getByRole('menuitemradio', { name: /^High/ }).click()
   await expect(page.getByRole('button', { name: 'Thinking: High' })).toBeVisible()
 
   const data = await page.evaluateHandle(() => {
@@ -351,7 +351,7 @@ test('reasoning folds above a step, a helper reports back, and the session panel
   const panel = page.getByRole('complementary', { name: 'Session' })
   await expect(panel.getByRole('region', { name: 'Checklist' })).toContainText('0 of 2')
   await expect(panel.getByRole('region', { name: 'Agents' })).toContainText('explore')
-  await expect(panel.getByRole('region', { name: 'Activity' })).toContainText('Steps')
+  await expect(panel.getByRole('region', { name: 'Activity' })).toContainText(/\d steps?/)
   await panel.getByRole('button', { name: 'Hide the session panel' }).click()
   await expect(panel).toHaveCount(0)
   await expect(page.getByRole('region', { name: 'Checklist' })).toContainText('Look at a.txt')
@@ -377,7 +377,7 @@ test('settings open in place in the session panel, and its rows change the sessi
   await panel.getByRole('button', { name: /Permissions\s*Ask/ }).click()
   await panel.getByRole('radio', { name: /Auto-edit/ }).click()
   // The message box follows, as it's the same setting.
-  await expect(page.getByRole('radiogroup', { name: 'Changes' }).getByRole('radio', { name: 'Auto-edit' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('button', { name: 'Changes: Auto-edit' })).toBeVisible()
   await panel.getByRole('button', { name: /Thinking\s*Auto/ }).click()
   await panel.getByRole('radio', { name: /High/ }).first().click()
   await expect(panel.getByRole('button', { name: /Thinking\s*High/ })).toBeVisible()
@@ -393,7 +393,8 @@ test('settings open in place in the session panel, and its rows change the sessi
 
 test('a finished plan can be changed, then started without asking', async () => {
   const page = await open()
-  await page.getByRole('radiogroup', { name: 'Changes' }).getByRole('radio', { name: 'Plan' }).click()
+  await page.getByRole('button', { name: /^Changes: / }).click()
+  await page.getByRole('menu', { name: 'Changes' }).getByRole('menuitemradio', { name: /^Plan/ }).click()
   mock!.queue.push('1. Make b.txt')
   await say(page, 'plan b')
   const card = page.getByRole('region', { name: 'Plan ready' })
@@ -404,7 +405,7 @@ test('a finished plan can be changed, then started without asking', async () => 
   await card.getByRole('button', { name: 'Start', exact: true }).click()
   await expect(page.getByText('Made it.')).toBeVisible()
   expect(readFileSync(join(folder, 'b.txt'), 'utf8')).toBe('new\n')
-  await expect(page.getByRole('radiogroup', { name: 'Changes' }).getByRole('radio', { name: 'Auto-edit' })).toHaveAttribute('aria-checked', 'true')
+  await expect(page.getByRole('button', { name: 'Changes: Auto-edit' })).toBeVisible()
   expect(sent(-2)).toContain('Carry out this plan')
   expect(sent(-2)).toContain('Make b.txt saying new')
   await expect(card).toHaveCount(0)

@@ -214,6 +214,10 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     closeWhenEmpty: () => isApp || core.otherBrowserWindowsOpen(),
     devToolsWidth: () => settings.get().devToolsWidth,
     quietMedia: (url) => settings.get().performanceMode || autoplayBlocked(settings.get().siteAutoplay, url, settings.get().blockAutoplay),
+    keepAwake: (url) => {
+      const host = siteOf(url)
+      return !!host && settings.get().awakeSites.some((site) => host === site || host.endsWith(`.${site}`))
+    },
     onDevToolsWidth: (devToolsWidth) => settings.set({ devToolsWidth }),
     onDevToolsCreated: (contents) => {
       attachShortcuts(contents, actions)
@@ -651,6 +655,19 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     siteMuted: (url) => {
       const host = siteOf(url)
       return !!host && settings.get().mutedSites.includes(host)
+    },
+    siteAwake: (url) => {
+      const host = siteOf(url)
+      return !!host && settings.get().awakeSites.includes(host)
+    },
+    toggleSiteAwake: (id) => {
+      const state = tabs.snapshot().tabs.find((tab) => tab.id === id)
+      const host = state && siteOf(state.url)
+      if (!host) return notify('Only websites can be kept awake')
+      const awake = settings.get().awakeSites
+      const nowAwake = !awake.includes(host)
+      settings.set({ awakeSites: nowAwake ? [...awake, host] : awake.filter((other) => other !== host) })
+      notify(nowAwake ? `${host} stays awake in every tab` : `${host} can sleep again`)
     },
     toggleSiteMute: (id) => {
       const state = tabs.snapshot().tabs.find((tab) => tab.id === id)

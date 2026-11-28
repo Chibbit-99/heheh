@@ -78,7 +78,7 @@ export function CloudCard({ run, events, onOpen, onCancel, onPr, onFetch, onStep
           </span>
         </span>
         {run.runUrl && (
-          <Button variant="ghost" className="h-6.5 px-2 text-xs" onClick={() => onOpen(run.runUrl!)}>
+          <Button variant="ghost" size="sm" onClick={() => onOpen(run.runUrl!)}>
             Log
             <ExternalLink aria-hidden size={11} strokeWidth={1.75} />
           </Button>

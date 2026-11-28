@@ -130,6 +130,9 @@ export interface BrowserActions {
   toggleSiteMute: (id: number) => void
   /** Whether a tab's site is muted everywhere. */
   siteMuted: (url: string) => boolean
+  /** Whether a site's tabs never sleep, and turning that on or off from a tab's menu. */
+  siteAwake: (url: string) => boolean
+  toggleSiteAwake: (id: number) => void
   /** Moves a tab to a new window, or to another open one. */
   moveTabToWindow: (id: number, target: 'new' | number) => void
   /** The other browser windows, by the index `moveTabToWindow` takes, named by their open tab. */

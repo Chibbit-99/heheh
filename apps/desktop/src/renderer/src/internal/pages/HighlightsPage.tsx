@@ -69,13 +69,12 @@ export function HighlightsPage() {
         </Button>
       </div>
       <div className="-mt-3 flex flex-wrap items-center gap-2">
-        <Button variant="ghost" className="h-7 px-2" disabled={shown.length === 0} onClick={() => void api().invoke('highlights:to-notes', shown.map((highlight) => highlight.id)).then(setStatus)}>
+        <Button variant="ghost" size="sm" disabled={shown.length === 0} onClick={() => void api().invoke('highlights:to-notes', shown.map((highlight) => highlight.id)).then(setStatus)}>
           <StickyNote aria-hidden size={13} strokeWidth={1.75} />
           Add {query ? 'these' : 'all'} to new tab notes
         </Button>
         <Button
-          variant="ghost"
-          className="h-7 px-2"
+          variant="ghost" size="sm"
           disabled={shown.length === 0}
           title="A weekly brief on what's new about the things you highlighted. Only their words go into the search."
           onClick={() =>

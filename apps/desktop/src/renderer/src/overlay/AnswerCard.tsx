@@ -1,5 +1,5 @@
 import { Loader, MessageSquareMore, Square, X } from 'lucide-react'
-import { Button } from '@scbrowser/ui'
+import { Button, Spinner } from '@scbrowser/ui'
 import { ANSWER_HEIGHT, type OmniboxAnswer } from '@scbrowser/shared'
 import { ReplyContent } from '../shared/ReplyContent'
 
@@ -18,7 +18,7 @@ export function AnswerCard({ answer }: { answer: OmniboxAnswer }) {
       }}
     >
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3">
-        {answer.streaming && <Loader aria-hidden size={13} strokeWidth={2} className="shrink-0 animate-spin text-accent" />}
+        {answer.streaming && <Spinner label="Answering" className="size-3.5" />}
         <h2 className="min-w-0 flex-1 truncate font-medium">{answer.question}</h2>
         <button type="button" aria-label="Close" onClick={() => act('close')} className="grid size-6 shrink-0 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
           <X size={13} strokeWidth={2} />

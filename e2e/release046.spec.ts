@@ -98,7 +98,7 @@ test('settings list what changed, reset one at a time, and go to and from a file
     await setSetting(h, { theme: 'dark', accentTint: true })
     await go(h, 'sc://settings')
     const page = await h.page('sc://settings')
-    await page.getByRole('button', { name: 'Changed', exact: true }).click()
+    await page.getByRole('button', { name: 'Changed only', exact: true }).click()
     await expect(page.getByRole('combobox', { name: 'Theme' })).toBeVisible()
     await expect(page.getByRole('switch', { name: 'Accent tint' })).toBeVisible()
     await expect(page.getByRole('switch', { name: 'Memory saver' })).toHaveCount(0)
@@ -110,7 +110,7 @@ test('settings list what changed, reset one at a time, and go to and from a file
       dialog.showSaveDialog = (async () => ({ canceled: false, filePath: path })) as typeof dialog.showSaveDialog
       dialog.showOpenDialog = (async () => ({ canceled: false, filePaths: [path] })) as typeof dialog.showOpenDialog
     }, file)
-    await page.getByRole('button', { name: 'Changed', exact: true }).click()
+    await page.getByRole('button', { name: 'Changed only', exact: true }).click()
     await page.evaluate(() => {
       location.hash = 'about'
     })

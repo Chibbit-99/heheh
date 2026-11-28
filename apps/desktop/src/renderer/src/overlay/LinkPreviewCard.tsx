@@ -1,4 +1,5 @@
 import type { ReactNode } from 'react'
+import { Spinner } from '@scbrowser/ui'
 import { Columns2, ExternalLink, Loader2, PanelTopOpen, Sparkles, X } from 'lucide-react'
 import { LINK_PREVIEW, type LinkPreviewState } from '@scbrowser/shared'
 
@@ -44,7 +45,7 @@ export function LinkPreviewCard({ preview, origin }: { preview: LinkPreviewState
       >
         <header className="flex shrink-0 items-center gap-2 border-b border-border pr-1.5 pl-3" style={{ height: LINK_PREVIEW.header }}>
           {preview.loading ? (
-            <Loader2 aria-label="Loading" size={14} strokeWidth={1.75} className="shrink-0 animate-spin text-text-faint" />
+            <Spinner label="Loading" className="size-3.5" />
           ) : (
             <PanelTopOpen aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />
           )}

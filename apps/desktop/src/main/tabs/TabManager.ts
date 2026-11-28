@@ -73,6 +73,8 @@ interface TabManagerOptions {
   devToolsWidth: () => number
   /** Performance Mode: pages opened from now on wait for a press before playing sound or video. */
   quietMedia: (url: string) => boolean
+  /** Sites the person keeps awake: their tabs never sleep. */
+  keepAwake?: (url: string) => boolean
   onDevToolsWidth: (width: number) => void
   /** The side bar's own contents, for shortcuts and for keeping popups above it. */
   onDevToolsCreated: (contents: WebContents) => void
@@ -372,9 +374,36 @@ export class TabManager {
     if (other !== undefined && split!.some((index) => ids[index] === active) && this.visible.includes(other)) this.startSplit(other)
   }
 
+  /** Tabs that reload themselves every few minutes, by id, with how often. */
+  private readonly autoReloads = new Map<TabId, { minutes: number; timer: ReturnType<typeof setInterval> }>()
+
+  /** How often a tab reloads itself, in minutes, or null. */
+  autoReloadOf(id: TabId): number | null {
+    return this.autoReloads.get(id)?.minutes ?? null
+  }
+
+  /**
+   * Reloads a tab every `minutes`, for dashboards and live scores, or stops (null). It skips a turn
+   * while the page is still loading, and the tab doesn't sleep while it's on.
+   */
+  setAutoReload(id: TabId, minutes: number | null): void {
+    const current = this.autoReloads.get(id)
+    if (current) clearInterval(current.timer)
+    this.autoReloads.delete(id)
+    if (!minutes || !this.tabs.has(id)) return
+    const timer = setInterval(() => {
+      const tab = this.tabs.get(id)
+      if (!tab) return this.setAutoReload(id, null)
+      if (tab.view && !tab.view.webContents.isDestroyed() && !tab.view.webContents.isLoading()) tab.view.webContents.reload()
+    }, minutes * 60_000)
+    timer.unref?.()
+    this.autoReloads.set(id, { minutes, timer })
+  }
+
   close(id: TabId, { remember = true }: { remember?: boolean } = {}): void {
     const tab = this.tabs.get(id)
     if (!tab) return
+    this.setAutoReload(id, null)
 
     if (this.split?.includes(id)) this.endSplit()
     const index = this.visible.indexOf(id)
@@ -1410,6 +1439,8 @@ export class TabManager {
   private sleepable(minIdleMs: number, now: number): Tab[] {
     return [...this.tabs.values()].filter((tab) => {
       if (tab.state.id === this.activeId || this.split?.includes(tab.state.id) || !tab.view || now - tab.lastActiveAt < minIdleMs) return false
+      // Kept awake by the person: a site they asked for, or a tab reloading itself.
+      if (this.autoReloads.has(tab.state.id) || this.options.keepAwake?.(tab.state.url)) return false
       const contents = tab.view.webContents
       if (contents.isLoading() || contents.isCurrentlyAudible() || tab.devTools) return false
       // Sleeping would cut the link between a popup and its opener, which may be mid sign-in.

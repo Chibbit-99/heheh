@@ -192,3 +192,58 @@ export function sessionMarkdown(title: string, items: Item[], todo: CoderTodo[])
   if (todo.length) lines.push('', '## Checklist', '', ...todo.map((step) => `- [${step.done ? 'x' : ' '}] ${step.text}`))
   return `${lines.join('\n').replace(/\n{3,}/g, '\n\n').trim()}\n`
 }
+
+const escapeHtml = (text: string) => text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;').replace(/"/g, '&quot;')
+
+/**
+ * The session as a page to send someone or attach to a pull request: what was asked, what Terra
+ * Code said and did, each step's output folded. Every piece of text is escaped, and the page's
+ * policy blocks scripts and requests, so opening it runs and fetches nothing.
+ */
+export function sessionHtml(title: string, items: Item[], todo: CoderTodo[], savedAt = new Date()): string {
+  const out: string[] = []
+  const text = (value: string) => `<div class="text">${escapeHtml(value)}</div>`
+  for (const item of items) {
+    if (item.kind === 'task') out.push(`<div class="task">${escapeHtml(item.shown ?? item.text)}</div>`)
+    else if (item.kind === 'text') out.push(text(item.text))
+    else if (item.kind === 'reasoning') out.push(`<details class="step"><summary>Thought</summary><pre>${escapeHtml(item.text)}</pre></details>`)
+    else if (item.kind === 'tool') {
+      const mark = item.ok === false ? '<span class="bad">✗</span>' : '<span class="ok">✓</span>'
+      out.push(item.output ? `<details class="step"><summary>${mark} ${escapeHtml(item.summary)}</summary><pre>${escapeHtml(item.output)}</pre></details>` : `<div class="step">${mark} ${escapeHtml(item.summary)}</div>`)
+    } else if (item.kind === 'approval' && item.answer === 'deny') out.push(`<div class="step"><span class="bad">✗</span> Declined: ${escapeHtml(item.summary)}</div>`)
+    else if (item.kind === 'note') out.push(`<div class="note">${escapeHtml(item.text)}</div>`)
+    else if (item.kind === 'shell') out.push(`<pre>$ ${escapeHtml(item.command)}${item.output ? `\n${escapeHtml(item.output)}` : ''}</pre>`)
+    else if (item.kind === 'question') out.push(`<ul>${item.questions.map((question, index) => `<li><b>${escapeHtml(question.question)}</b> ${escapeHtml(item.answers ? (item.answers[index] ?? []).join(', ') || '(skipped)' : '(not answered)')}</li>`).join('')}</ul>`)
+  }
+  if (todo.length) out.push(`<h2>Checklist</h2><ul class="todo">${todo.map((step) => `<li>${step.done ? '☑' : '☐'} ${escapeHtml(step.text)}</li>`).join('')}</ul>`)
+  return `<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>${escapeHtml(title)}</title>
+<style>
+:root{color-scheme:light dark;--bg:#fff;--tx:#111;--mut:#6b6b6b;--bd:#e4e4e4;--act:#f3f3f3;--ok:#2a9da3;--bad:#c8473b}
+@media(prefers-color-scheme:dark){:root{--bg:#121212;--tx:#f2f2f2;--mut:#9a9a9a;--bd:#2e2e2e;--act:#232323}}
+body{margin:0;background:var(--bg);color:var(--tx);font:14px/1.6 Geist,system-ui,-apple-system,'Segoe UI',sans-serif}
+main{max-width:760px;margin:0 auto;padding:40px 20px 64px;display:flex;flex-direction:column;gap:12px}
+h1{font-size:28px;letter-spacing:-.03em;line-height:1.15;margin:0}.meta{color:var(--mut);font-size:12px;margin-bottom:12px}
+h2{font-size:15px;margin:16px 0 0}
+.task{align-self:flex-end;max-width:85%;background:var(--act);border-radius:10px;padding:8px 14px;white-space:pre-wrap}
+.text{white-space:pre-wrap}.note{color:var(--mut);font-size:12px}
+.step{font-size:13px;color:var(--mut)}.step summary{cursor:pointer}.ok{color:var(--ok)}.bad{color:var(--bad)}
+pre{font:12px/1.5 'Geist Mono',ui-monospace,monospace;background:var(--act);border:1px solid var(--bd);border-radius:6px;padding:10px 12px;overflow:auto;white-space:pre}
+ul{margin:0;padding-left:20px}.todo{list-style:none;padding:0}
+</style>
+</head>
+<body>
+<main>
+<h1>${escapeHtml(title)}</h1>
+<div class="meta">A Terra Code session, saved ${escapeHtml(savedAt.toLocaleString())}</div>
+${out.join('\n')}
+</main>
+</body>
+</html>
+`
+}

@@ -252,7 +252,7 @@ function Conveniences({ usesTun, computerWide }: { usesTun: boolean; computerWid
                 type="button"
                 aria-pressed={on}
                 onClick={() => change({ vpnDirectContainers: on ? [...settings.vpnDirectContainers, container.id] : settings.vpnDirectContainers.filter((id) => id !== container.id) })}
-                className={`flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors ${on ? 'border-accent bg-accent-soft text-text' : 'border-border text-text-muted hover:bg-surface-hover hover:text-text'}`}
+                className={`flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors ${on ? 'border-border-strong bg-surface-active text-text' : 'border-border text-text-muted hover:bg-surface-hover hover:text-text'}`}
               >
                 <span aria-hidden className="size-2 rounded-full" style={{ background: `oklch(0.65 0.14 ${container.hue})` }} />
                 {container.name}

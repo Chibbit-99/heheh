@@ -17,7 +17,7 @@ import type { PrivacyWeek } from './privacy'
 import type { RecapSpan } from './recap'
 import type { GettingStartedId, OnboardingState } from './onboarding'
 import type { ArchivedTab, ClosedGroup } from './archive'
-import type { CoderAnswer, CoderAutomations, CoderChange, CoderCloudRun, CoderDecision, CoderEffort, CoderProjectSetup, GithubRepo, CoderEvent, CoderGithubStatus, CoderModelChoice, CoderQuestionAnswer, CoderReview, CoderRunOptions, CoderServerCheck, CoderShellResult, CoderContextBreakdown, CoderDoctorItem, CoderMode, CoderSetup, CoderStatus, CoderTodo, CoderWorktree, McpServerConfig, CoderGitState, CoderMergeMethod, CoderPrDraft, CoderPullRequest, CoderPlugin, CoderPluginPreview, CoderStatusLineInput } from './coder'
+import type { CoderAnswer, CoderAutomations, CoderChange, CoderCommit, CoderDirEntry, CoderCloudRun, CoderDecision, CoderEffort, CoderProjectSetup, GithubRepo, CoderEvent, CoderGithubStatus, CoderModelChoice, CoderQuestionAnswer, CoderReview, CoderRunOptions, CoderServerCheck, CoderShellResult, CoderContextBreakdown, CoderDoctorItem, CoderMode, CoderSetup, CoderStatus, CoderTodo, CoderWorktree, McpServerConfig, CoderGitState, CoderMergeMethod, CoderPrDraft, CoderPullRequest, CoderPlugin, CoderPluginPreview, CoderStatusLineInput } from './coder'
 import type { Highlight } from './highlights'
 import type { ReadingItem } from './readingList'
 import type { LeakCheck, PasswordEntry, PasswordState, PasswordSummary, Identity, TotpCode } from './passwords'
@@ -751,7 +751,7 @@ export interface InternalCommands {
   /** A copy of the session to carry on in, saved as a chat of its own. Returns its id. */
   'coder:fork': (sessionId: string) => string | null
   /** Saves a session as Markdown where the person picks. */
-  'coder:export': (title: string, markdown: string) => boolean
+  'coder:export': (title: string, content: string, format?: 'md' | 'html') => boolean
   'coder:models': () => CoderModelChoice[]
   /** Permissions, MCP servers, agents, skills, commands and hooks for the open folder. */
   'coder:setup': () => CoderSetup
@@ -784,7 +784,9 @@ export interface InternalCommands {
   /** A commit message for the session's changes, written by the quick model. */
   'coder:commit-message': (sessionId: string) => string
   /** Commits the session's changes (or everything, with `all`), on a new branch if one is named. */
-  'coder:commit': (sessionId: string, message: string, branch: string | null, all: boolean, force?: boolean) => string
+  'coder:commit': (sessionId: string, message: string, branch: string | null, all: boolean, force?: boolean, only?: string[] | null) => string
+  'coder:git-log': (sessionId: string) => CoderCommit[]
+  'coder:list-dir': (sessionId: string, path: string) => CoderDirEntry[]
   /** Where the session's git stands: branch, ahead and behind, conflicts, and its pull request when `withPr`. Null outside git. */
   'coder:git-state': (sessionId: string, withPr: boolean) => CoderGitState | null
   /** Pushes the branch to origin (tracking it the first time). `force` only skips the secret scan, never git's own checks. */
@@ -1249,6 +1251,8 @@ export const INTERNAL_COMMAND_CHANNELS = [
   'coder:worktree-remove',
   'coder:commit-message',
   'coder:commit',
+  'coder:git-log',
+  'coder:list-dir',
   'coder:pending',
   'highlights:list',
   'highlights:note',

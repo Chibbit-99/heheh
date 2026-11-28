@@ -98,7 +98,7 @@ test('Terra Code works inside the assistant, shows its plan and changes, and und
     const review = page.getByRole('region', { name: 'Review changes' })
     await review.getByRole('button', { name: /greeting\.txt/ }).click()
     await expect(review).toContainText('+ goodbye')
-    await review.getByRole('button', { name: 'Undo all' }).click()
+    await review.getByRole('button', { name: 'Put all back' }).click()
     await review.getByRole('button', { name: 'Put all back' }).click()
     await expect(page.getByText('Put 2 files back as they were.')).toBeVisible()
     expect(readFileSync(join(folder, 'greeting.txt'), 'utf8')).toBe('hello\n')

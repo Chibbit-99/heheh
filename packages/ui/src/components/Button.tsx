@@ -3,6 +3,8 @@ import { cx } from '../cx'
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: 'primary' | 'secondary' | 'ghost'
+  /** 28, 32 or 40 px high, as theme.html's `.mini`, `.bt` and `.add`. */
+  size?: 'sm' | 'md' | 'lg'
 }
 
 const variants = {
@@ -11,8 +13,14 @@ const variants = {
   ghost: 'text-text-muted hover:bg-surface-hover hover:text-text'
 } as const
 
+const sizes = {
+  sm: 'h-7 gap-1.5 px-2.5 text-xs',
+  md: 'h-8 gap-2 px-3 text-sm',
+  lg: 'h-10 gap-2 px-5 text-sm'
+} as const
+
 export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button(
-  { variant = 'secondary', className, type = 'button', ...rest },
+  { variant = 'secondary', size = 'md', className, type = 'button', ...rest },
   ref
 ) {
   return (
@@ -20,9 +28,10 @@ export const Button = forwardRef<HTMLButtonElement, ButtonProps>(function Button
       ref={ref}
       type={type}
       className={cx(
-        'sc-no-drag inline-flex h-8 shrink-0 items-center justify-center gap-2 rounded-md px-3 text-sm font-medium whitespace-nowrap transition-[background-color,color,opacity,scale] active:scale-[0.98]',
+        'sc-no-drag inline-flex shrink-0 items-center justify-center rounded-md font-medium whitespace-nowrap transition-[background-color,color,opacity,scale] active:scale-[0.98]',
         'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
         'disabled:pointer-events-none disabled:opacity-50',
+        sizes[size],
         variants[variant],
         className
       )}

@@ -157,7 +157,7 @@ function PageFrame() {
     <TooltipProvider>
       <div className="flex h-full">
         {/* The assistant wants the width, and has its own way back to Settings. */}
-        {current !== 'assistant' && <nav aria-label="Browser pages" className="flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border bg-bg p-2.5 text-sm [scrollbar-width:thin] max-[720px]:w-14 max-[720px]:px-2">
+        {current !== 'assistant' && <nav aria-label="Browser pages" className="sc-scroll-quiet flex w-52 shrink-0 flex-col overflow-y-auto border-r border-border bg-bg p-2.5 text-sm [scrollbar-width:thin] max-[720px]:w-14 max-[720px]:px-2">
           {NAV.map(({ label, pages: section }) => (
             <div key={section[0]} className="flex shrink-0 flex-col gap-px">
               {label && <h2 className="px-2 pt-4 pb-1.5 text-2xs font-semibold tracking-[0.06em] text-text-faint uppercase max-[720px]:sr-only">{label}</h2>}
@@ -177,7 +177,8 @@ function PageFrame() {
             <Page />
           </main>
         ) : (
-          <main className="min-w-0 flex-1 overflow-y-auto">
+          // A steady gutter, so a page doesn't shift sideways when it's long enough to scroll.
+          <main className="sc-scroll-quiet min-w-0 flex-1 overflow-y-auto [scrollbar-gutter:stable] [scrollbar-width:thin]">
             <div className={cx('mx-auto flex flex-col gap-6 px-10 py-10 max-[720px]:px-5 max-[720px]:py-6', wide ? 'max-w-264' : 'max-w-180')}>
               {!bare && <h1 className="text-display leading-[1.1] font-semibold tracking-[-0.035em] max-[720px]:text-xl">{title}</h1>}
               <Page />

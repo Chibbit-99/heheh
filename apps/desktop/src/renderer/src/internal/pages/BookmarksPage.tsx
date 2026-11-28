@@ -229,19 +229,32 @@ export function BookmarksPage() {
           Add folder
         </Button>
       </form>}
-      {bookmarks.length === 0 && <EmptyState icon={BookmarkIcon} title="No bookmarks yet">
-          Press <kbd className="sc-kbd">Ctrl</kbd> <kbd className="sc-kbd">D</kbd> on any page to add one, import them from another browser in Settings, or from a bookmarks file below.
-        </EmptyState>}
+      {bookmarks.length === 0 && (
+        <EmptyState
+          icon={BookmarkIcon}
+          title="No bookmarks yet"
+          action={
+            <Button size="sm" onClick={importFile}>
+              <FileUp aria-hidden size={13} strokeWidth={1.75} />
+              Import a bookmarks file
+            </Button>
+          }
+        >
+          Press <kbd className="sc-kbd">Ctrl</kbd> <kbd className="sc-kbd">D</kbd> on any page to add one, import them from another browser in Settings, or from a bookmarks file.
+        </EmptyState>
+      )}
       <div className="flex flex-wrap items-center gap-x-1 gap-y-2">
-        <Button variant="ghost" onClick={importFile}>
-          <FileUp aria-hidden size={13} strokeWidth={1.75} />
-          Import a bookmarks file
-        </Button>
         {bookmarks.length > 0 && (
-          <Button variant="ghost" onClick={exportFile}>
-            <FileDown aria-hidden size={13} strokeWidth={1.75} />
-            Export as a file
-          </Button>
+          <>
+            <Button variant="ghost" onClick={importFile}>
+              <FileUp aria-hidden size={13} strokeWidth={1.75} />
+              Import a bookmarks file
+            </Button>
+            <Button variant="ghost" onClick={exportFile}>
+              <FileDown aria-hidden size={13} strokeWidth={1.75} />
+              Export as a file
+            </Button>
+          </>
         )}
         {fileNote && (
           <p role="status" className={fileNote.error ? 'px-2 text-xs text-danger' : 'px-2 text-xs text-text-muted'}>
@@ -300,7 +313,7 @@ function TidyUp({ bookmarks, reload }: { bookmarks: Bookmark[]; reload: () => vo
         {bookmark.title || bookmark.url}
       </a>
       <span className="min-w-0 max-w-64 truncate text-xs text-text-faint">{note}</span>
-      <Button variant="ghost" className="h-7 px-2" onClick={() => remove([bookmark.id])}>
+      <Button variant="ghost" size="sm" onClick={() => remove([bookmark.id])}>
         Remove
       </Button>
     </li>

@@ -30,7 +30,7 @@ function CreateVault({ reload }: { reload: () => void }) {
       .finally(() => setBusy(false))
   }
   const choice = (value: boolean, title: string, note: string) => (
-    <label className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${useMaster === value ? 'border-(--sc-accent)' : 'border-border'}`}>
+    <label className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${useMaster === value ? 'border-border-strong bg-surface-active' : 'border-border hover:bg-surface-hover'}`}>
       <input type="radio" name="vault-kind" className="mt-1 accent-(--sc-accent)" checked={useMaster === value} onChange={() => setUseMaster(value)} />
       <span>
         <span className="block font-medium">{title}</span>
@@ -367,7 +367,7 @@ function LoginRow({ login, reload }: { login: PasswordSummary; reload: () => voi
       <div className="ml-auto flex min-w-0 items-center gap-1.5">
       {(login.weak || login.reused || login.leaked) && /^https?:/.test(login.origin) && (
         // Most sites answer this standard address with their own change-password page.
-        <Button variant="ghost" className="h-6 px-2 text-xs text-danger" onClick={() => void api().invoke('browser:open', `${new URL(login.origin).origin}/.well-known/change-password`)}>
+        <Button variant="ghost" size="sm" className="text-danger" onClick={() => void api().invoke('browser:open', `${new URL(login.origin).origin}/.well-known/change-password`)}>
           Change password
         </Button>
       )}

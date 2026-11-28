@@ -133,6 +133,8 @@ export interface Settings {
   littleWindow: boolean
   /** Sites muted in every tab, now and later. */
   mutedSites: string[]
+  /** Sites whose tabs never sleep, set from a tab's menu (Chrome's "Always keep these sites active"). */
+  awakeSites: string[]
   /** JSON documents show folded and coloured. */
   jsonViewer: boolean
   /** Hover cards show a small picture of the tab's page. */
@@ -389,6 +391,7 @@ export const DEFAULT_SETTINGS: Settings = {
   notificationQuiet: 'focus',
   littleWindow: false,
   mutedSites: [],
+  awakeSites: [],
   jsonViewer: true,
   tabPreviews: true,
   middleClickScroll: false,
@@ -537,6 +540,7 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   notificationQuiet: (v) => v === 'never' || v === 'focus' || v === 'always',
   littleWindow: (v) => typeof v === 'boolean',
   mutedSites: (v) => Array.isArray(v) && v.length <= 500 && v.every(isSiteHost),
+  awakeSites: (v) => Array.isArray(v) && v.length <= 500 && v.every(isSiteHost),
   jsonViewer: (v) => typeof v === 'boolean',
   tabPreviews: (v) => typeof v === 'boolean',
   middleClickScroll: (v) => typeof v === 'boolean',

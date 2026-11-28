@@ -347,8 +347,8 @@ const HOOK_WORDS: Record<CoderHookEvent, string> = { afterEdit: 'After an edit',
 /** A short heading over a few rows, as in a settings sidebar. */
 function Group({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section aria-label={title} className="flex flex-col gap-0.5 border-b border-border px-4 py-3 last:border-b-0">
-      <h3 className="pb-1 text-2xs font-medium tracking-wide text-text-faint uppercase">{title}</h3>
+    <section aria-label={title} className="flex flex-col gap-0.5 border-b border-border px-4 py-3.5 last:border-b-0">
+      <h3 className="flex min-h-5 items-center pb-1 text-xs font-medium">{title}</h3>
       {children}
     </section>
   )
@@ -396,7 +396,7 @@ export interface SettingsTabProps {
 }
 
 /** Terra Code's settings as a sidebar: each a line with its value, opening in place to change it. */
-export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sandboxAvailable, devContainer, focus, onSetupChanged, github }: SettingsTabProps) {
+export function SettingsTab({ prefs, onPrefs, sandboxAvailable, devContainer, focus, onSetupChanged, github }: SettingsTabProps) {
   const [setup, setSetup] = useState<CoderSetup | null>(null)
   const [automations, setAutomations] = useState<AutomationsState | null>(null)
   const [open, setOpen] = useState<string | null>(focus)
@@ -411,8 +411,13 @@ export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sa
       .then(load, (failure: Error) => setError(cleanError(failure.message)))
   }
   const [error, setError] = useState<string | null>(null)
+  const [extra, setExtra] = useState<{ plugins: number; dirs: number } | null>(null)
   const load = useCallback(() => {
     void api().invoke('coder:setup').then(setSetup, (failure: Error) => setError(cleanError(failure.message)))
+    void Promise.all([api().invoke('coder:plugins'), api().invoke('coder:dirs')]).then(
+      ([plugins, dirs]) => setExtra({ plugins: plugins.length, dirs: dirs.length }),
+      () => setExtra(null)
+    )
   }, [])
   useEffect(load, [load])
   useEffect(() => {
@@ -436,8 +441,6 @@ export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sa
     </>
   )
   const count = (n: number | undefined) => (n ? String(n) : 'None')
-  const modeLabel = MODES.find((option) => option.id === mode)?.label ?? mode
-  const effortLabel = effort ? (CODER_EFFORTS.find((option) => option.id === effort)?.label ?? effort) : 'Auto'
   const sandbox = prefs?.coderSandbox ?? 'off'
   const sandboxWords = sandboxLabel(sandbox, sandboxAvailable, devContainer)
   const mcpReady = setup?.mcp.filter((server) => server.state === 'ready').length ?? 0
@@ -447,12 +450,7 @@ export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sa
     <div role="region" aria-label="Terra Code settings" className="flex flex-col">
       {error && <p className="px-4 pt-3 text-2xs text-danger">{error}</p>}
       <Group title="Working">
-        <SettingRow label="Permissions" value={modeLabel} open={open === 'mode'} onToggle={() => toggle('mode')}>
-          <ModeChoices mode={mode} onMode={onMode} />
-        </SettingRow>
-        <SettingRow label="Thinking" value={effortLabel} open={open === 'effort'} onToggle={() => toggle('effort')}>
-          <EffortChoices effort={effort} onEffort={onEffort} />
-        </SettingRow>
+        <p className="pb-1.5 text-2xs text-text-faint">Permissions, the model and thinking are under the box, for this session.</p>
         {prefs && (
           <>
             <SettingRow label="Helpers use" value={prefs.coderAgentModel === 'quick' ? 'Quick model' : 'Session’s model'} open={open === 'helpers'} onToggle={() => toggle('helpers')}>
@@ -533,7 +531,7 @@ export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sa
       )}
 
       <Group title="Extensions">
-        <SettingRow label="Plugins" open={open === 'plugins'} onToggle={() => toggle('plugins')}>
+        <SettingRow label="Plugins" value={count(extra?.plugins)} open={open === 'plugins'} onToggle={() => toggle('plugins')}>
           <PluginsSettings
             onChanged={() => {
               load()
@@ -541,7 +539,7 @@ export function SettingsTab({ prefs, onPrefs, mode, onMode, effort, onEffort, sa
             }}
           />
         </SettingRow>
-        <SettingRow label="More folders" open={open === 'dirs'} onToggle={() => toggle('dirs')}>
+        <SettingRow label="More folders" value={count(extra?.dirs)} open={open === 'dirs'} onToggle={() => toggle('dirs')}>
           <DirsSettings />
         </SettingRow>
         <SettingRow

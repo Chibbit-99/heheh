@@ -1,6 +1,6 @@
 import { Archive, ArchiveRestore, ChevronRight, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
-import { Button, cx, IconButton } from '@scbrowser/ui'
+import { cx, IconButton } from '@scbrowser/ui'
 import { isCodeChat, type ChatSummary } from '@scbrowser/shared'
 import { api } from '../api'
 
@@ -78,7 +78,7 @@ function SessionRow({ chat, current, running, waiting, onFlag, onDelete }: { cha
       >
         <span className="grid size-3 shrink-0 place-items-center">
           {waiting ? (
-            <span role="img" aria-label="Needs you" title="Waiting for your answer" className="size-2 rounded-full bg-accent ring-2 ring-accent-soft" />
+            <span aria-hidden title="Needs you: waiting for your answer" className="size-2 rounded-full bg-accent ring-2 ring-accent/25" />
           ) : running ? (
             <span role="img" aria-label="Working" title="Working" className="size-1.5 animate-pulse rounded-full bg-accent" />
           ) : chat.pinned ? (
@@ -88,7 +88,9 @@ function SessionRow({ chat, current, running, waiting, onFlag, onDelete }: { cha
           )}
         </span>
         <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-        <span className={cx('shrink-0 text-2xs tabular-nums group-hover:invisible group-focus-within:invisible', waiting ? 'font-medium text-accent' : 'text-text-faint')}>{waiting ? 'Needs you' : ago(chat.updatedAt)}</span>
+        {/* The dot says it; the words are for screen readers and the tooltip, so the name keeps its room. */}
+        {waiting && <span className="sr-only">Needs you</span>}
+        <span className="shrink-0 text-2xs text-text-faint tabular-nums group-hover:invisible group-focus-within:invisible">{ago(chat.updatedAt)}</span>
       </a>
       <span className="absolute right-1 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
         <IconButton size="sm" label="Rename" className="size-5!" onClick={() => setRenaming(true)}>
@@ -145,20 +147,22 @@ export function CodeSessions({ chats, current, onDelete, onChanged }: { chats: C
   return (
     <div className="flex w-60 shrink-0 flex-col gap-2 border-r border-border bg-bg p-3 text-sm">
       <nav aria-label="Saved chats" className="flex min-h-0 flex-1 flex-col gap-2">
-        <Button onClick={() => (location.href = 'sc://assistant/?mode=code')}>
-          <Plus aria-hidden size={14} strokeWidth={1.75} />
-          New session
-        </Button>
-        <label className="flex h-7 items-center gap-1.5 rounded-md border border-border bg-field px-2 focus-within:border-border-strong">
-          <Search aria-hidden size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" />
-          <input aria-label="Search sessions" value={query} placeholder="Search sessions" onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-xs outline-none placeholder:text-text-faint" />
-        </label>
+        <div className="flex flex-col gap-0.5">
+          <button type="button" onClick={() => (location.href = 'sc://assistant/?mode=code')} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-text transition-colors hover:bg-surface-hover">
+            <Plus aria-hidden size={15} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+            New session
+          </button>
+          <label className="flex h-8 items-center gap-2.5 rounded-md px-2 text-text-muted transition-colors hover:bg-surface-hover focus-within:bg-surface-hover">
+            <Search aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />
+            <input aria-label="Search sessions" value={query} placeholder="Search sessions" onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-muted" />
+          </label>
+        </div>
         <div className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {sessions.length === 0 && <p className="px-2 py-1.5 text-xs text-text-faint">{query ? 'No sessions match.' : 'Your Terra Code sessions will appear here.'}</p>}
           {pinned.length > 0 && (
             <section aria-label="Pinned">
               <h3 className="px-2 pb-1 text-2xs font-medium text-text-faint">Pinned</h3>
-              <ul className="flex flex-col gap-0.5">{pinned.map(row)}</ul>
+              <ul className="flex flex-col gap-px">{pinned.map(row)}</ul>
             </section>
           )}
           {groups.map(([folder, list]) => (

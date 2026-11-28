@@ -1,13 +1,13 @@
-import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleAlert, CircleDot, ExternalLink, GitBranch, GitBranchPlus, GitMerge, GitPullRequest, GitPullRequestArrow, Loader2, RefreshCw, Sparkles, Undo2, X, type LucideIcon } from 'lucide-react'
+import { ArrowDown, ArrowUp, ArrowUpDown, Check, CircleAlert, CircleDot, ExternalLink, GitBranch, GitBranchPlus, GitMerge, GitPullRequest, GitPullRequestArrow, GitCommitHorizontal, ArrowLeft, MessageSquareText, RefreshCw, Sparkles, Undo2, UploadCloud, X, type LucideIcon } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState } from 'react'
-import { Button, cx, Input } from '@scbrowser/ui'
-import type { CoderGitState, CoderMergeMethod, CoderPullRequest } from '@scbrowser/shared'
+import { Button, cx, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Spinner, Textarea } from '@scbrowser/ui'
+import type { CoderCommit, CoderGitState, CoderMergeMethod, CoderPullRequest } from '@scbrowser/shared'
 import { api } from '../api'
 
 const cleanError = (message: string) => message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
 /** What the git menu and its cards can do. */
-export type GitAction = 'push' | 'pull' | 'sync' | 'pr' | 'merge-pr' | 'new-branch' | 'merge-branch' | 'resolve' | 'abort' | 'refresh' | `switch:${string}`
+export type GitAction = 'push' | 'pull' | 'sync' | 'pr' | 'merge-pr' | 'new-branch' | 'merge-branch' | 'resolve' | 'abort' | 'refresh' | 'publish' | `switch:${string}` | `explain:${string}` | `revert:${string}`
 
 /**
  * Where the session's git stands, kept fresh: read when it opens, when `tick` changes (a run ended,
@@ -54,42 +54,30 @@ export function checksLabel(pr: CoderPullRequest): string {
 }
 
 function Row({ icon: Icon, label, hint, disabled, danger, current, onClick }: { icon: LucideIcon; label: string; hint?: string; disabled?: boolean; danger?: boolean; current?: boolean; onClick: () => void }) {
-  return (
-    <button
-      type="button"
-      role={current === undefined ? 'menuitem' : 'menuitemradio'}
-      aria-checked={current}
-      disabled={disabled || current}
-      onClick={onClick}
-      className={cx('flex min-h-8 items-center gap-2.5 rounded-md px-2 py-1 text-left text-xs transition-colors enabled:hover:bg-surface-hover', current ? 'font-medium' : 'disabled:opacity-50', danger && 'text-danger')}
-    >
-      <Icon aria-hidden size={13} strokeWidth={current ? 2 : 1.75} className={cx('shrink-0', danger ? 'text-danger' : current ? 'text-accent' : 'text-text-muted')} />
-      <span className="flex min-w-0 flex-1 flex-col">
-        <span className="truncate">{label}</span>
-        {hint && <span className="text-2xs text-text-faint">{hint}</span>}
-      </span>
-    </button>
-  )
+  return <MenuItem icon={<Icon size={14} strokeWidth={1.75} />} label={label} hint={hint} disabled={disabled} danger={danger} checked={current} onClick={current ? () => undefined : onClick} />
 }
 
 /**
  * The branch in Terra Code's bar, as a button: how far it is ahead of and behind GitHub, its pull
  * request, and a menu to push, pull, open or merge a pull request, and switch or make branches.
  */
-export function GitMenu({ git, busy, working, onAction }: { git: CoderGitState; busy: boolean; working: boolean; onAction: (action: GitAction) => void }) {
+/** "3 days ago", short, for a commit in the menu. */
+function since(iso: string): string {
+  const minutes = Math.max(0, Math.round((Date.now() - Date.parse(iso)) / 60_000))
+  if (minutes < 60) return `${minutes} min`
+  if (minutes < 60 * 24) return `${Math.round(minutes / 60)} h`
+  return `${Math.round(minutes / (60 * 24))} d`
+}
+
+export function GitMenu({ session, git, busy, working, onAction }: { session: string; git: CoderGitState; busy: boolean; working: boolean; onAction: (action: GitAction) => void }) {
   const [open, setOpen] = useState(false)
-  const ref = useRef<HTMLDivElement>(null)
+  const [commits, setCommits] = useState<CoderCommit[]>([])
+  const [commit, setCommit] = useState<CoderCommit | null>(null)
+  // The branch's last commits, read each time the menu opens.
   useEffect(() => {
-    if (!open) return
-    const away = (event: MouseEvent) => !ref.current?.contains(event.target as Node) && setOpen(false)
-    const escape = (event: KeyboardEvent) => event.key === 'Escape' && setOpen(false)
-    document.addEventListener('mousedown', away)
-    document.addEventListener('keydown', escape)
-    return () => {
-      document.removeEventListener('mousedown', away)
-      document.removeEventListener('keydown', escape)
-    }
-  }, [open])
+    if (!open) return setCommit(null)
+    void api().invoke('coder:git-log', session).then(setCommits, () => setCommits([]))
+  }, [open, session])
   const act = (action: GitAction) => {
     setOpen(false)
     onAction(action)
@@ -99,38 +87,56 @@ export function GitMenu({ git, busy, working, onAction }: { git: CoderGitState; 
   const stopped = busy || working
   const name = git.branch ?? 'no branch'
   return (
-    <div ref={ref} className="relative min-w-0 shrink">
-      <button
-        type="button"
-        aria-haspopup="menu"
-        aria-expanded={open}
-        aria-label={`Branch ${name}${git.ahead ? `, ${plural(git.ahead, 'commit')} to push` : ''}${git.behind ? `, ${plural(git.behind, 'commit')} to pull` : ''}. Git menu`}
-        title="Push, pull, pull requests and branches"
-        onClick={() => {
-          if (!open) onAction('refresh')
-          setOpen(!open)
-        }}
-        className={cx('flex h-6 min-w-0 max-w-64 items-center gap-1 rounded-md px-1.5 font-mono text-2xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text', open && 'bg-surface-hover text-text')}
-      >
-        {busy ? <Loader2 aria-hidden size={12} strokeWidth={1.75} className="shrink-0 animate-spin" /> : <GitBranch aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />}
-        <span className="truncate">{name}</span>
-        {git.ahead > 0 && (
-          <span className="flex shrink-0 items-center text-accent">
-            <ArrowUp aria-hidden size={10} strokeWidth={2} />
-            {git.ahead}
-          </span>
-        )}
-        {git.behind > 0 && (
-          <span className="flex shrink-0 items-center text-text">
-            <ArrowDown aria-hidden size={10} strokeWidth={2} />
-            {git.behind}
-          </span>
-        )}
-        {git.conflicts.length > 0 && <CircleAlert aria-hidden size={11} strokeWidth={2} className="shrink-0 text-danger" />}
-        {pr && pr.state === 'open' && <PrDot pr={pr} />}
-      </button>
-      {open && (
-        <div role="menu" aria-label="Git" className="sc-glass-strong absolute top-full left-0 z-30 mt-1 flex w-72 flex-col rounded-lg p-1 text-text shadow-3">
+    <Menu
+      label="Git"
+      className="min-w-0 shrink"
+      open={open}
+      onOpenChange={setOpen}
+      trigger={(props) => (
+        <button
+          type="button"
+          aria-label={`Branch ${name}${git.ahead ? `, ${plural(git.ahead, 'commit')} to push` : ''}${git.behind ? `, ${plural(git.behind, 'commit')} to pull` : ''}. Git menu`}
+          title="Push, pull, pull requests and branches"
+          {...props}
+          onClick={() => {
+            if (!open) onAction('refresh')
+            props.onClick()
+          }}
+          className={cx('flex h-7 min-w-0 max-w-64 items-center gap-1 rounded-md px-1.5 font-mono text-2xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text', open && 'bg-surface-hover text-text')}
+        >
+          {busy ? <Spinner label="Working" /> : <GitBranch aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />}
+          <span className="truncate">{name}</span>
+          {git.ahead > 0 && (
+            <span className="flex shrink-0 items-center text-accent">
+              <ArrowUp aria-hidden size={10} strokeWidth={2} />
+              {git.ahead}
+            </span>
+          )}
+          {git.behind > 0 && (
+            <span className="flex shrink-0 items-center text-text">
+              <ArrowDown aria-hidden size={10} strokeWidth={2} />
+              {git.behind}
+            </span>
+          )}
+          {git.conflicts.length > 0 && <CircleAlert aria-hidden size={11} strokeWidth={2} className="shrink-0 text-danger" />}
+          {pr && pr.state === 'open' && <PrDot pr={pr} />}
+        </button>
+      )}
+    >
+      {() =>
+        commit ? (
+          <>
+            <MenuItem icon={<ArrowLeft size={14} strokeWidth={1.75} />} label="Back" onClick={() => setCommit(null)} />
+            <MenuSeparator />
+            <MenuLabel>
+              <span className="font-mono">{commit.sha.slice(0, 7)}</span> · {commit.author} · {since(commit.when)} ago
+            </MenuLabel>
+            <p className="px-2 pb-1.5 text-xs text-text">{commit.subject}</p>
+            <MenuItem icon={<MessageSquareText size={14} strokeWidth={1.75} />} label="Explain this commit" hint="Terra Code reads it and says what it did" disabled={working} onClick={() => act(`explain:${commit.sha}`)} />
+            <MenuItem icon={<Undo2 size={14} strokeWidth={1.75} />} label="Revert it" hint="A new commit that undoes it, asking before it runs git" disabled={working || !!git.midway} onClick={() => act(`revert:${commit.sha}`)} />
+          </>
+        ) : (
+        <>
           {git.midway && (
             <>
               <p className="px-2 pt-1 pb-1.5 text-2xs text-danger">
@@ -138,7 +144,7 @@ export function GitMenu({ git, busy, working, onAction }: { git: CoderGitState; 
               </p>
               {git.conflicts.length > 0 && <Row icon={Sparkles} label="Resolve the conflicts with Terra Code" disabled={working} onClick={() => act('resolve')} />}
               <Row icon={Undo2} label={`Give up the ${git.midway}`} hint="Back to how things were before it" danger disabled={stopped} onClick={() => act('abort')} />
-              <div className="my-1 h-px bg-border" />
+              <MenuSeparator />
             </>
           )}
           {git.remote && !git.midway && (
@@ -155,7 +161,7 @@ export function GitMenu({ git, busy, working, onAction }: { git: CoderGitState; 
           )}
           {git.repo && !git.midway && (
             <>
-              {git.remote && <div className="my-1 h-px bg-border" />}
+              {git.remote && <MenuSeparator />}
               {pr && pr.state === 'open' ? (
                 <>
                   <Row icon={ExternalLink} label={`Pull request #${pr.number}`} hint={`${pr.title} · ${checksLabel(pr)}`} onClick={() => (setOpen(false), void api().invoke('browser:open', pr.url))} />
@@ -174,18 +180,36 @@ export function GitMenu({ git, busy, working, onAction }: { git: CoderGitState; 
             </>
           )}
           {/* The midway section ends in a line of its own, and nothing may come before the branches. */}
-          {!git.midway && (git.remote || git.repo) && <div className="my-1 h-px bg-border" />}
-          <p className="px-2 pt-1 pb-1 text-2xs font-medium text-text-faint">Branches</p>
+          {!git.midway && (git.remote || git.repo) && <MenuSeparator />}
+          <MenuLabel>Branches</MenuLabel>
           <div className="sc-scroll-quiet flex max-h-44 flex-col overflow-y-auto">
             {git.branches.slice(0, 12).map((branch) => (
-              <Row key={branch} icon={branch === git.branch ? Check : GitBranch} label={branch} current={branch === git.branch} disabled={stopped || !!git.midway} onClick={() => act(`switch:${branch}`)} />
+              <Row key={branch} icon={GitBranch} label={branch} current={branch === git.branch} disabled={stopped || !!git.midway} onClick={() => act(`switch:${branch}`)} />
             ))}
           </div>
           <Row icon={GitBranchPlus} label="New branch…" hint="Your changes come along" disabled={stopped || !!git.midway} onClick={() => act('new-branch')} />
           <Row icon={GitMerge} label={`Merge a branch into ${git.branch ?? 'this one'}…`} disabled={stopped || !!git.midway || git.branches.length < 2} onClick={() => act('merge-branch')} />
-        </div>
-      )}
-    </div>
+          {!git.remote && !git.midway && (
+            <>
+              <MenuSeparator />
+              <Row icon={UploadCloud} label="Publish to GitHub…" hint="Make a repository for this project and push it" disabled={stopped} onClick={() => act('publish')} />
+            </>
+          )}
+          {commits.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Recent commits</MenuLabel>
+              <div className="sc-scroll-quiet flex max-h-44 shrink-0 flex-col overflow-y-auto">
+                {commits.slice(0, 10).map((entry) => (
+                  <MenuItem key={entry.sha} icon={<GitCommitHorizontal size={14} strokeWidth={1.75} />} label={entry.subject} hint={`${entry.sha.slice(0, 7)} · ${since(entry.when)} ago`} onClick={() => setCommit(entry)} />
+                ))}
+              </div>
+            </>
+          )}
+        </>
+        )
+      }
+    </Menu>
   )
 }
 
@@ -234,7 +258,6 @@ function CardShell({ icon: Icon, title, children, onCancel }: { icon: LucideIcon
   )
 }
 
-const fieldClass = 'rounded-md border border-border bg-field px-2.5 py-1.5 text-xs outline-none placeholder:text-text-faint focus:border-border-strong'
 
 /** A branch name from a few words, as people would write one. */
 export const branchFromWords = (words: string) =>
@@ -297,8 +320,8 @@ export function PullRequestCard({ session, git, onDone, onCancel }: { session: s
           <Input aria-label="New branch name" value={branch} placeholder="feature/short-name" onChange={(e) => setBranch(e.target.value)} className="h-7 font-mono text-xs" />
         </label>
       )}
-      <input aria-label="Pull request title" value={title} placeholder={writing ? 'Writing a title…' : 'What it does'} onChange={(e) => setTitle(e.target.value)} className={cx(fieldClass, 'font-medium')} />
-      <textarea aria-label="Pull request description" value={body} placeholder={writing ? 'Writing a description…' : 'Why, and how it was tested'} onChange={(e) => setBody(e.target.value)} rows={6} className={cx(fieldClass, 'resize-y font-mono')} />
+      <Input aria-label="Pull request title" value={title} placeholder={writing ? 'Writing a title…' : 'What it does'} onChange={(e) => setTitle(e.target.value)} className="font-medium" />
+      <Textarea aria-label="Pull request description" value={body} placeholder={writing ? 'Writing a description…' : 'Why, and how it was tested'} onChange={(e) => setBody(e.target.value)} rows={6} className="font-mono text-xs" />
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1.5 px-0.5 text-xs text-text-muted">
         <label className="flex items-center gap-1.5">
           Into

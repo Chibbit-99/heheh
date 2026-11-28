@@ -67,8 +67,7 @@ describe('Terra Code commands', () => {
 })
 
 describe('What’s new', () => {
-  it('leads with 1.0.2', () => {
-    expect(WHATS_NEW[0]!.version).toBe('1.0.2')
-    expect(WHATS_NEW[0]!.items.length).toBeGreaterThan(3)
+  it('has notes for 1.0.2', () => {
+    expect(WHATS_NEW.find((notes) => notes.version === '1.0.2')!.items.length).toBeGreaterThan(3)
   })
 })

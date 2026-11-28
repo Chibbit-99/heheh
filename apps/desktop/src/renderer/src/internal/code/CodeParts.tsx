@@ -1,13 +1,14 @@
 import { Bot, Brain, Check, ChevronRight, Circle, CircleAlert, Compass, Copy, ListChecks, Pencil, Plus, Split, X } from 'lucide-react'
 import { useEffect, useRef, useState, type ReactNode } from 'react'
-import { cx, IconButton } from '@scbrowser/ui'
+import { cx, IconButton, Spinner } from '@scbrowser/ui'
 import { CODER_MAX_TODO, CODER_MAX_TODO_CHARS, type CoderAgentRun, type CoderTodo } from '@scbrowser/shared'
 import { shortDuration } from './codeState'
 
-/** A spinner the size of a 12px icon, for something under way. */
-export const Spinner = ({ label = 'Running', className }: { label?: string; className?: string }) => (
-  <span role="status" aria-label={label} className={cx('block size-3 shrink-0 animate-spin rounded-full border-2 border-border-strong border-t-accent', className)} />
-)
+/** The shared spinner, also offered from here for the code pages. */
+export { Spinner }
+
+/** Shades for the parts of the model's memory: teal for what Terra Code adds, greys for the rest. */
+export const CONTEXT_SHADES = ['bg-accent', 'bg-accent/70', 'bg-accent/45', 'bg-text-muted', 'bg-text-faint', 'bg-border-strong', 'bg-text-muted/60', 'bg-text-faint/60']
 
 /** Seconds since a moment, ticking while it's shown. */
 export function useElapsed(since: number | null, until: number | null = null): number {
@@ -56,15 +57,14 @@ export function ReasoningBlock({ text, live = false }: { text: string; live?: bo
   const gist = text.trim().split('\n').filter(Boolean).at(-1)?.replace(/^[#*\s-]+|\*+$/g, '') ?? ''
   return (
     <section aria-label={live ? 'Thinking' : 'Reasoning'} className="flex flex-col">
-      <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className="group flex h-6.5 min-w-0 items-center gap-2 rounded-md px-1.5 text-left text-xs text-text-muted transition-colors hover:bg-surface-hover">
+      <button type="button" aria-expanded={open} onClick={() => setChosen(!open)} className="group flex h-7 max-w-full min-w-0 items-center gap-2 self-start rounded-md px-1.5 text-left text-xs text-text-muted transition-colors hover:bg-surface-hover">
+        <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint transition-transform', open && 'rotate-90')} />
         <Brain aria-hidden size={13} strokeWidth={1.75} className={cx('shrink-0', live ? 'text-accent' : 'text-text-faint')} />
         <span className={cx('shrink-0', live ? 'sc-shimmer text-text' : 'text-text')}>{live ? 'Thinking' : 'Thought'}</span>
-        {!open && <span className="min-w-0 flex-1 truncate text-text-faint">{gist}</span>}
-        {open && <span className="flex-1" />}
-        <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint transition', open && 'rotate-90')} />
+        {!open && <span className="min-w-0 truncate text-text-faint">{gist}</span>}
       </button>
       {open && (
-        <div ref={body} className="sc-scroll-quiet ml-3.25 max-h-72 overflow-y-auto border-l border-border py-1 pr-2 pl-3 text-xs leading-relaxed whitespace-pre-wrap text-text-muted select-text [overflow-wrap:anywhere]">
+        <div ref={body} className="sc-scroll-quiet ml-[13px] max-h-72 overflow-y-auto border-l border-border py-1 pr-2 pl-3 text-xs leading-relaxed whitespace-pre-wrap text-text-muted select-text [overflow-wrap:anywhere]">
           {text}
         </div>
       )}

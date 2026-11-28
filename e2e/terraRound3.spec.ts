@@ -151,7 +151,7 @@ test('a new project is set up from one card: safe commands and writing TERRA.md'
   const page = await open()
   const card = page.getByRole('region', { name: 'Set up this project' })
   await expect(card).toContainText('TypeScript')
-  await expect(card.getByRole('checkbox', { name: 'npm test*' })).toHaveAttribute('aria-checked', 'true')
+  await expect(card.getByRole('checkbox', { name: 'npm test*' })).toBeChecked()
   await card.getByRole('checkbox', { name: 'npm run build*' }).click()
   mock!.queue.push('Wrote TERRA.md.')
   await card.getByRole('button', { name: 'Set up' }).click()
@@ -164,6 +164,8 @@ test('a new project is set up from one card: safe commands and writing TERRA.md'
 
 test('/review #12 and /fix-ci become GitHub tasks, and more starters are offered', async () => {
   const page = await open({ git: true })
+  // The starters wait until the project's setup card is done with.
+  await page.getByRole('region', { name: 'Set up this project' }).getByRole('button', { name: 'Not now' }).last().click()
   await expect(page.getByRole('button', { name: /Upgrade dependencies/ })).toBeVisible()
   await expect(page.getByRole('button', { name: /Add tests/ })).toBeVisible()
   mock!.queue.push('Reviewed.', 'Fixed.')

@@ -1,6 +1,6 @@
 import { AppWindow, ArrowDown, ArrowUp, Bot, Calculator, Check, TextSearch, Pause, Play, Columns2, Command, Globe, History, LayoutGrid, MessageCircle, Newspaper, Pin, Plus, Search, Settings2, Sparkles, Square, Star, Volume2, X, type LucideIcon } from 'lucide-react'
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Button, cx, IconButton, Input, Select, Switch } from '@scbrowser/ui'
+import { Button, cx, IconButton, Input, menuKeys, Select, Switch } from '@scbrowser/ui'
 import {
   DEFAULT_NEW_TAB,
   isDarkColor,
@@ -285,9 +285,9 @@ function QuickAiWidget({ keepChats }: { keepChats: boolean }) {
   if (status && !status.ready) {
     return (
       <section aria-label="Quick AI" className="sc-glass flex h-11 items-center gap-2.5 rounded-lg pr-1.5 pl-3.5 text-text shadow-1">
-        <Sparkles aria-hidden size={15} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+        <Bot aria-hidden size={15} strokeWidth={1.75} className="shrink-0 text-text-faint" />
         <p className="min-w-0 flex-1 truncate text-text-muted">Choose an AI provider to ask quick questions here</p>
-        <Button variant="ghost" className="shrink-0" onClick={() => openHere('sc://ai')}>
+        <Button size="sm" className="shrink-0" onClick={() => openHere('sc://ai')}>
           Set up
         </Button>
       </section>
@@ -443,6 +443,7 @@ function ShortcutsWidget({ config, update }: { config: NewTabConfig; update: Upd
       {menu && (
         <div
           role="menu"
+          onKeyDown={menuKeys}
           aria-label={`Shortcut: ${menu.link.title || hostOf(menu.link.url)}`}
           style={{ left: Math.min(menu.x, innerWidth - 216), top: Math.min(menu.y, innerHeight - 120) }}
           className="sc-glass-strong fixed z-50 flex w-52 flex-col rounded-lg p-1 shadow-3"
@@ -803,7 +804,7 @@ function BriefsMenu({ issues }: { issues: BriefIssue[] }) {
         {unseen > 0 && <span className="grid h-4 min-w-4 place-items-center rounded-full bg-accent px-1 text-2xs font-medium text-on-accent tabular-nums">{unseen}</span>}
       </button>
       {open && (
-        <div role="menu" aria-label="AI Briefs" className="sc-glass absolute right-0 bottom-10 flex w-80 flex-col gap-0.5 rounded-lg p-1.5 text-text shadow-2">
+        <div role="menu" onKeyDown={menuKeys} aria-label="AI Briefs" className="sc-glass absolute right-0 bottom-10 flex w-80 flex-col gap-0.5 rounded-lg p-1.5 text-text shadow-2">
           <div className="px-2 pt-1 pb-1.5 text-xs font-medium text-text-muted">AI Briefs</div>
           {issues.length === 0 && <p className="px-2 pb-2 text-xs text-text-muted">scAI can research a topic for you at a set time, like the latest AI news every morning.</p>}
           {issues.slice(0, 6).map((issue) => (

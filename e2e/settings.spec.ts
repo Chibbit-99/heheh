@@ -39,7 +39,7 @@ test('search finds settings on every page, by name, description or a related wor
   await search.fill('memory')
   await expect(page.getByRole('switch', { name: 'Memory saver' })).toBeVisible()
   await expect(page.getByRole('switch', { name: 'Sleep button on tabs' })).toBeVisible()
-  await expect(page.getByRole('region', { name: 'Theme' })).toBeHidden()
+  await expect(page.getByRole('region', { name: 'Colours' })).toBeHidden()
 
   // A section's name brings all of it.
   await search.fill('downloads')

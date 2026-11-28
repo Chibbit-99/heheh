@@ -1,6 +1,6 @@
-import { ArrowUp, BellPlus, CalendarClock, ChevronRight, Clock, Download, FileDown, FileText, Headphones, StickyNote, Newspaper, Pencil, Play, Plus, Square, Trash2, Volume2, X } from 'lucide-react'
+import { ArrowUp, BellPlus, Bot, CalendarClock, ChevronRight, Clock, Download, FileDown, FileText, Headphones, StickyNote, Newspaper, Pencil, Play, Plus, Square, Trash2, Volume2, X } from 'lucide-react'
 import { useCallback, useEffect, useRef, useState, type CSSProperties, type ReactNode } from 'react'
-import { Button, cx, IconButton, Input, Select, Switch, Segmented } from '@scbrowser/ui'
+import { Button, cx, IconButton, Input, menuKeys, Notice, Segmented, Select, Spinner, Switch } from '@scbrowser/ui'
 import {
   BRIEF_FREQUENCIES,
   BRIEF_SOURCES,
@@ -266,8 +266,7 @@ function ScheduleCard({ schedule, running, onEdit, update, onStarted }: { schedu
       )}
       <div className="flex items-center gap-1 border-t border-border pt-2.5">
         <Button
-          variant="ghost"
-          className="h-7 shrink-0 px-2"
+          variant="ghost" size="sm" className="shrink-0"
           disabled={running}
           onClick={() => {
             setProblem(null)
@@ -276,7 +275,7 @@ function ScheduleCard({ schedule, running, onEdit, update, onStarted }: { schedu
             setTimeout(onStarted, 150)
           }}
         >
-          {running ? <span aria-hidden className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" /> : <Play aria-hidden size={12} strokeWidth={2} />}
+          {running ? <Spinner inverse label="Writing" /> : <Play aria-hidden size={12} strokeWidth={2} />}
           {running ? 'Writing…' : 'Run now'}
         </Button>
         <span className="flex-1" />
@@ -284,7 +283,7 @@ function ScheduleCard({ schedule, running, onEdit, update, onStarted }: { schedu
           <Pencil size={12} strokeWidth={1.75} />
         </IconButton>
         {removing ? (
-          <Button variant="ghost" className="h-7 shrink-0 px-2 text-danger" onClick={() => void update(api().invoke('briefs:remove', schedule.id))}>
+          <Button variant="ghost" size="sm" className="shrink-0 text-danger" onClick={() => void update(api().invoke('briefs:remove', schedule.id))}>
             Remove?
           </Button>
         ) : (
@@ -371,7 +370,7 @@ function AskBrief({ issue, keep, onKept }: { issue: BriefIssue; keep: boolean; o
       {asked && <p className="self-end rounded-lg bg-surface-hover px-3 py-1.5 text-sm">{asked}</p>}
       {busy && (
         <p role="status" className="flex items-center gap-2 text-xs text-text-faint">
-          <span aria-hidden className="size-3 animate-spin rounded-full border-2 border-current border-t-transparent" />
+          <Spinner inverse label="Writing" />
           Thinking…
         </p>
       )}
@@ -439,12 +438,12 @@ function SaveMenu({ issue, sources, prose, onDone }: { issue: BriefIssue; source
   const item = 'flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-sm transition-colors hover:bg-surface-hover'
   return (
     <div ref={root} className="relative">
-      <Button variant="ghost" className="h-7 px-2" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
+      <Button variant="ghost" size="sm" aria-haspopup="menu" aria-expanded={open} onClick={() => setOpen(!open)}>
         <Download aria-hidden size={13} strokeWidth={1.75} />
         Save
       </Button>
       {open && (
-        <div role="menu" aria-label="Save this brief" className="absolute top-8 left-0 z-10 flex w-52 flex-col rounded-lg border border-border bg-surface p-1 shadow-2">
+        <div role="menu" onKeyDown={menuKeys} aria-label="Save this brief" className="absolute top-8 left-0 z-10 flex w-52 flex-col rounded-lg border border-border bg-surface p-1 shadow-2">
           <button
             type="button"
             role="menuitem"
@@ -541,7 +540,7 @@ function IssueCard({ issue, open, onToggle, onDelete, canFollow, onFollow, icons
       {open && (
         <div className="flex flex-col gap-5 px-4 pb-5 sm:pr-6 sm:pl-[4.125rem]">
           <div className="flex flex-wrap items-center gap-1 border-y border-border py-1.5">
-            <Button variant="ghost" className="h-7 px-2" aria-pressed={speech.speaking} onClick={() => speech.toggle(`${issue.title}. ${speechText(issue.text)}`)}>
+            <Button variant="ghost" size="sm" aria-pressed={speech.speaking} onClick={() => speech.toggle(`${issue.title}. ${speechText(issue.text)}`)}>
               {speech.speaking ? <Square aria-hidden size={11} strokeWidth={2} /> : <Volume2 aria-hidden size={13} strokeWidth={1.75} />}
               {speech.speaking ? 'Stop' : 'Listen'}
             </Button>
@@ -549,8 +548,7 @@ function IssueCard({ issue, open, onToggle, onDelete, canFollow, onFollow, icons
             <SaveMenu issue={issue} sources={sources} prose={() => proseRef.current} onDone={setNote} />
             {canFollow && (
               <Button
-                variant="ghost"
-                className="h-7 px-2"
+                variant="ghost" size="sm"
                 aria-expanded={following !== null}
                 onClick={() => {
                   const selected = window.getSelection()
@@ -787,13 +785,16 @@ export function BriefsPage() {
           Tell scAI what to keep you up to date on, and when. At that time it searches the web and writes you a brief, which waits here, on the new tab page and in the toolbar. If scTerra is closed then, it writes it as soon as scTerra opens.
         </p>
         {state.hosted === null && (
-          <p role="alert" className="rounded-md border border-border bg-surface px-3 py-2 text-xs text-text-muted">
-            Briefs need an AI model.{' '}
-            <a href="sc://ai/" className="font-medium text-accent hover:text-accent-hover">
-              Choose one in AI settings
-            </a>
-            .
-          </p>
+          <Notice
+            icon={<Bot size={13} strokeWidth={1.75} />}
+            action={
+              <a href="sc://ai/" className="text-accent hover:text-accent-hover">
+                Choose one in AI settings
+              </a>
+            }
+          >
+            Briefs need an AI model.
+          </Notice>
         )}
         {state.hosted === true && (
           <p className="text-xs text-text-faint">

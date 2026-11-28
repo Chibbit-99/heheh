@@ -172,7 +172,7 @@ export function ChipToggles<T extends string>({ label, options, isOn, onToggle }
             className={cx(
               'flex h-7 items-center gap-1.5 rounded-md border px-2.5 text-xs transition-colors',
               'focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring',
-              on ? 'border-accent bg-accent-soft text-text' : 'border-border text-text-muted hover:bg-surface-hover hover:text-text'
+              on ? 'border-border-strong bg-surface-active text-text' : 'border-border text-text-muted hover:bg-surface-hover hover:text-text'
             )}
           >
             <span aria-hidden className={cx('size-1.5 rounded-full', on ? 'bg-accent' : 'bg-border-strong')} />

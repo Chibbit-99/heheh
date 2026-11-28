@@ -1,6 +1,6 @@
-import { ArrowUp, BookmarkPlus, Brain, Check, ChevronDown, FileText, Globe, ImagePlus, Square, SquareTerminal, X, type LucideIcon } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState, type RefObject } from 'react'
-import { cx, IconButton } from '@scbrowser/ui'
+import { ArrowUp, AtSign, BookmarkPlus, ChevronDown, FileText, Globe, ImagePlus, Keyboard, Plus, Shield, Square, SquareTerminal, X, type LucideIcon } from 'lucide-react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { cx, IconButton, Menu, MenuItem, MenuLabel, MenuPanel, MenuSeparator, type MenuTriggerProps } from '@scbrowser/ui'
 import { CODER_BUILTIN_COMMANDS, CODER_EFFORTS, CODER_MAX_IMAGES, type CoderEffort, type CoderExtension, type CoderMention, type CoderMode, type CoderModelChoice } from '@scbrowser/shared'
 import { api } from '../api'
 import { shortTokens, type ContextUse } from './codeState'
@@ -29,9 +29,25 @@ interface MenuRow {
   /** Files and tabs show what they are; commands need no icon, as they start with a slash. */
   icon?: LucideIcon
   label: string
+  /** What a command takes, shown fainter after its name. */
+  args?: string
   detail: string
   pick: () => void
 }
+
+/** The box's keys, for the sheet `?` opens. */
+const KEYS: [string, string][] = [
+  ['Enter', 'Send'],
+  ['Shift Enter', 'A new line'],
+  ['Shift Tab', 'Next mode: Plan, Ask, Auto-edit, Auto'],
+  ['Esc', 'Stop it while it works'],
+  ['↑', 'Earlier messages'],
+  ['/', 'Commands'],
+  ['@', 'Attach a file or tab'],
+  ['!', 'Run a command yourself'],
+  ['#', 'Add a line to TERRA.md'],
+  ['?', 'These keys']
+]
 
 /** Files bigger than this aren't worth sending to a model as a picture. */
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024
@@ -64,95 +80,55 @@ function ContextRing({ context }: { context: ContextUse }) {
   )
 }
 
-/** Closes a popover like any menu: Escape, or a click anywhere else (the chip that opened it toggles it itself). */
-function useDismiss(ref: RefObject<HTMLElement | null>, onClose: () => void) {
-  useEffect(() => {
-    const away = (event: MouseEvent) => !ref.current?.parentElement?.contains(event.target as Node) && onClose()
-    const escape = (event: KeyboardEvent) => {
-      if (event.key !== 'Escape') return
-      event.stopPropagation()
-      onClose()
-    }
-    document.addEventListener('mousedown', away)
-    document.addEventListener('keydown', escape, true)
-    return () => {
-      document.removeEventListener('mousedown', away)
-      document.removeEventListener('keydown', escape, true)
-    }
-  }, [ref, onClose])
-}
-
-/** The model for this session. */
-function ModelMenu({ pick, onPick, onClose }: { pick: ModelPick | null; onPick: (pick: ModelPick | null) => void; onClose: () => void }) {
+/** The model for this session, as rows under each provider's name. */
+export function ModelRows({ pick, onPick }: { /** The chosen one, ticked; undefined ticks none. */ pick: ModelPick | null | undefined; onPick: (pick: ModelPick | null) => void }) {
   const [choices, setChoices] = useState<CoderModelChoice[] | null>(null)
-  const ref = useRef<HTMLDivElement>(null)
   useEffect(() => {
     void api().invoke('coder:models').then(setChoices, () => setChoices([]))
   }, [])
-  useDismiss(ref, onClose)
   const providers = [...new Set((choices ?? []).map((choice) => choice.providerName))]
-  const same = (choice: CoderModelChoice) => pick?.providerId === choice.providerId && pick.model === choice.model
+  const same = (choice: CoderModelChoice) => (pick === undefined ? undefined : pick?.providerId === choice.providerId && pick.model === choice.model)
   return (
-    <div ref={ref} role="dialog" aria-label="Model for this session" className="sc-glass-strong absolute bottom-full left-0 z-20 mb-1.5 flex max-h-80 w-72 flex-col overflow-hidden rounded-lg text-text shadow-3">
-      <div className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto p-1">
-        <button type="button" onClick={() => onPick(null)} className={cx('flex h-8 w-full items-center gap-2 rounded-md px-2 text-left text-xs', pick === null ? 'bg-accent-soft' : 'hover:bg-surface-hover')}>
-          <span className="min-w-0 flex-1 truncate">Same as the assistant</span>
-          {pick === null && <Check aria-hidden size={12} strokeWidth={2} className="shrink-0 text-accent" />}
-        </button>
-        {choices === null && <p className="px-2 py-1.5 text-xs text-text-faint">Finding models…</p>}
-        {providers.map((provider) => (
-          <div key={provider} role="group" aria-label={provider}>
-            <p className="px-2 pt-2 pb-0.5 text-2xs font-medium text-text-faint">{provider}</p>
-            {choices!
-              .filter((choice) => choice.providerName === provider)
-              .map((choice) => (
-                <button key={`${choice.providerId}:${choice.model}`} type="button" onClick={() => onPick(choice)} className={cx('flex h-7 w-full items-center gap-2 rounded-md px-2 text-left font-mono text-2xs', same(choice) ? 'bg-accent-soft' : 'hover:bg-surface-hover')}>
-                  <span className="min-w-0 flex-1 truncate">{choice.model}</span>
-                  {same(choice) && <Check aria-hidden size={12} strokeWidth={2} className="shrink-0 text-accent" />}
-                </button>
-              ))}
-          </div>
-        ))}
-      </div>
-    </div>
+    <>
+      <MenuItem label="Same as the assistant" checked={pick === undefined ? undefined : pick === null} onClick={() => onPick(null)} />
+      {choices === null && <p className="px-2 py-1.5 text-xs text-text-faint">Finding models…</p>}
+      {providers.map((provider) => (
+        <div key={provider} role="group" aria-label={provider} className="flex flex-col">
+          <MenuLabel>{provider}</MenuLabel>
+          {choices!
+            .filter((choice) => choice.providerName === provider)
+            .map((choice) => (
+              <MenuItem key={`${choice.providerId}:${choice.model}`} label={<span className="font-mono text-xs">{choice.model}</span>} checked={same(choice)} onClick={() => onPick(choice)} />
+            ))}
+        </div>
+      ))}
+    </>
   )
 }
 
 export const effortLabel = (effort: CoderEffort | null) => (effort ? (CODER_EFFORTS.find((option) => option.id === effort)?.label ?? effort) : 'Auto')
 
-/** How hard the model thinks: five levels and Auto, each with what it's for. */
-function EffortMenu({ effort, onPick, onClose }: { effort: CoderEffort | null; onPick: (effort: CoderEffort | null) => void; onClose: () => void }) {
-  const ref = useRef<HTMLDivElement>(null)
-  useDismiss(ref, onClose)
-  const options: { id: CoderEffort | null; label: string; hint: string }[] = [{ id: null, label: 'Auto', hint: 'Medium for coding, or the model’s own default' }, ...CODER_EFFORTS]
-  return (
-    <div ref={ref} role="dialog" aria-label="Thinking" className="sc-glass-strong absolute bottom-full left-0 z-20 mb-1.5 flex w-72 flex-col rounded-lg p-1 text-text shadow-3">
-      <p className="px-2 pt-1.5 pb-1 text-2xs text-text-faint">How hard the model thinks before acting. Higher is slower and uses more of your limit.</p>
-      <div role="radiogroup" aria-label="Thinking level" className="flex flex-col">
-        {options.map((option) => (
-          <button key={option.label} type="button" role="radio" aria-checked={effort === option.id} onClick={() => onPick(option.id)} className={cx('flex min-h-9 w-full items-center gap-2.5 rounded-md px-2 py-1 text-left', effort === option.id ? 'bg-accent-soft' : 'hover:bg-surface-hover')}>
-            <EffortBars effort={option.id} />
-            <span className="flex min-w-0 flex-1 flex-col">
-              <span className="text-xs">{option.label}</span>
-              <span className="truncate text-2xs text-text-faint">{option.hint}</span>
-            </span>
-            {effort === option.id && <Check aria-hidden size={12} strokeWidth={2} className="shrink-0 text-accent" />}
-          </button>
-        ))}
-      </div>
-    </div>
-  )
-}
-
 /** Five small bars, filled to the level. */
-function EffortBars({ effort }: { effort: CoderEffort | null }) {
+export function EffortBars({ effort }: { effort: CoderEffort | null }) {
   const level = effort ? CODER_EFFORTS.findIndex((option) => option.id === effort) + 1 : 0
   return (
     <span aria-hidden className="flex h-3 shrink-0 items-end gap-px">
       {[1, 2, 3, 4, 5].map((bar) => (
-        <span key={bar} className={cx('w-0.75 rounded-[1px]', bar <= level ? 'bg-accent' : 'bg-border-strong')} style={{ height: `${4 + bar * 1.6}px` }} />
+        <span key={bar} className={cx('w-0.75 rounded-[1px]', bar <= level ? 'bg-text-muted' : 'bg-border-strong')} style={{ height: `${4 + bar * 1.6}px` }} />
       ))}
     </span>
+  )
+}
+
+/** A quiet word-and-chevron button under the box, as Claude's desktop app has for its model and mode. */
+const underClass = 'flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text aria-expanded:bg-surface-hover aria-expanded:text-text'
+
+function UnderButton({ props, label, title, children }: { props: MenuTriggerProps; label?: string; title?: string; children: ReactNode }) {
+  return (
+    <button type="button" {...props} aria-label={label} title={title} className={underClass}>
+      {children}
+      <ChevronDown aria-hidden size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+    </button>
   )
 }
 
@@ -177,12 +153,20 @@ export interface ComposerProps {
   context: ContextUse | null
   /** Text to put back in the box, such as a rewound message. Changes when it should. */
   seed: { text: string; at: number } | null
+  /** At the end of the line under the box, such as the status line. */
+  aside?: ReactNode
+  /** A file to attach, sent from the Files tab. Changes when it should. */
+  attach?: { path: string; at: number } | null
   onSend: (payload: SendPayload) => void
   onStop: () => void
 }
 
-/** The box at the bottom: the message, with /commands, @files and @tabs, and pictures pasted in. */
-export function Composer({ enabled, ready, working, placeholder, mode, onMode, commands, defaultModel, model, effort, onModel, onEffort, history, modelMenuRequest, context, seed, onSend, onStop }: ComposerProps) {
+/**
+ * The box at the bottom, shaped like Claude's desktop app: the message with /commands, @files and
+ * @tabs and pictures, a + for what can go with it and Send inside, and the mode, model and thinking
+ * as quiet menus on a line under it.
+ */
+export function Composer({ enabled, ready, working, placeholder, mode, onMode, commands, defaultModel, model, effort, onModel, onEffort, history, modelMenuRequest, context, seed, aside, attach, onSend, onStop }: ComposerProps) {
   const [draft, setDraft] = useState('')
   const [images, setImages] = useState<string[]>([])
   const [mentions, setMentions] = useState<{ token: string; mention: CoderMention }[]>([])
@@ -192,7 +176,6 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
   const [files, setFiles] = useState<string[]>([])
   const [tabs, setTabs] = useState<{ id: number; title: string; url: string }[] | null>(null)
   const [modelOpen, setModelOpen] = useState(false)
-  const [effortOpen, setEffortOpen] = useState(false)
   /** How far back the up arrow has gone (0: not looking back), and what was typed before. */
   const [back, setBack] = useState(0)
   const typed = useRef('')
@@ -208,6 +191,19 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
   useEffect(() => {
     if (modelMenuRequest > 0) setModelOpen(true)
   }, [modelMenuRequest])
+  const [keysOpen, setKeysOpen] = useState(false)
+  // A file from the Files tab goes in as if it had been picked with @.
+  useEffect(() => {
+    if (!attach) return
+    const token = `@${attach.path}`
+    setMentions((current) => [...current.filter((entry) => entry.token !== token), { token, mention: { kind: 'file', path: attach.path } }])
+    setDraft((current) => (current.includes(token) ? current : `${current}${current && !current.endsWith(' ') ? ' ' : ''}${token} `))
+    requestAnimationFrame(() => {
+      const end = box.current?.value.length ?? 0
+      box.current?.focus()
+      box.current?.setSelectionRange(end, end)
+    })
+  }, [attach])
 
   // What's being typed right before the caret: a /command at the start, or an @mention anywhere.
   const before = draft.slice(0, caret)
@@ -232,6 +228,19 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
     })
   }
 
+  /** Starts the box with a character that means something (@, !, #), as the + menu offers. */
+  const begin = (prefix: string) => {
+    const next = prefix === '@' ? `${draft}${draft && !draft.endsWith(' ') ? ' ' : ''}@` : `${prefix}${draft.replace(/^[!#]\s?/, '')}`
+    setDraft(next)
+    setDismissed(false)
+    requestAnimationFrame(() => {
+      const end = prefix === '@' ? next.length : prefix.length
+      box.current?.focus()
+      box.current?.setSelectionRange(end, end)
+      setCaret(end)
+    })
+  }
+
   const rows: MenuRow[] = useMemo(() => {
     if (dismissed) return []
     if (slash !== null) {
@@ -241,7 +250,8 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
         .slice(0, 12)
         .map((command) => ({
           key: `/${command.name}`,
-          label: `/${command.name}${command.args ? ` ${command.args}` : ''}`,
+          label: `/${command.name}`,
+          args: command.args,
           detail: command.description,
           pick: () => {
             if (ARGLESS.has(command.name) && CODER_BUILTIN_COMMANDS.some((builtin) => builtin.name === command.name)) {
@@ -318,225 +328,304 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
     return true
   }
 
-  const closeEffort = useCallback(() => setEffortOpen(false), [])
-  const closeModel = useCallback(() => setModelOpen(false), [])
+  // Files and tabs picked with @ that are still in the message, shown as chips above it.
+  const attached = mentions.filter((entry) => draft.includes(entry.token))
+  const detach = (token: string) => {
+    setDraft((current) => current.split(`${token} `).join('').split(token).join(''))
+    setMentions((current) => current.filter((entry) => entry.token !== token))
+    box.current?.focus()
+  }
+
   const modeInfo = MODES.find((candidate) => candidate.id === mode) ?? MODES[1]!
   const canSend = (!!draft.trim() || images.length > 0) && enabled && ready
   // `!` runs a command yourself and `# ` adds a line to TERRA.md, as in Claude Code.
   const special = draft.startsWith('!') ? 'shell' : draft.startsWith('# ') ? 'memory' : null
+  const modelLabel = model?.model ?? defaultModel ?? 'Model'
 
   return (
-    <div className={cx('@container relative flex flex-col rounded-lg border bg-field', special === 'shell' ? 'border-text-muted' : special === 'memory' ? 'border-accent' : 'border-border focus-within:border-border-strong')}>
-      {rows.length > 0 && (
-        <ul role="listbox" aria-label={slash !== null ? 'Commands' : 'Files and tabs'} className="sc-glass-strong absolute inset-x-0 bottom-full z-20 mb-1.5 max-h-72 overflow-y-auto rounded-lg p-1 text-text shadow-3">
-          {rows.map((row, index) => (
-            <li
-              key={row.key}
-              role="option"
-              aria-selected={index === highlighted}
-              onMouseDown={(e) => {
+    <div className="flex flex-col gap-1">
+      <div className={cx('@container relative flex flex-col rounded-xl border bg-field shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-colors', special === 'shell' ? 'border-text-muted' : special === 'memory' ? 'border-accent' : 'border-border focus-within:border-border-strong')}>
+        {rows.length > 0 && (
+          <ul role="listbox" aria-label={slash !== null ? 'Commands' : 'Files and tabs'} className="sc-glass-strong absolute inset-x-0 bottom-full z-20 mb-1.5 max-h-72 overflow-y-auto rounded-lg p-1 text-text shadow-3">
+            {rows.map((row, index) => (
+              <li
+                key={row.key}
+                role="option"
+                aria-selected={index === highlighted}
+                onMouseDown={(e) => {
+                  e.preventDefault()
+                  row.pick()
+                }}
+                onMouseEnter={() => setSelected(index)}
+                className={cx('flex h-8 cursor-default items-center gap-2.5 rounded-md px-2 text-xs', index === highlighted && 'bg-surface-hover')}
+              >
+                {row.icon && <row.icon aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />}
+                <span title={row.label} className={cx('max-w-[55%] shrink-0 truncate', row.icon ? 'text-text' : 'font-mono text-2xs text-text')}>
+                  {row.label}
+                  {row.args && <span className="text-text-faint"> {row.args}</span>}
+                </span>
+                <span className="min-w-0 flex-1 truncate text-text-faint">{row.detail}</span>
+              </li>
+            ))}
+          </ul>
+        )}
+        {images.length > 0 && (
+          <div className="flex gap-1.5 px-3 pt-3">
+            {images.map((url, index) => (
+              <div key={index} className="group relative size-12 shrink-0 overflow-hidden rounded-md border border-border">
+                <img src={url} alt={`Picture ${index + 1}`} className="size-full object-cover" />
+                <button type="button" aria-label={`Remove picture ${index + 1}`} onClick={() => setImages((current) => current.filter((_, i) => i !== index))} className="absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-sm bg-surface/90 text-text opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100">
+                  <X size={10} strokeWidth={2.25} />
+                </button>
+              </div>
+            ))}
+          </div>
+        )}
+        {attached.length > 0 && (
+          <ul aria-label="Attached" className="flex flex-wrap gap-1 px-3 pt-3">
+            {attached.map((entry) => (
+              <li key={entry.token} className="flex h-6 max-w-60 min-w-0 items-center gap-1 rounded-md border border-border bg-surface pr-0.5 pl-1.5 text-2xs text-text-muted">
+                {entry.mention.kind === 'tab' ? <Globe aria-hidden size={11} strokeWidth={1.75} className="shrink-0" /> : <FileText aria-hidden size={11} strokeWidth={1.75} className="shrink-0" />}
+                <span title={entry.token.slice(1)} className="min-w-0 truncate font-mono text-text">
+                  {entry.mention.kind === 'file' ? entry.mention.path.split('/').at(-1) : entry.token.slice(5)}
+                </span>
+                <button type="button" aria-label={`Remove ${entry.token.slice(1)}`} onClick={() => detach(entry.token)} className="grid size-4 shrink-0 place-items-center rounded-sm text-text-faint hover:bg-surface-hover hover:text-text">
+                  <X size={10} strokeWidth={2} />
+                </button>
+              </li>
+            ))}
+          </ul>
+        )}
+        {keysOpen && (
+          <div className="absolute inset-x-0 bottom-full z-20 mb-1.5">
+            <MenuPanel label="Keyboard shortcuts" role="dialog" className="p-2">
+              <p className="px-1 pb-1.5 text-2xs font-medium text-text-faint">Keys in the box · any key closes this</p>
+              <dl className="grid grid-cols-[auto_1fr] items-center gap-x-4 gap-y-1.5 px-1 text-xs">
+                {KEYS.map(([keys, what]) => (
+                  <div key={what} className="contents">
+                    <dt className="flex gap-1">
+                      {keys.split(' ').map((key) => (
+                        <kbd key={key} className="sc-kbd">
+                          {key}
+                        </kbd>
+                      ))}
+                    </dt>
+                    <dd className="text-text-muted">{what}</dd>
+                  </div>
+                ))}
+              </dl>
+            </MenuPanel>
+          </div>
+        )}
+        {warning && <p className="px-3.5 pt-2.5 text-2xs text-danger">{warning}</p>}
+        {special && (
+          <p role="status" className={cx('flex items-center gap-1.5 px-3.5 pt-2.5 text-2xs', special === 'shell' ? 'text-text-muted' : 'text-accent')}>
+            {special === 'shell' ? <SquareTerminal aria-hidden size={11} strokeWidth={1.75} /> : <BookmarkPlus aria-hidden size={11} strokeWidth={1.75} />}
+            {special === 'shell' ? 'Command: runs in your project folder now, and Terra Code sees what it printed' : 'Memory: Enter adds this line to TERRA.md, read at the start of every session'}
+          </p>
+        )}
+        <textarea
+          ref={box}
+          aria-label="Describe a change"
+          value={draft}
+          disabled={!enabled}
+          placeholder={placeholder}
+          onChange={(e) => {
+            setDraft(e.target.value)
+            setBack(0)
+            setCaret(e.target.selectionStart)
+            setSelected(0)
+            setDismissed(false)
+          }}
+          onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
+          onPaste={(e) => {
+            const pictures = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
+            if (pictures.length === 0) return
+            e.preventDefault()
+            void addImages(pictures)
+          }}
+          onDragOver={(e) => {
+            if ([...e.dataTransfer.items].some((item) => item.type.startsWith('image/'))) e.preventDefault()
+          }}
+          onDrop={(e) => {
+            const pictures = [...e.dataTransfer.files].filter((file) => file.type.startsWith('image/'))
+            if (pictures.length === 0) return
+            e.preventDefault()
+            void addImages(pictures)
+          }}
+          onBlur={() => setKeysOpen(false)}
+          onKeyDown={(e) => {
+            if (keysOpen) setKeysOpen(false)
+            // ? on an empty box shows the keys, as in Claude Code.
+            if (e.key === '?' && draft === '' && !keysOpen) {
+              e.preventDefault()
+              setKeysOpen(true)
+              return
+            }
+            if (rows.length > 0) {
+              if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
                 e.preventDefault()
-                row.pick()
-              }}
-              onMouseEnter={() => setSelected(index)}
-              className={cx('flex h-8 cursor-default items-center gap-2.5 rounded-md px-2 text-xs', index === highlighted ? 'bg-accent-soft' : 'hover:bg-surface-hover')}
-            >
-              {row.icon && <row.icon aria-hidden size={13} strokeWidth={1.75} className={cx('shrink-0', index === highlighted ? 'text-accent' : 'text-text-faint')} />}
-              <span title={row.label} className={cx('shrink-0 truncate font-mono text-2xs', !row.icon && 'w-32', index === highlighted && 'text-accent')}>{row.label}</span>
-              <span className="min-w-0 flex-1 truncate text-text-faint">{row.detail}</span>
-            </li>
-          ))}
-        </ul>
-      )}
-      {images.length > 0 && (
-        <div className="flex gap-1.5 px-2.5 pt-2.5">
-          {images.map((url, index) => (
-            <div key={index} className="group relative size-12 shrink-0 overflow-hidden rounded-md border border-border">
-              <img src={url} alt={`Picture ${index + 1}`} className="size-full object-cover" />
-              <button type="button" aria-label={`Remove picture ${index + 1}`} onClick={() => setImages((current) => current.filter((_, i) => i !== index))} className="absolute top-0.5 right-0.5 grid size-4 place-items-center rounded-sm bg-surface/90 text-text opacity-0 transition-opacity group-hover:opacity-100 focus-visible:opacity-100">
-                <X size={10} strokeWidth={2.25} />
-              </button>
-            </div>
-          ))}
-        </div>
-      )}
-      {warning && <p className="px-3 pt-2 text-2xs text-danger">{warning}</p>}
-      {special && (
-        <p role="status" className={cx('flex items-center gap-1.5 px-3 pt-2 text-2xs', special === 'shell' ? 'text-text-muted' : 'text-accent')}>
-          {special === 'shell' ? <SquareTerminal aria-hidden size={11} strokeWidth={1.75} /> : <BookmarkPlus aria-hidden size={11} strokeWidth={1.75} />}
-          {special === 'shell' ? 'Command: runs in your project folder now, and Terra Code sees what it printed' : 'Memory: Enter adds this line to TERRA.md, read at the start of every session'}
-        </p>
-      )}
-      <textarea
-        ref={box}
-        aria-label="Describe a change"
-        value={draft}
-        disabled={!enabled}
-        placeholder={placeholder}
-        onChange={(e) => {
-          setDraft(e.target.value)
-          setBack(0)
-          setCaret(e.target.selectionStart)
-          setSelected(0)
-          setDismissed(false)
-        }}
-        onSelect={(e) => setCaret(e.currentTarget.selectionStart)}
-        onPaste={(e) => {
-          const pictures = [...e.clipboardData.files].filter((file) => file.type.startsWith('image/'))
-          if (pictures.length === 0) return
-          e.preventDefault()
-          void addImages(pictures)
-        }}
-        onDragOver={(e) => {
-          if ([...e.dataTransfer.items].some((item) => item.type.startsWith('image/'))) e.preventDefault()
-        }}
-        onDrop={(e) => {
-          const pictures = [...e.dataTransfer.files].filter((file) => file.type.startsWith('image/'))
-          if (pictures.length === 0) return
-          e.preventDefault()
-          void addImages(pictures)
-        }}
-        onKeyDown={(e) => {
-          if (rows.length > 0) {
-            if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+                setSelected((highlighted + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
+                return
+              }
+              // A command typed out in full goes with Enter; Tab (or Enter on a part of one) completes it.
+              const typedInFull = slash !== null && rows[highlighted]!.key.toLowerCase() === `/${slash.toLowerCase()}`
+              if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !typedInFull)) {
+                e.preventDefault()
+                rows[highlighted]!.pick()
+                return
+              }
+              if (e.key === 'Escape') {
+                e.preventDefault()
+                setDismissed(true)
+                return
+              }
+            }
+            if (e.key === 'Enter' && !e.shiftKey) {
               e.preventDefault()
-              setSelected((highlighted + (e.key === 'ArrowDown' ? 1 : -1) + rows.length) % rows.length)
+              send()
               return
             }
-            // A command typed out in full goes with Enter; Tab (or Enter on a part of one) completes it.
-            const typedInFull = slash !== null && rows[highlighted]!.key.toLowerCase() === `/${slash.toLowerCase()}`
-            if (e.key === 'Tab' || (e.key === 'Enter' && !e.shiftKey && !typedInFull)) {
+            // Shift+Tab steps through Plan, Ask, Auto-edit and Auto, as in other coding agents.
+            if (e.key === 'Tab' && e.shiftKey) {
               e.preventDefault()
-              rows[highlighted]!.pick()
+              const at = MODES.findIndex((option) => option.id === mode)
+              onMode(MODES[(at + 1) % MODES.length]!.id)
               return
             }
-            if (e.key === 'Escape') {
+            if (e.key === 'Escape' && working) {
               e.preventDefault()
-              setDismissed(true)
+              onStop()
               return
             }
-          }
-          if (e.key === 'Enter' && !e.shiftKey) {
-            e.preventDefault()
-            send()
-            return
-          }
-          // Shift+Tab steps through Plan, Ask and Auto-edit, as in other coding agents.
-          if (e.key === 'Tab' && e.shiftKey) {
-            e.preventDefault()
-            const at = MODES.findIndex((option) => option.id === mode)
-            onMode(MODES[(at + 1) % MODES.length]!.id)
-            return
-          }
-          if (e.key === 'Escape' && working) {
-            e.preventDefault()
-            onStop()
-            return
-          }
-          const field = e.currentTarget
-          const onFirstLine = !field.value.slice(0, field.selectionStart).includes('\n')
-          const onLastLine = !field.value.slice(field.selectionEnd).includes('\n')
-          if (e.key === 'ArrowUp' && onFirstLine && (draft === '' || back > 0) && recall(1)) e.preventDefault()
-          else if (e.key === 'ArrowDown' && onLastLine && back > 0 && recall(-1)) e.preventDefault()
-        }}
-        className={cx('max-h-48 min-h-11 resize-none bg-transparent px-3 pt-2.5 pb-1 text-text outline-none [field-sizing:content] placeholder:text-text-faint', special === 'shell' ? 'font-mono text-xs leading-5' : 'text-sm')}
-      />
-      <div className="flex items-center gap-1.5 p-1.5">
-        <div role="radiogroup" aria-label="Changes" className="flex shrink-0 items-center rounded-md bg-surface-hover p-0.5">
-          {MODES.map((option) => (
-            <button
-              key={option.id}
-              type="button"
-              role="radio"
-              aria-checked={mode === option.id}
-              title={`${option.hint} Shift+Tab switches.`}
-              onClick={() => onMode(option.id)}
-              className={cx('h-5.5 rounded-sm px-2 text-2xs font-medium transition-colors @max-[380px]:px-1.5', mode === option.id ? 'bg-surface text-text shadow-(--sc-shadow-1)' : 'text-text-muted hover:text-text')}
-            >
-              {option.label}
-            </button>
-          ))}
-        </div>
-        <span aria-hidden className="mx-0.5 h-4 w-px shrink-0 bg-border @max-[420px]:hidden" />
-        <div className="relative min-w-0">
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={modelOpen}
-            title={`${modeInfo.hint} Commands you allow run with your own permissions.`}
-            onClick={() => (setModelOpen(!modelOpen), setEffortOpen(false))}
-            className="flex h-6 max-w-48 min-w-0 items-center gap-1 rounded-md px-1.5 text-2xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+            const field = e.currentTarget
+            const onFirstLine = !field.value.slice(0, field.selectionStart).includes('\n')
+            const onLastLine = !field.value.slice(field.selectionEnd).includes('\n')
+            if (e.key === 'ArrowUp' && onFirstLine && (draft === '' || back > 0) && recall(1)) e.preventDefault()
+            else if (e.key === 'ArrowDown' && onLastLine && back > 0 && recall(-1)) e.preventDefault()
+          }}
+          className={cx('max-h-56 min-h-12 resize-none bg-transparent px-3.5 pt-3 pb-1 text-text outline-none [field-sizing:content] placeholder:text-text-faint disabled:cursor-not-allowed', special === 'shell' ? 'font-mono text-xs leading-5' : 'text-sm leading-relaxed')}
+        />
+        <div className="flex items-center gap-1 px-2 pb-2">
+          <input
+            ref={picker}
+            type="file"
+            accept="image/png,image/jpeg,image/gif,image/webp"
+            multiple
+            hidden
+            onChange={(e) => {
+              const files = [...(e.target.files ?? [])]
+              e.target.value = ''
+              if (files.length) void addImages(files)
+            }}
+          />
+          <Menu
+            label="Add to the message"
+            placement="above"
+            width="w-72"
+            trigger={(props) => (
+              <IconButton {...props} label="Add to the message" disabled={!enabled} className="size-7">
+                <Plus size={15} strokeWidth={1.75} />
+              </IconButton>
+            )}
           >
-            <span className="min-w-0 truncate">{model?.model ?? defaultModel ?? 'Model'}</span>
-            <ChevronDown aria-hidden size={11} strokeWidth={1.75} className="shrink-0 text-text-faint" />
-          </button>
-          {modelOpen && (
-            <ModelMenu
+            {(close) => (
+              <>
+                <MenuItem icon={<ImagePlus size={14} strokeWidth={1.75} />} label="Attach a picture" hint="Or paste or drop one in the box" disabled={images.length >= CODER_MAX_IMAGES} onClick={() => (close(), picker.current?.click())} />
+                <MenuItem icon={<AtSign size={14} strokeWidth={1.75} />} label="A file or tab" hint="Type @ and part of its name" onClick={() => (close(), begin('@'))} />
+                <MenuSeparator />
+                <MenuItem icon={<SquareTerminal size={14} strokeWidth={1.75} />} label="Run a command yourself" hint="Start with !, and Terra Code sees what it printed" onClick={() => (close(), begin('!'))} />
+                <MenuItem icon={<BookmarkPlus size={14} strokeWidth={1.75} />} label="Add to TERRA.md" hint="Start with # and a space" onClick={() => (close(), begin('# '))} />
+                <MenuSeparator />
+                <MenuItem icon={<Keyboard size={14} strokeWidth={1.75} />} label="Keyboard shortcuts" hint="Or ? in an empty box" onClick={() => (close(), setKeysOpen(true), box.current?.focus())} />
+              </>
+            )}
+          </Menu>
+          <span className="min-w-0 flex-1" />
+          {/* Only once it's worth knowing; the summary takes over when it fills. */}
+          {context && context.used / Math.max(1, context.limit) >= 0.1 && <ContextRing context={context} />}
+          {working && draft.trim() && (
+            <IconButton label="Send to Terra Code" className="size-7 bg-text! text-surface! hover:opacity-85" onClick={send}>
+              <ArrowUp size={15} strokeWidth={2} />
+            </IconButton>
+          )}
+          {working ? (
+            <IconButton label="Stop" shortcut="Esc" onClick={onStop} className="size-7 bg-surface-active! text-text!">
+              <Square size={11} strokeWidth={2} className="fill-current" />
+            </IconButton>
+          ) : (
+            <IconButton label="Send" disabled={!canSend} className={cx('size-7', canSend ? 'bg-text! text-surface! hover:opacity-85' : 'bg-surface-active! text-text-faint! opacity-100!')} onClick={send}>
+              <ArrowUp size={15} strokeWidth={2} />
+            </IconButton>
+          )}
+        </div>
+      </div>
+
+      <div className="flex min-h-7 items-center gap-0.5 px-0.5">
+        <Menu
+          label="Changes"
+          placement="above"
+          width="w-80"
+          trigger={(props) => (
+            <UnderButton props={props} label={`Changes: ${modeInfo.label}`} title={`${modeInfo.hint} Shift+Tab switches.`}>
+              <Shield aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />
+              {modeInfo.label}
+            </UnderButton>
+          )}
+        >
+          {(close) => (
+            <>
+              <MenuLabel>What it may do without asking · Shift+Tab switches</MenuLabel>
+              {MODES.map((option) => (
+                <MenuItem key={option.id} label={option.label} hint={option.hint} checked={mode === option.id} onClick={() => (close(), onMode(option.id))} />
+              ))}
+            </>
+          )}
+        </Menu>
+        <Menu
+          label="Model for this session"
+          placement="above"
+          width="w-72"
+          open={modelOpen}
+          onOpenChange={setModelOpen}
+          trigger={(props) => (
+            <UnderButton props={props} label={modelLabel} title={`The model for this session. Commands you allow run with your own permissions.`}>
+              <span className="max-w-44 truncate">{modelLabel}</span>
+            </UnderButton>
+          )}
+        >
+          {(close) => (
+            <ModelRows
               pick={model}
-              onClose={closeModel}
               onPick={(next) => {
                 onModel(next)
-                setModelOpen(false)
+                close()
               }}
             />
           )}
-        </div>
-        <div className="relative shrink-0">
-          <button
-            type="button"
-            aria-haspopup="dialog"
-            aria-expanded={effortOpen}
-            aria-label={`Thinking: ${effortLabel(effort)}`}
-            title="How hard the model thinks"
-            onClick={() => (setEffortOpen(!effortOpen), setModelOpen(false))}
-            className={cx('flex h-6 items-center gap-1.5 rounded-md px-1.5 text-2xs transition-colors hover:bg-surface-hover hover:text-text', effort ? 'text-text-muted' : 'text-text-faint')}
-          >
-            <Brain aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />
-            <span className="@max-[480px]:hidden">{effortLabel(effort)}</span>
-          </button>
-          {effortOpen && (
-            <EffortMenu
-              effort={effort}
-              onClose={closeEffort}
-              onPick={(next) => {
-                onEffort(next)
-                setEffortOpen(false)
-              }}
-            />
+        </Menu>
+        <Menu
+          label="Thinking"
+          placement="above"
+          width="w-80"
+          trigger={(props) => (
+            <UnderButton props={props} label={`Thinking: ${effortLabel(effort)}`} title="How hard the model thinks">
+              <EffortBars effort={effort} />
+              {effort && <span className="@max-[480px]:hidden">{effortLabel(effort)}</span>}
+            </UnderButton>
           )}
-        </div>
+        >
+          {(close) => (
+            <>
+              <MenuLabel>How hard the model thinks before acting. Higher is slower and uses more of your limit.</MenuLabel>
+              {[{ id: null, label: 'Auto', hint: 'Medium for coding, or the model’s own default' }, ...CODER_EFFORTS].map((option) => (
+                <MenuItem key={option.label} icon={<EffortBars effort={option.id} />} label={option.label} hint={option.hint} checked={effort === option.id} onClick={() => (close(), onEffort(option.id))} />
+              ))}
+            </>
+          )}
+        </Menu>
         <span className="min-w-0 flex-1" />
-        {/* Only once it's worth knowing; the summary takes over when it fills. */}
-        {context && context.used / Math.max(1, context.limit) >= 0.1 && <ContextRing context={context} />}
-        <input
-          ref={picker}
-          type="file"
-          accept="image/png,image/jpeg,image/gif,image/webp"
-          multiple
-          hidden
-          onChange={(e) => {
-            const files = [...(e.target.files ?? [])]
-            e.target.value = ''
-            if (files.length) void addImages(files)
-          }}
-        />
-        <IconButton size="sm" label="Attach a picture" className="@max-[340px]:hidden" disabled={!enabled || images.length >= CODER_MAX_IMAGES} onClick={() => picker.current?.click()}>
-          <ImagePlus size={14} strokeWidth={1.75} />
-        </IconButton>
-        {working && draft.trim() && (
-          <IconButton size="sm" label="Send to Terra Code" className="bg-text! text-surface! hover:opacity-85" onClick={send}>
-            <ArrowUp size={14} strokeWidth={2} />
-          </IconButton>
-        )}
-        {working ? (
-          <IconButton size="sm" label="Stop" shortcut="Esc" onClick={onStop} className="bg-surface-hover! text-text!">
-            <Square size={11} strokeWidth={2} className="fill-current" />
-          </IconButton>
-        ) : (
-          <IconButton size="sm" label="Send" disabled={!canSend} className={canSend ? 'bg-text! text-surface! hover:opacity-85' : ''} onClick={send}>
-            <ArrowUp size={14} strokeWidth={2} />
-          </IconButton>
-        )}
+        {aside}
       </div>
     </div>
   )

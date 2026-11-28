@@ -433,10 +433,10 @@ export function RememberOffer({ text, onAnswer }: { text: string; onAnswer: (kee
         </span>
       </span>
       <span className="flex justify-end gap-1">
-        <Button variant="ghost" className="h-6 px-2 text-xs" onClick={() => onAnswer(false)}>
+        <Button variant="ghost" size="sm" onClick={() => onAnswer(false)}>
           No thanks
         </Button>
-        <Button className="h-6 px-2 text-xs" onClick={() => onAnswer(true)}>
+        <Button size="sm" onClick={() => onAnswer(true)}>
           <BookmarkPlus aria-hidden size={12} strokeWidth={1.75} />
           Remember
         </Button>

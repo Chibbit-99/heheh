@@ -1,9 +1,9 @@
-import { Check, GitFork, Lock, Search, Sparkles, X } from 'lucide-react'
+import { GitFork, Lock, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
-import { Button, cx, IconButton } from '@scbrowser/ui'
+import { Button, Checkbox, cx, IconButton } from '@scbrowser/ui'
 import { CODER_INIT_TASK, MCP_DIRECTORY, type CoderProjectSetup, type GithubRepo } from '@scbrowser/shared'
 import { api } from '../api'
-import { Spinner } from './CodeParts'
+import { Spinner } from '@scbrowser/ui'
 
 const cleanError = (message: string) => message.replace(/^Error invoking remote method '[^']+': (Error: )?/, '')
 
@@ -135,7 +135,7 @@ const dismiss = (folder: string) => {
  * The first time a folder is opened: its stack, the commands it could run without asking, MCP
  * servers that fit it, and writing TERRA.md, all chosen on one card.
  */
-export function SetupCard({ folder, onStart }: { folder: string; onStart: (task: string, shown: string) => void }) {
+export function SetupCard({ folder, onStart, onShown, aside }: { folder: string; onStart: (task: string, shown: string) => void; /** Told whether the card is on screen, so the starters can wait. */ onShown?: (shown: boolean) => void; /** A line at the foot of the card, such as GitHub's. */ aside?: React.ReactNode }) {
   const [setup, setSetup] = useState<CoderProjectSetup | null>(null)
   const [rules, setRules] = useState<string[]>([])
   const [servers, setServers] = useState<string[]>([])
@@ -143,8 +143,10 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
   const [busy, setBusy] = useState(false)
   const [error, setError] = useState<string | null>(null)
   const [hidden, setHidden] = useState(() => dismissed(folder))
+  const [loaded, setLoaded] = useState(false)
   useEffect(() => {
     setHidden(dismissed(folder))
+    setLoaded(false)
     void api()
       .invoke('coder:project-setup')
       .then((found) => {
@@ -153,10 +155,15 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
         setServers(found?.mcp ?? [])
         setInit(!found?.instructions)
       }, () => setSetup(null))
+      .finally(() => setLoaded(true))
   }, [folder])
-  if (hidden || !setup) return null
   // Nothing to set up: the card would only be in the way.
-  if (setup.rules.length === 0 && setup.mcp.length === 0 && setup.instructions) return null
+  const showing = !hidden && !!setup && !(setup.rules.length === 0 && setup.mcp.length === 0 && setup.instructions)
+  // Only once it's known, so the starters don't flash up and away while it loads.
+  useEffect(() => {
+    if (loaded || hidden) onShown?.(showing)
+  }, [loaded, hidden, showing, onShown])
+  if (!showing || !setup) return null
   const close = () => {
     dismiss(folder)
     setHidden(true)
@@ -185,15 +192,15 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
   const toggle = (list: string[], value: string, set: (next: string[]) => void) => set(list.includes(value) ? list.filter((one) => one !== value) : [...list, value])
   const suggested = setup.mcp.map((id) => MCP_DIRECTORY.find((entry) => entry.id === id)).filter((entry) => !!entry && entry.keys.length === 0)
   return (
-    <section aria-label="Set up this project" className="flex flex-col gap-3 rounded-lg border border-border bg-surface p-3">
+    <section aria-label="Set up this project" className="flex flex-col gap-3.5 rounded-lg border border-border bg-surface p-4">
       <div className="flex items-start gap-2">
-        <Sparkles aria-hidden size={14} strokeWidth={1.75} className="mt-0.5 shrink-0 text-text-muted" />
-        <div className="flex min-w-0 flex-1 flex-col gap-1">
+        <div className="flex min-w-0 flex-1 flex-col gap-1.5">
           <h3 className="text-sm font-medium">Set up this project</h3>
+          <p className="text-xs text-text-muted">A few choices before the first session. Each can be changed later in the session panel.</p>
           {setup.stack.length > 0 && (
             <div className="flex flex-wrap gap-1">
               {setup.stack.map((part) => (
-                <span key={part} className="rounded-sm bg-surface-hover px-1.5 py-0.5 text-2xs text-text-muted">
+                <span key={part} className="rounded-sm border border-border px-1.5 py-0.5 text-2xs text-text-muted">
                   {part}
                 </span>
               ))}
@@ -205,8 +212,8 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
         </IconButton>
       </div>
       {setup.rules.length > 0 && (
-        <fieldset className="flex flex-col gap-1">
-          <legend className="pb-1 text-xs text-text-muted">Run these without asking</legend>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="pb-1.5 text-2xs font-semibold tracking-[0.06em] text-text-faint uppercase">Run these without asking</legend>
           {setup.rules.map((rule) => (
             <Tick key={rule} on={rules.includes(rule)} onClick={() => toggle(rules, rule, setRules)}>
               <code className="font-mono text-2xs">{rule}</code>
@@ -215,8 +222,8 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
         </fieldset>
       )}
       {suggested.length > 0 && (
-        <fieldset className="flex flex-col gap-1">
-          <legend className="pb-1 text-xs text-text-muted">Add MCP servers that fit</legend>
+        <fieldset className="flex flex-col gap-1.5">
+          <legend className="pb-1.5 text-2xs font-semibold tracking-[0.06em] text-text-faint uppercase">Add MCP servers that fit</legend>
           {suggested.map((entry) => (
             <Tick key={entry!.id} on={servers.includes(entry!.id)} onClick={() => toggle(servers, entry!.id, setServers)}>
               <span className="text-xs font-medium">{entry!.name}</span> <span className="text-2xs text-text-faint">{entry!.description}</span>
@@ -230,7 +237,8 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
         </Tick>
       )}
       {error && <p className="text-2xs text-danger">{error}</p>}
-      <div className="flex justify-end gap-1.5">
+      <div className="flex flex-wrap items-center justify-end gap-1.5">
+        {aside && <div className="mr-auto min-w-0">{aside}</div>}
         <Button variant="ghost" onClick={close}>
           Not now
         </Button>
@@ -244,10 +252,9 @@ export function SetupCard({ folder, onStart }: { folder: string; onStart: (task:
 
 function Tick({ on, onClick, children }: { on: boolean; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button type="button" role="checkbox" aria-checked={on} onClick={onClick} className="-mx-1 flex min-w-0 items-center gap-2 rounded-md px-1 py-0.5 text-left transition-colors hover:bg-surface-hover">
-      <span aria-hidden className={cx('grid size-3.5 shrink-0 place-items-center rounded-sm border', on ? 'border-accent bg-accent text-on-accent' : 'border-border-strong')}>{on && <Check size={9} strokeWidth={3} />}</span>
-      <span className="min-w-0 truncate">{children}</span>
-    </button>
+    <Checkbox checked={on} onChange={onClick}>
+      {children}
+    </Checkbox>
   )
 }
 

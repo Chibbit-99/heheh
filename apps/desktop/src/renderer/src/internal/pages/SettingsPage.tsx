@@ -266,8 +266,8 @@ export function SettingsPage() {
         <div className="min-w-0 flex-1">
           <SearchBox query={query} setQuery={setQuery} />
         </div>
-        <Button aria-pressed={changedOnly} className={changedOnly ? 'h-9 shrink-0 border border-accent bg-accent-soft text-text shadow-none' : 'h-9 shrink-0'} onClick={() => setChangedOnly(!changedOnly)}>
-          Changed
+        <Button aria-pressed={changedOnly} className={changedOnly ? 'h-9 shrink-0 border border-border-strong bg-surface-active text-text shadow-none' : 'h-9 shrink-0'} onClick={() => setChangedOnly(!changedOnly)}>
+          Changed only
         </Button>
         {/* The sidebar shows only icons in a narrow window, without the pages of Settings. */}
         <Select aria-label="Settings page" className="h-9 shrink-0 min-[721px]:hidden" value={group} onChange={(e) => openSettingsGroup(e.target.value as SettingsGroupId)}>
@@ -302,7 +302,7 @@ export function SettingsPage() {
 function AppearancePage({ settings, update }: { settings: Settings; update: Update }) {
   return (
     <>
-      <Section title="Theme">
+      <Section title="Colours">
         <Row setting="theme" label="Theme" keywords="colour scheme dark light mode night">
           <RowSelect aria-label="Theme" value={settings.theme} onChange={(e) => update({ theme: e.target.value as Settings['theme'] })}>
             <option value="system">Match system</option>
@@ -885,6 +885,11 @@ function PrivacyPage({ settings, update }: { settings: Settings; update: Update 
       <Section title="Pop-ups" description="Sites can open pop-ups when you click something on them. Ones that try without a click are stopped, and the address bar offers them. These sites may open them whenever they like." keywords="popup blocker windows new tabs">
         <SiteList sites={settings.popupsAllowed} empty="No sites yet. Allow one from the pop-up button in the address bar." onRemove={(site) => update({ popupsAllowed: settings.popupsAllowed.filter((other) => other !== site) })} />
       </Section>
+      {settings.awakeSites.length > 0 && (
+        <Section title="Sites kept awake" description="Tabs on these sites never sleep, so mail and chat keep notifying. Keep a site awake from its tab’s menu." keywords="sleep memory saver always active">
+          <SiteList sites={settings.awakeSites} empty="" removeLabel="Let it sleep" onRemove={(site) => update({ awakeSites: settings.awakeSites.filter((other) => other !== site) })} />
+        </Section>
+      )}
       {settings.mutedSites.length > 0 && (
         <Section title="Muted sites" description="Every tab on these sites is muted. Mute or unmute a site from its tab’s menu." keywords="sound audio silence">
           <SiteList sites={settings.mutedSites} empty="" removeLabel="Unmute" onRemove={(site) => update({ mutedSites: settings.mutedSites.filter((other) => other !== site) })} />

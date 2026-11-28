@@ -42,6 +42,19 @@ export interface ReleaseNotes {
  */
 export const WHATS_NEW: ReleaseNotes[] = [
   {
+    version: '1.0.3',
+    date: '2026-11-29',
+    items: [
+      'Terra Code looks more like Claude’s desktop app: a plain message box with a + for pictures, files and commands, and the mode, model and thinking as small menus under it. Press ? in an empty box for its keys.',
+      'A Files tab in Terra Code’s session panel: click a file to attach it, and see what the session changed. Attached files show as chips you can remove.',
+      'When Terra Code runs your tests, it shows how many passed and failed, and which, with a button to fix them.',
+      'Commit only some of a session’s files, see the branch’s recent commits (with Explain and Revert), try the last message again with another model, and save a session as a web page.',
+      'Keep a site awake, or have a tab reload itself every few minutes, from the tab’s menu.',
+      'Fixed: a project with no remote showed every commit as waiting to be pushed. Its branch menu now offers to publish it to GitHub.',
+      'A tidier look across scTerra’s pages: steadier layout, quieter scrollbars, and buttons, menus and notices that match.'
+    ]
+  },
+  {
     version: '1.0.2',
     date: '2026-11-28',
     items: [

@@ -1,12 +1,13 @@
 import { Bot, Brain, Cloud, Compass, Cpu, FileMinus, FilePen, FilePlus, Folder, GitBranch, Layers, Monitor, PanelRightClose, Server, Shield, Square, SquareArrowOutUpRight, type LucideIcon } from 'lucide-react'
 import { useEffect, useState, type ReactNode } from 'react'
 import { Button, cx, IconButton } from '@scbrowser/ui'
-import { CODER_EFFORTS, type CoderAgentRun, type CoderChange, type CoderEffort, type CoderMode, type CoderServerCheck, type CoderStatus, type CoderTodo, type CoderWorktree, type Settings } from '@scbrowser/shared'
+import { CODER_EFFORTS, type CoderAgentRun, type CoderContextBreakdown, type CoderChange, type CoderEffort, type CoderMode, type CoderServerCheck, type CoderStatus, type CoderTodo, type CoderWorktree, type Settings } from '@scbrowser/shared'
 import { Choices, EffortChoices, sandboxLabel, ModeChoices, ModelChoices, SandboxChoices, SettingRow, SettingsTab, SwitchRow } from './PanelSettings'
 import { api } from '../api'
 import { useGithubStatus } from './GithubSettings'
 import type { ModelPick } from './Composer'
-import { ChecklistItems, Spinner, useElapsed } from './CodeParts'
+import { ChecklistItems, CONTEXT_SHADES, Spinner, useElapsed } from './CodeParts'
+import { FilesTab } from './FilesTab'
 import { sessionStats, shortDuration, shortTokens, type CodeState } from './codeState'
 import { MODES } from './Composer'
 
@@ -42,13 +43,8 @@ function Row({ icon: Icon, label, value, title, onClick }: { icon: LucideIcon; l
   )
 }
 
-/** Two numbers side by side, as a small table cell. */
-const Stat = ({ label, value }: { label: string; value: ReactNode }) => (
-  <div className="flex min-w-0 flex-col gap-0.5 rounded-md bg-surface-hover/60 px-2 py-1.5">
-    <span className="text-2xs text-text-faint">{label}</span>
-    <span className="truncate text-sm font-medium tabular-nums">{value}</span>
-  </div>
-)
+/** "3 commands", or nothing at all for none, so a line of counts only says what happened. */
+const counted = (count: number, one: string, many = `${one}s`) => (count ? `${count} ${count === 1 ? one : many}` : null)
 
 const STATUS_ICONS: Record<CoderChange['status'], LucideIcon> = { created: FilePlus, modified: FilePen, deleted: FileMinus }
 
@@ -72,7 +68,7 @@ function AgentRow({ run }: { run: CoderAgentRun }) {
   )
 }
 
-export type PanelTab = 'session' | 'settings'
+export type PanelTab = 'session' | 'files' | 'settings'
 
 /** Where a session's tasks run: here, on GitHub Actions, or on the person's own server over SSH. */
 export type CodeWhere = 'local' | 'cloud' | 'server'
@@ -113,7 +109,7 @@ function ServerSetup({ prefs, onPrefs, cloudPr, onCloudPr, hosted }: { prefs: Se
             spellCheck={false}
             className="h-7 min-w-0 flex-1 rounded-md border border-border bg-surface px-2 font-mono text-2xs text-text outline-none placeholder:font-sans placeholder:text-text-faint focus:border-accent"
           />
-          <Button variant="ghost" className="h-7 px-2 text-xs" disabled={!host.trim() || check === 'checking'} onClick={test}>
+          <Button variant="ghost" size="sm" disabled={!host.trim() || check === 'checking'} onClick={test}>
             {check === 'checking' ? 'Checking…' : 'Check'}
           </Button>
         </span>
@@ -139,6 +135,8 @@ export function cloudBlocker(status: CoderStatus, github: ReturnType<typeof useG
 }
 
 export interface SessionPanelProps {
+  /** The session on screen, to ask what fills its model's memory. */
+  sessionId: string
   status: CoderStatus
   worktree: CoderWorktree | null
   mode: CoderMode
@@ -177,15 +175,33 @@ export interface SessionPanelProps {
   onOpenSettings: (focus: string) => void
   /** Opens a changed file in the person's editor. */
   onOpenFile: (path: string) => void
+  /** Attaches a project file to the message being written. */
+  onAttach: (path: string) => void
 }
 
 /** Beside the conversation, as in Claude: where it's working, how full its memory is, and what it's doing. */
 export function SessionPanel(props: SessionPanelProps) {
-  const { status, worktree, mode, onMode, model, onModel, modelName, providerName, effort, onEffort, prefs, onPrefs, state, tab, onTab, settingsFocus, onSetupChanged, onClose, onOpenFolder, onReview, onCommit, onCompact, onStopJob, onTodo, onParallel, where, onWhere, cloudPr, onCloudPr, onOpenSettings, onOpenFile } = props
+  const { sessionId, status, worktree, mode, onMode, model, onModel, modelName, providerName, effort, onEffort, prefs, onPrefs, state, tab, onTab, settingsFocus, onSetupChanged, onClose, onOpenFolder, onReview, onCommit, onCompact, onStopJob, onTodo, onParallel, where, onWhere, cloudPr, onCloudPr, onOpenSettings, onOpenFile, onAttach } = props
   const github = useGithubStatus()
   const blocker = cloudBlocker(status, github.status, prefs?.coderGithub)
   const { context, todo, agents, jobs, changes, items, working, runStartedAt, lastRunMs } = state
   const [showAllAgents, setShowAllAgents] = useState(false)
+  // What fills the model's memory, part by part, asked again as the session moves on.
+  const [parts, setParts] = useState<CoderContextBreakdown | null>(null)
+  const usedNow = context?.used ?? 0
+  useEffect(() => {
+    if (tab !== 'session' || !context) return setParts(null)
+    let stale = false
+    void api()
+      .invoke('coder:context', sessionId, mode)
+      .then(
+        (breakdown) => !stale && setParts(breakdown),
+        () => !stale && setParts(null)
+      )
+    return () => {
+      stale = true
+    }
+  }, [sessionId, mode, tab, usedNow, working, !!context])
   const [open, setOpen] = useState<string | null>(null)
   const toggle = (name: string) => setOpen((current) => (current === name ? null : name))
   const showReasoning = prefs?.coderShowReasoning ?? true
@@ -206,7 +222,7 @@ export function SessionPanel(props: SessionPanelProps) {
     <aside aria-label="Session" className="flex h-full w-full flex-col bg-bg">
       <div className="flex h-10 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3">
         <div role="tablist" aria-label="Session panel" className="flex items-center gap-0.5">
-          {(['session', 'settings'] as const).map((name) => (
+          {(['session', 'files', 'settings'] as const).map((name) => (
             <button
               key={name}
               type="button"
@@ -215,7 +231,7 @@ export function SessionPanel(props: SessionPanelProps) {
               onClick={() => onTab(name)}
               className={cx('h-6.5 rounded-md px-2 text-xs transition-colors', tab === name ? 'bg-surface-hover font-medium text-text' : 'text-text-muted hover:text-text')}
             >
-              {name === 'session' ? 'Session' : 'Settings'}
+              {name === 'session' ? 'Session' : name === 'files' ? 'Files' : 'Settings'}
             </button>
           ))}
         </div>
@@ -230,7 +246,9 @@ export function SessionPanel(props: SessionPanelProps) {
         </IconButton>
       </div>
       <div className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto">
-        {tab === 'settings' ? (
+        {tab === 'files' && status.folder ? (
+          <FilesTab sessionId={sessionId} changes={changes} onAttach={onAttach} onOpenFile={onOpenFile} />
+        ) : tab === 'settings' ? (
           <SettingsTab prefs={prefs} onPrefs={onPrefs} mode={mode} onMode={onMode} effort={effort} onEffort={onEffort} sandboxAvailable={status.sandboxAvailable} devContainer={!!status.devContainer} focus={settingsFocus} onSetupChanged={onSetupChanged} github={github} />
         ) : (
           <>
@@ -287,41 +305,70 @@ export function SessionPanel(props: SessionPanelProps) {
           {/* What follows fills in as it works; before that, one line says so instead of empty sections. */}
           {!context && changes.length === 0 && stats.tools === 0 && <p className="px-4 py-3.5 text-2xs text-text-faint">Memory, changes and activity show here as Terra Code works.</p>}
 
-          {context && (
-            <Section title="Context" aside={`${shortTokens(context.used)} / ${shortTokens(context.limit)}`}>
-              <div className="flex flex-col gap-1.5">
-                <div className="flex items-baseline justify-between text-xs">
-                  <span className="font-medium tabular-nums">{percent}% used</span>
-                  {share >= 0.25 && (
-                    <button type="button" disabled={working} onClick={onCompact} className="text-2xs text-accent hover:text-accent-hover disabled:text-text-faint">
-                      Compact now
-                    </button>
-                  )}
-                </div>
-                <div role="meter" aria-label="Memory used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={percent} className="h-1.5 overflow-hidden rounded-full bg-surface-hover">
-                  <div className={cx('h-full rounded-full transition-[width]', share > 0.8 ? 'bg-danger' : 'bg-accent')} style={{ width: `${Math.max(share > 0 ? 2 : 0, percent)}%` }} />
-                </div>
-                <p className="text-2xs text-text-faint">{share > 0.8 ? 'Nearly full. Older steps get summarised soon.' : 'Older steps are summarised when it fills up.'}</p>
-              </div>
-              <div className="grid grid-cols-2 gap-1.5">
-                <Stat label="Tokens in" value={shortTokens(context.inputTokens)} />
-                <Stat label="Tokens out" value={shortTokens(context.outputTokens)} />
-              </div>
-              {(prefs?.coderBudget ?? 0) > 0 && (
-                <div className="flex flex-col gap-1">
-                  <div className="flex items-baseline justify-between text-2xs text-text-faint">
-                    <span>Budget</span>
-                    <span className="tabular-nums">
-                      {shortTokens(context.inputTokens + context.outputTokens)} of {shortTokens(prefs!.coderBudget)}
+          {context && (() => {
+            // Claude's desktop app shows the same: how full, out of what, and what it's full of.
+            const used = parts?.used ?? context.used
+            const limit = parts?.limit ?? context.limit
+            const full = Math.min(1, used / Math.max(1, limit))
+            const shown = Math.round(full * 100)
+            const width = (tokens: number) => `${Math.max(0, Math.min(100, (tokens / Math.max(1, limit)) * 100))}%`
+            return (
+              <Section title="Context">
+                <div className="flex flex-col gap-2">
+                  <div className="flex items-baseline justify-between gap-2 text-xs">
+                    <span className={cx('font-medium tabular-nums', full > 0.8 && 'text-danger')}>{shown}% used</span>
+                    <span className="text-text-muted tabular-nums">
+                      {shortTokens(used)} / {shortTokens(limit)}
                     </span>
                   </div>
-                  <div role="meter" aria-label="Budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, (context.inputTokens + context.outputTokens) / prefs!.coderBudget) * 100)} className="h-1 overflow-hidden rounded-full bg-surface-hover">
-                    <div className="h-full rounded-full bg-text-muted transition-[width]" style={{ width: `${Math.min(100, ((context.inputTokens + context.outputTokens) / prefs!.coderBudget) * 100)}%` }} />
+                  <div role="meter" aria-label="Memory used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={shown} className="flex h-1.5 overflow-hidden rounded-full bg-surface-hover">
+                    {parts ? parts.parts.map((part, index) => <span key={part.label} className={CONTEXT_SHADES[index % CONTEXT_SHADES.length]} style={{ width: width(part.tokens) }} />) : used > 0 && <span className={full > 0.8 ? 'bg-danger' : 'bg-accent'} style={{ width: width(used) }} />}
                   </div>
+                  {parts && (
+                    <ul aria-label="What fills it" className="grid grid-cols-[auto_1fr_auto_auto] items-center gap-x-2 gap-y-1 text-2xs">
+                      {parts.parts
+                        .filter((part) => part.tokens > 0)
+                        .map((part) => {
+                          const index = parts.parts.indexOf(part)
+                          return (
+                            <li key={part.label} className="contents">
+                              <span aria-hidden className={cx('size-2 rounded-sm', CONTEXT_SHADES[index % CONTEXT_SHADES.length])} />
+                              <span className="truncate text-text-muted">{part.label}</span>
+                              <span className="text-right text-text-faint tabular-nums">{shortTokens(part.tokens)}</span>
+                              <span className="w-9 text-right text-text-faint tabular-nums">{((part.tokens / Math.max(1, limit)) * 100).toFixed(1)}%</span>
+                            </li>
+                          )
+                        })}
+                    </ul>
+                  )}
+                  <div className="flex items-baseline justify-between gap-2 text-2xs text-text-faint">
+                    <span className="tabular-nums">
+                      {shortTokens(context.inputTokens)} in · {shortTokens(context.outputTokens)} out this session
+                    </span>
+                    {full >= 0.25 && (
+                      <button type="button" disabled={working} onClick={onCompact} className="shrink-0 font-medium text-text-muted hover:text-text disabled:text-text-faint">
+                        Compact now
+                      </button>
+                    )}
+                  </div>
+                  {full > 0.8 && <p className="text-2xs text-text-faint">Nearly full. Older steps get summarised soon.</p>}
                 </div>
-              )}
-            </Section>
-          )}
+                {(prefs?.coderBudget ?? 0) > 0 && (
+                  <div className="flex flex-col gap-1">
+                    <div className="flex items-baseline justify-between text-2xs text-text-faint">
+                      <span>Budget</span>
+                      <span className="tabular-nums">
+                        {shortTokens(context.inputTokens + context.outputTokens)} of {shortTokens(prefs!.coderBudget)}
+                      </span>
+                    </div>
+                    <div role="meter" aria-label="Budget used" aria-valuemin={0} aria-valuemax={100} aria-valuenow={Math.round(Math.min(1, (context.inputTokens + context.outputTokens) / prefs!.coderBudget) * 100)} className="h-1 overflow-hidden rounded-full bg-surface-hover">
+                      <div className="h-full rounded-full bg-text-muted transition-[width]" style={{ width: `${Math.min(100, ((context.inputTokens + context.outputTokens) / prefs!.coderBudget) * 100)}%` }} />
+                    </div>
+                  </div>
+                )}
+              </Section>
+            )
+          })()}
 
           {todo.length > 0 && (
             <Section title="Checklist" aside={`${todo.filter((item) => item.done).length} of ${todo.length}`}>
@@ -401,11 +448,11 @@ export function SessionPanel(props: SessionPanelProps) {
               </ul>
               {changes.length > 12 && <p className="text-2xs text-text-faint">And {changes.length - 12} more</p>}
               <div className="flex gap-1.5">
-                <Button className="flex-1" onClick={() => onReview()}>
+                <Button size="sm" className="flex-1" onClick={() => onReview()}>
                   Review
                 </Button>
                 {(status.git || worktree) && (
-                  <Button className="flex-1" disabled={working} onClick={onCommit}>
+                  <Button variant="primary" size="sm" className="flex-1" disabled={working} onClick={onCommit}>
                     Commit
                   </Button>
                 )}
@@ -415,14 +462,9 @@ export function SessionPanel(props: SessionPanelProps) {
 
           {stats.tools > 0 && (
             <Section title="Activity" aside={lastRunMs !== null && !working ? `Last run ${lastRunMs < 1000 ? 'under 1 s' : shortDuration(lastRunMs)}` : undefined}>
-              <div className="grid grid-cols-3 gap-1.5">
-                <Stat label="Messages" value={stats.messages} />
-                <Stat label="Steps" value={stats.tools} />
-                <Stat label="Commands" value={stats.commands} />
-                <Stat label="Looked at" value={stats.reads} />
-                <Stat label="Edits" value={stats.edits} />
-                <Stat label="Failed" value={stats.failed} />
-              </div>
+              <p className="text-xs text-text-muted">
+                {[counted(stats.messages, 'message'), counted(stats.tools, 'step'), counted(stats.commands, 'command'), counted(stats.reads, 'look', 'looks'), counted(stats.edits, 'edit'), counted(stats.failed, 'failed', 'failed')].filter(Boolean).join(' · ')}
+              </p>
             </Section>
           )}
           </>

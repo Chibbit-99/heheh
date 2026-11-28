@@ -1,6 +1,6 @@
 import { LayoutGrid, Plus, TriangleAlert, X } from 'lucide-react'
 import { useCallback, useEffect, useState, type ReactNode } from 'react'
-import { Button, IconButton, Input, Select, Switch } from '@scbrowser/ui'
+import { Button, IconButton, Input, Notice, Select, Switch } from '@scbrowser/ui'
 import { HOSTED_PROVIDER_ID, MAX_MEMORY_CHARS, SKILL_GALLERY, type MemoryNote, isInsecureEndpoint, PROVIDER_PRESETS, type AiState, type ProviderProtocol, type Skill } from '@scbrowser/shared'
 import { api } from '../api'
 
@@ -382,9 +382,9 @@ function SkillsEditor({ skills, onChange }: { skills: Skill[]; onChange: () => v
         )}
       </div>
       {skills.length > 0 && (
-        <ul className="-mx-1">
+        <ul className="-mx-3 -mb-3 divide-y divide-border border-t border-border">
           {skills.map((skill) => (
-            <li key={skill.id} className="group flex items-center gap-2 rounded-md px-1 py-1 hover:bg-surface-hover">
+            <li key={skill.id} className="group flex min-h-12 items-center gap-2 px-3 py-2 last:rounded-b-lg hover:bg-surface-hover">
               <div className="min-w-0 flex-1">
                 <div className="truncate">{skill.name}</div>
                 <div className="truncate text-xs text-text-faint">{skill.prompt}</div>
@@ -441,10 +441,9 @@ export function AiPage() {
         when you ask the assistant something with the page attached.
       </p>
       {!state.keysProtected && (
-        <p role="alert" className="flex items-center gap-1.5 text-xs text-danger">
-          <TriangleAlert aria-hidden size={12} strokeWidth={1.75} />
+        <Notice tone="problem" icon={<TriangleAlert size={13} strokeWidth={1.75} />}>
           No system keyring was found, so saved keys are only lightly protected on this device.
-        </p>
+        </Notice>
       )}
       {state.hostedAvailable && !state.providers.some((p) => p.id === HOSTED_PROVIDER_ID) && <HostedCard onChange={load} />}
       {state.providers.length > 0 && (

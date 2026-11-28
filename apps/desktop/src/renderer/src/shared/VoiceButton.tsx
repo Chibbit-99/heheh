@@ -1,6 +1,6 @@
 import { Loader2, Mic, Square } from 'lucide-react'
 import { useEffect, useRef, useState } from 'react'
-import { cx, IconButton } from '@scbrowser/ui'
+import { cx, IconButton, Spinner } from '@scbrowser/ui'
 
 /** Recordings stop by themselves after this long. */
 const MAX_SECONDS = 180
@@ -118,7 +118,7 @@ export function VoiceButton({ onText, onError }: { onText: (text: string) => voi
       className={cx(state === 'recording' ? 'text-danger' : 'text-text-faint')}
       onClick={() => (state === 'recording' ? stop() : void start())}
     >
-      {state === 'working' ? <Loader2 size={13} strokeWidth={1.75} className="animate-spin" /> : state === 'recording' ? <Square size={11} strokeWidth={2.25} /> : <Mic size={13} strokeWidth={1.75} />}
+      {state === 'working' ? <Spinner label="Writing it out" /> : state === 'recording' ? <Square size={11} strokeWidth={2.25} /> : <Mic size={13} strokeWidth={1.75} />}
     </IconButton>
   )
 }

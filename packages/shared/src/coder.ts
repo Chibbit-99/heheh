@@ -452,6 +452,22 @@ export interface CoderContextBreakdown {
   limit: number
 }
 
+/** A commit on the branch Terra Code is on, for the branch menu's history. */
+export interface CoderCommit {
+  sha: string
+  subject: string
+  author: string
+  /** When it was made, as an ISO date. */
+  when: string
+}
+
+/** One entry of a folder in the project, for the Files tab. `path` is relative to the project. */
+export interface CoderDirEntry {
+  name: string
+  path: string
+  dir: boolean
+}
+
 /** One line of /doctor: something Terra Code needs or uses, and how it stands. */
 export interface CoderDoctorItem {
   label: string

@@ -1,6 +1,6 @@
 import { AlignLeft, ArrowUp, AtSign, Check, Columns2, Download, FileText, Globe, Hand, History, Lightbulb, ListChecks, PenLine, Plus, Quote, Square, Trash2, X } from 'lucide-react'
 import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
-import { Button, cx, IconButton } from '@scbrowser/ui'
+import { Button, Chip, cx, IconButton } from '@scbrowser/ui'
 import { CONTINUE_PROMPT, REPLY_STYLES, contextWindowFor, isHttpUrl, noteMarkdown, reportVersions, shortCount, shownMessage, splitRemember, SUMMARISE_PROMPT, effectiveUrl, PDF_PAGE_URL, summarisePromptFor, VIDEO_SUMMARY_PROMPT } from '@scbrowser/shared'
 import { splitPartner, useAssistant, type Turn } from '../state/assistant'
 import { useActiveTab, useTabs } from '../state/tabs'
@@ -219,7 +219,7 @@ function Message({ turn, streaming, newest, index, question }: { turn: Turn; str
         <p className="flex items-center gap-2 text-xs text-text-muted">
           {turn.note}
           {turn.note === CUT_OFF && turn.content && newest && !streaming && ready && (
-            <Button className="h-6 px-2 text-xs" onClick={() => useAssistant.getState().sendPlain(CONTINUE_PROMPT)}>
+            <Button size="sm" onClick={() => useAssistant.getState().sendPlain(CONTINUE_PROMPT)}>
               Continue
             </Button>
           )}
@@ -518,49 +518,22 @@ export function AssistantPanel() {
                 />
                 <div className="flex items-center gap-1 p-1.5 text-xs">
                   {canRead && !siteOff && (
-                    <button
-                      type="button"
-                      aria-pressed={sharing}
-                      title={sharing ? `Page text is sent to ${status.providerName}` : 'Page text is not sent'}
-                      onClick={() => setIncludePage(!includePage)}
-                      className={cx(
-                        'flex h-6 min-w-0 items-center gap-1.5 rounded-sm px-1.5 transition-colors hover:bg-surface-hover',
-                        sharing ? 'text-text-muted' : 'text-text-faint line-through'
-                      )}
-                    >
-                      {splitOn ? <Columns2 aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0', sharing && 'text-accent')} /> : <FileText aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0', sharing && 'text-accent')} />}
+                    <Chip size="sm" on={sharing} title={sharing ? `Page text is sent to ${status.providerName}. Press to leave it out.` : 'Page text is not sent. Press to send it with your message.'} onClick={() => setIncludePage(!includePage)} className="min-w-0">
+                      {splitOn ? <Columns2 aria-hidden size={12} strokeWidth={1.75} className="shrink-0" /> : <FileText aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />}
                       <span className="truncate">{splitOn ? 'Both pages' : tab?.title || 'This page'}</span>
-                    </button>
+                    </Chip>
                   )}
                   {canRead && !siteOff && /^https?:/.test(pageUrl) && (
-                    <button
-                      type="button"
-                      aria-pressed={agentMode}
-                      title="Lets the assistant act on this page. You approve every step."
-                      onClick={() => setAgentMode(!agentMode)}
-                      className={cx(
-                        'flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 transition-colors hover:bg-surface-hover',
-                        agentMode ? 'bg-accent-soft text-accent' : 'text-text-faint hover:text-text'
-                      )}
-                    >
+                    <Chip size="sm" on={agentMode} title="Lets the assistant act on this page. You approve every step." onClick={() => setAgentMode(!agentMode)}>
                       <Hand aria-hidden size={12} strokeWidth={1.75} />
                       Act on page
-                    </button>
+                    </Chip>
                   )}
                   {!agentMode && (
-                    <button
-                      type="button"
-                      aria-pressed={webSearch}
-                      title={webSearch ? 'Searches DuckDuckGo for each message and sends the top results to the model' : 'Search the web for each message'}
-                      onClick={() => setWebSearch(!webSearch)}
-                      className={cx(
-                        'flex h-6 shrink-0 items-center gap-1 rounded-sm px-1.5 transition-colors hover:bg-surface-hover',
-                        webSearch ? 'bg-accent-soft text-accent' : 'text-text-faint hover:text-text'
-                      )}
-                    >
+                    <Chip size="sm" on={webSearch} title={webSearch ? 'Searches DuckDuckGo for each message and sends the top results to the model' : 'Search the web for each message'} onClick={() => setWebSearch(!webSearch)}>
                       <Globe aria-hidden size={12} strokeWidth={1.75} />
                       Web
-                    </button>
+                    </Chip>
                   )}
                   <div className="ml-auto flex shrink-0 items-center gap-0.5 pl-1">
                     {voiceInput && !agentMode && (
@@ -577,7 +550,7 @@ export function AssistantPanel() {
                       <IconButton
                         size="sm"
                         label={`Reply style: ${style?.name ?? 'Normal'}`}
-                        className={replyStyle === 'normal' ? 'text-text-faint' : 'text-accent'}
+                        className={replyStyle === 'normal' ? 'text-text-faint' : 'bg-surface-active text-text'}
                         onClick={(e) => {
                           const rect = e.currentTarget.getBoundingClientRect()
                           void window.scb.invoke('ai:style-menu', rect.left, rect.top)
@@ -587,12 +560,12 @@ export function AssistantPanel() {
                       </IconButton>
                     )}
                     {streamId ? (
-                      <IconButton size="sm" label="Stop" onClick={stop}>
-                        <Square size={12} strokeWidth={2} />
+                      <IconButton label="Stop" onClick={stop} className="size-7 bg-surface-active! text-text!">
+                        <Square size={11} strokeWidth={2} className="fill-current" />
                       </IconButton>
                     ) : (
-                      <IconButton size="sm" label="Send" disabled={!ready} className={ready ? 'bg-text! text-surface! hover:opacity-85' : ''} onClick={submit}>
-                        <ArrowUp size={14} strokeWidth={2} />
+                      <IconButton label="Send" disabled={!ready} className={cx('size-7', ready ? 'bg-text! text-surface! hover:opacity-85' : 'bg-surface-active! text-text-faint! opacity-100!')} onClick={submit}>
+                        <ArrowUp size={15} strokeWidth={2} />
                       </IconButton>
                     )}
                   </div>

@@ -137,8 +137,9 @@ export async function gitState(folder: string, github: ShipGithub | null, withPr
     const counts = (await runGit(folder, ['rev-list', '--left-right', '--count', `HEAD...${upstream}`])).out.trim().split(/\s+/)
     ahead = Number(counts[0]) || 0
     behind = Number(counts[1]) || 0
-  } else if (branch) {
-    // Never pushed: everything since the default branch is still to go.
+  } else if (branch && remoteOut.ok && remoteOut.out.trim()) {
+    // Never pushed: everything since the default branch is still to go. With no remote at all
+    // there's nowhere to push, so nothing counts as waiting (the menu offers Publish instead).
     const base = await defaultBranchOf(folder)
     if (base && base !== branch) ahead = Number((await runGit(folder, ['rev-list', '--count', `origin/${base}..HEAD`])).out.trim()) || Number((await runGit(folder, ['rev-list', '--count', `${base}..HEAD`])).out.trim()) || 0
     else ahead = Number((await runGit(folder, ['rev-list', '--count', 'HEAD'])).out.trim()) || 0
