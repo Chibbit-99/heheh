@@ -85,6 +85,8 @@ interface TabProps {
   onDragState: (id: number | null) => void
   /** Its place in the tab tree: whether it has a branch, folded or not, and how many tabs the fold holds. */
   fold?: { collapsed: boolean; count: number }
+  /** In a group down the side: set in under the group's name, with a line down the group's edge. */
+  grouped?: boolean
 }
 
 /** Shows when a tab has sound or is muted, and switches that with a click. */
@@ -150,7 +152,7 @@ function FoldButton({ tab, collapsed }: { tab: TabState; collapsed: boolean }) {
   )
 }
 
-export function Tab({ tab, active, split, layout, index, draggingId, onDragState, fold }: TabProps) {
+export function Tab({ tab, active, split, layout, index, draggingId, onDragState, fold, grouped = false }: TabProps) {
   const close = () => void window.scb.invoke('tabs:close', tab.id)
   const side = layout !== 'horizontal'
   const iconOnly = tab.pinned || layout === 'rail'
@@ -158,6 +160,7 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
   const sleepButton = useApp((s) => s.settings.tabSleepButton) && !iconOnly && !tab.isSleeping
   // The tab tree: branches step in under the tab they were opened from. Only where there's room for it.
   const depth = useApp((s) => s.settings.tabTree) && layout === 'vertical' && !tab.pinned ? (tab.depth ?? 0) : 0
+  const inset = depth * 12 + (grouped && layout === 'vertical' && !tab.pinned ? 14 : 0)
   // Side tabs get a hover card; across the top, the title is already most of what's there, unless it brings a picture of the page.
   const previews = useApp((s) => s.settings.tabPreviews)
   const card = useHoverCard(tab, side || previews, side ? 'right' : 'below', previews)
@@ -168,6 +171,8 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
     <div
       role="tab"
       aria-selected={active}
+      // Only its icon shows when pinned or in the narrow rail, so the title is its name.
+      aria-label={iconOnly ? fullTitle(tab) : undefined}
       tabIndex={active ? 0 : -1}
       title={side || previews ? undefined : fullTitle(tab)}
       draggable
@@ -220,7 +225,8 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
       data-picked={picked || undefined}
       data-active={active || undefined}
       data-depth={depth || undefined}
-      style={depth > 0 ? { marginLeft: depth * 12, width: `calc(100% - ${depth * 12}px)` } : undefined}
+      data-grouped={(grouped && layout === 'vertical' && !tab.pinned) || undefined}
+      style={inset > 0 ? { marginLeft: inset, width: `calc(100% - ${inset}px)` } : undefined}
       className={cx(
         'sc-no-drag group @container relative flex items-center',
         'transition-[background-color,color,box-shadow] duration-(--sc-duration-fast)',
@@ -231,20 +237,21 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
         layout === 'horizontal' && !tab.pinned && 'min-w-10 flex-[0_1_224px] gap-2 pr-1.5 pl-3 [contain-intrinsic-inline-size:224px]',
         layout === 'horizontal' && tab.pinned && 'w-10 shrink-0 justify-center',
         layout === 'horizontal' && (active ? 'h-8.75 rounded-t-[10px]' : 'mb-1 h-7.5 rounded-md'),
-        layout === 'vertical' && !tab.pinned && 'h-9 w-full shrink-0 gap-2 pr-1 pl-2',
-        layout === 'vertical' && tab.pinned && 'size-9 shrink-0 justify-center',
+        layout === 'vertical' && !tab.pinned && 'h-8 w-full shrink-0 gap-2 pr-1 pl-2',
+        // A pinned tile: its own hairline box, raised when open.
+        layout === 'vertical' && tab.pinned && 'h-10 w-full justify-center rounded-lg border border-border',
+        layout === 'vertical' && tab.pinned && !active && 'bg-surface/50 hover:border-border-strong',
         layout === 'rail' && 'size-9 shrink-0 justify-center self-center',
         draggingId === tab.id && 'opacity-50',
         picked && 'ring-1 ring-accent ring-inset',
         active
-          ? cx('bg-surface font-medium text-text', side && 'shadow-1')
+          ? cx('bg-surface font-medium text-text', side && (layout === 'vertical' && tab.pinned ? 'border-border-strong shadow-[0_1px_2px_oklch(0_0_0/0.06)]' : 'shadow-[0_0_0_1px_var(--sc-border),0_1px_2px_oklch(0_0_0/0.06)]'))
           : picked
             ? 'bg-accent-soft text-text'
             : split
               ? 'bg-surface-hover text-text'
-              : 'text-text-muted hover:bg-surface-hover hover:text-text',
-        // The accent marks the active side tab, as the design rules reserve it for.
-        side && active && !iconOnly && 'before:absolute before:inset-y-2.5 before:left-0 before:w-0.5 before:rounded-full before:bg-accent'
+              : 'text-text-muted hover:bg-surface-hover hover:text-text'
+        // The open side tab is a raised card, like the selected row in theme.html's sidebar, with no coloured bar.
       )}
     >
       {layout === 'rail' && !tab.pinned ? (

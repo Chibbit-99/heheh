@@ -92,7 +92,9 @@ describe('bookmark order in sync', () => {
       bookmarks,
       vault: { encrypt: async (v) => v, decrypt: async (v) => v },
       basePath: join(mkdtempSync(join(tmpdir(), 'scb-sync-')), 'base.json'),
-      onBookmarksChanged: () => undefined
+      onBookmarksChanged: () => undefined,
+      deviceName: () => 'This computer',
+      openSent: () => undefined
     })
     return { sync, bookmarks }
   }

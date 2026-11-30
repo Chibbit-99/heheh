@@ -13,7 +13,14 @@ interface Live {
   item: DownloadItem
   info: DownloadInfo
   savedAt: number
+  /** For the speed: bytes and time at the last measure. */
+  measuredBytes: number
+  measuredAt: number
 }
+
+/** How often the speed is measured, and how much each new measure counts against the last. */
+const SPEED_INTERVAL_MS = 700
+const SPEED_WEIGHT = 0.35
 
 /** "report.pdf" → "report (1).pdf" when the name is taken on disk or by a running download. */
 export function uniquePath(dir: string, filename: string, taken: (path: string) => boolean): string {
@@ -27,11 +34,15 @@ export function uniquePath(dir: string, filename: string, taken: (path: string) 
 
 export class DownloadManager {
   private readonly live = new Map<string, Live>()
+  /** Set as scTerra quits: downloads cut off by quitting report in after the database has closed. */
+  private stopped = false
 
   constructor(
     private readonly repo: DownloadsRepo,
     private readonly settings: SettingsStore,
-    private readonly onProgress: (progress: { active: number; fraction: number | null }) => void
+    private readonly onProgress: (progress: { active: number; fraction: number | null }) => void,
+    /** A download began, and something about one changed, for the toolbar's panel. */
+    private readonly events: { started?: () => void; changed?: () => void; finished?: (info: DownloadInfo) => void } = {}
   ) {}
 
   attach(session: Session): void {
@@ -52,6 +63,10 @@ export class DownloadManager {
     if (action === 'open' && info.state === 'completed') void shell.openPath(info.path)
     if (action === 'show') shell.showItemInFolder(info.path)
     if (action === 'remove' && !live) this.repo.remove(id)
+    if (action === 'open-when-done' && live) {
+      live.info.openWhenDone = !live.info.openWhenDone
+      this.events.changed?.()
+    }
   }
 
   /** Renames a finished download in its own folder, keeping clear of names already there. Returns the new name. */
@@ -64,6 +79,11 @@ export class DownloadManager {
     const next = { ...info, path: target, filename: basename(target) }
     this.repo.save(next)
     return next.filename
+  }
+
+  /** No more saving: the database is closing. */
+  stop(): void {
+    this.stopped = true
   }
 
   clearFinished(): void {
@@ -95,9 +115,10 @@ export class DownloadManager {
       state: 'progressing',
       startedAt: Date.now()
     }
-    const live: Live = { item, info, savedAt: 0 }
+    const live: Live = { item, info, savedAt: 0, measuredBytes: 0, measuredAt: Date.now() }
     this.live.set(info.id, live)
     this.update(live)
+    this.events.started?.()
 
     item.on('updated', (_event, state) => {
       info.state = state === 'interrupted' ? 'interrupted' : item.isPaused() ? 'paused' : 'progressing'
@@ -105,12 +126,18 @@ export class DownloadManager {
     })
     item.once('done', (_event, state) => {
       info.state = state
+      delete info.speed
+      const open = info.openWhenDone && state === 'completed'
+      delete info.openWhenDone
       this.live.delete(info.id)
       this.update(live, true)
+      if (open) void shell.openPath(info.path)
+      else if (state === 'completed') this.events.finished?.({ ...info })
     })
   }
 
   private update(live: Live, force = false): void {
+    if (this.stopped) return
     const { item, info } = live
     const savePath = item.getSavePath()
     if (savePath) {
@@ -121,6 +148,12 @@ export class DownloadManager {
     info.totalBytes = item.getTotalBytes()
 
     const now = Date.now()
+    if (info.state === 'progressing' && now - live.measuredAt >= SPEED_INTERVAL_MS) {
+      const instant = ((info.receivedBytes - live.measuredBytes) * 1000) / (now - live.measuredAt)
+      info.speed = info.speed === undefined ? instant : info.speed * (1 - SPEED_WEIGHT) + instant * SPEED_WEIGHT
+      live.measuredBytes = info.receivedBytes
+      live.measuredAt = now
+    } else if (info.state !== 'progressing') delete info.speed
     if (force || now - live.savedAt >= SAVE_INTERVAL_MS) {
       this.repo.save(info)
       live.savedAt = now
@@ -131,5 +164,6 @@ export class DownloadManager {
     const received = running.reduce((sum, d) => sum + d.receivedBytes, 0)
     const known = running.length > 0 && running.every((d) => d.totalBytes > 0)
     this.onProgress({ active: running.length, fraction: known ? received / total : null })
+    this.events.changed?.()
   }
 }

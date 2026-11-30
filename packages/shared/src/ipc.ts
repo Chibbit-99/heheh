@@ -2,6 +2,8 @@ import type { MemoryNote } from './memory'
 import type { AiState, AiStatus, AssistantMessage, AssistantEvent, AssistantPrompt, AssistantRequest, ChatSummary, ModelRef, ModelRole, ProviderProtocol, SavedChat, SavedTurn, Skill } from './ai'
 import type { ExtensionInfo, ExtensionPanelState, ExtensionSummary, ImportResult, ImportSource } from './containers'
 import type { BarItem, Bookmark, BookmarkGroup, DownloadAction, DownloadInfo, LinkCheck, PermissionDecision, TaskList, WebApp } from './library'
+import type { MessageHit } from './messageSearch'
+import type { ArtifactSummary, Project, ProjectSummary } from './projects'
 import type { HistoryEntry, Suggestion } from './omnibox'
 import type { CrashEntry } from './reports'
 import type { SyncStatus } from './sync'
@@ -17,7 +19,7 @@ import type { PrivacyWeek } from './privacy'
 import type { RecapSpan } from './recap'
 import type { GettingStartedId, OnboardingState } from './onboarding'
 import type { ArchivedTab, ClosedGroup } from './archive'
-import type { CoderAnswer, CoderAutomations, CoderChange, CoderCommit, CoderDirEntry, CoderCloudRun, CoderDecision, CoderEffort, CoderProjectSetup, GithubRepo, CoderEvent, CoderGithubStatus, CoderModelChoice, CoderQuestionAnswer, CoderReview, CoderRunOptions, CoderServerCheck, CoderShellResult, CoderContextBreakdown, CoderDoctorItem, CoderMode, CoderSetup, CoderStatus, CoderTodo, CoderWorktree, McpServerConfig, CoderGitState, CoderMergeMethod, CoderPrDraft, CoderPullRequest, CoderPlugin, CoderPluginPreview, CoderStatusLineInput } from './coder'
+import type { CoderAnswer, CoderAutomations, CoderChange, CoderCommit, CoderDirEntry, CoderIssue, CoderCloudRun, CoderDecision, CoderEffort, CoderProjectSetup, GithubRepo, CoderEvent, CoderGithubStatus, CoderModelChoice, CoderQuestionAnswer, CoderReview, CoderRunOptions, CoderServerCheck, CoderShellResult, CoderContextBreakdown, CoderDoctorItem, CoderMode, CoderSetup, CoderStatus, CoderTodo, CoderWorktree, McpServerConfig, CoderGitState, CoderMergeMethod, CoderPrDraft, CoderPullRequest, CoderPlugin, CoderPluginPreview, CoderStatusLineInput, TerminalEvent } from './coder'
 import type { Highlight } from './highlights'
 import type { ReadingItem } from './readingList'
 import type { LeakCheck, PasswordEntry, PasswordState, PasswordSummary, Identity, TotpCode } from './passwords'
@@ -140,6 +142,12 @@ export interface ChromeCommands {
   'report:save': (name: string, format: ReportFormat, content: string) => Promise<boolean>
   'privacy:toggle-site': (host: string) => void
   'reader:toggle': () => void
+  /** The GitHub repository, issue or pull request in the active tab, opened in Terra Code: cloned first if needed. */
+  'coder:open-github': () => void
+  /** Opens or closes the downloads panel under the button at this place; `started` opens it only, as a download begins. */
+  'downloads:panel': (anchor: { x: number; y: number; width: number; height: number }, started: boolean) => void
+  /** Shows a quietly held permission request as the usual popup. */
+  'permissions:show-quiet': (requestId: number) => void
   'vpn:summary': () => VpnSummary
   /** Turns the VPN on for AI that couldn't get through: the person's own connection, or the starting one when they have none. */
   'vpn:use-default': () => VpnSummary
@@ -148,6 +156,10 @@ export interface ChromeCommands {
   'passwords:menu': (x: number, y: number) => void
   /** The native page view steps aside while a sidebar is dragged, so it can't swallow the pointer. */
   'layout:resizing': (resizing: boolean) => void
+  /** Whether the window's own buttons show: they go while the toolbar is hidden, as they'd sit over the page. */
+  'window:controls': (shown: boolean) => void
+  /** The sidebar's window buttons, while the toolbar (and the system's) are hidden. */
+  'window:control': (action: 'minimize' | 'maximize' | 'close') => void
   'extensions:summary': () => ExtensionSummary
   'extensions:menu': (x: number, y: number) => void
   /** Where the toolbar's Extensions button is, for hanging panels from. */
@@ -213,6 +225,10 @@ export interface ChromeCommands {
 /** Events the main process pushes to the chrome UI. */
 export interface ChromeEvents {
   'tabs:changed': TabsSnapshot
+  /** Whether a Terra Code session is waiting for an answer, for a dot on the toolbar. */
+  'coder:attention': boolean
+  /** A notification request held quietly for the active tab, or none. */
+  'permissions:quiet': { requestId: number; origin: string } | null
   'ui:focus-omnibox': void
   /** Something from the menu for several tabs was done, so the pick is cleared. */
   'tabs:selection-done': void
@@ -225,6 +241,8 @@ export interface ChromeEvents {
   'ui:open-find': { text: string; tabId: TabId } | null
   'find:result': { active: number; total: number }
   'downloads:progress': { active: number; fraction: number | null }
+  /** A download has just begun, for the button to show it and open its panel. */
+  'downloads:started': void
   'ai:changed': AiStatus
   'ai:event': AssistantEvent
   'ui:assistant-toggle': void
@@ -252,6 +270,12 @@ export interface ChromeEvents {
 /** Commands the overlay view sends to the main process. */
 export interface OverlayCommands {
   'overlay:pick': (index: number) => void
+  'overlay:downloads-action': (id: string, action: DownloadAction) => void
+  'overlay:downloads-all': () => void
+  /** Drags a finished download out of the panel, into a folder or another app. */
+  'overlay:downloads-drag': (id: string) => void
+  'overlay:downloads-clear': () => void
+  'overlay:downloads-close': () => void
   'overlay:permission': (requestId: number, allow: boolean) => void
   'overlay:palette-run': (id: string) => void
   'overlay:palette-close': () => void
@@ -282,6 +306,8 @@ export interface OverlayCommands {
   'overlay:site-action': (action: SiteAction) => void
   'overlay:site-close': () => void
   'overlay:tooltip-clear': () => void
+  /** The toast's button, such as Reopen after closing a tab. */
+  'overlay:toast-action': () => void
   /** The buttons on a link preview, or a click on the page behind it. */
   'overlay:preview-action': (action: 'open' | 'background' | 'split' | 'close' | 'summarise') => void
 }
@@ -375,12 +401,17 @@ export const COMMAND_CHANNELS = [
   'report:save',
   'privacy:toggle-site',
   'reader:toggle',
+  'coder:open-github',
+  'downloads:panel',
+  'permissions:show-quiet',
   'vpn:summary',
   'vpn:use-default',
   'passwords:summary',
   'flags:get',
   'passwords:menu',
   'layout:resizing',
+  'window:controls',
+  'window:control',
   'extensions:summary',
   'extensions:menu',
   'extensions:anchor',
@@ -427,6 +458,8 @@ export const COMMAND_CHANNELS = [
 
 export const EVENT_CHANNELS = [
   'tabs:changed',
+  'coder:attention',
+  'permissions:quiet',
   'ui:focus-omnibox',
   'tabs:selection-done',
   'sidebar-sites:changed',
@@ -437,6 +470,7 @@ export const EVENT_CHANNELS = [
   'ui:open-find',
   'find:result',
   'downloads:progress',
+  'downloads:started',
   'ai:changed',
   'ai:event',
   'ui:assistant-toggle',
@@ -456,7 +490,7 @@ export const EVENT_CHANNELS = [
   'overlay:clear-tooltip'
 ] as const satisfies readonly EventChannel[]
 
-export const OVERLAY_COMMAND_CHANNELS = ['overlay:pick', 'overlay:permission', 'overlay:palette-run', 'overlay:palette-close', 'overlay:app-link-answer', 'overlay:extensions-action', 'overlay:extensions-close', 'overlay:tab-search-pick', 'overlay:tab-search-text', 'overlay:tab-search-remove', 'overlay:tab-search-close', 'overlay:bookmark-save', 'overlay:bookmark-remove', 'overlay:bookmark-close', 'overlay:answer-action', 'overlay:answer-link', 'overlay:password-answer', 'overlay:password-suggest', 'overlay:auth', 'overlay:cleanup', 'overlay:workspace-save', 'overlay:workspace-remove', 'overlay:workspace-close', 'overlay:site-action', 'overlay:site-close', 'overlay:tooltip-clear', 'overlay:preview-action'] as const satisfies readonly (keyof OverlayCommands)[]
+export const OVERLAY_COMMAND_CHANNELS = ['overlay:downloads-action', 'overlay:downloads-all', 'overlay:downloads-drag', 'overlay:downloads-clear', 'overlay:downloads-close', 'overlay:pick', 'overlay:toast-action', 'overlay:permission', 'overlay:palette-run', 'overlay:palette-close', 'overlay:app-link-answer', 'overlay:extensions-action', 'overlay:extensions-close', 'overlay:tab-search-pick', 'overlay:tab-search-text', 'overlay:tab-search-remove', 'overlay:tab-search-close', 'overlay:bookmark-save', 'overlay:bookmark-remove', 'overlay:bookmark-close', 'overlay:answer-action', 'overlay:answer-link', 'overlay:password-answer', 'overlay:password-suggest', 'overlay:auth', 'overlay:cleanup', 'overlay:workspace-save', 'overlay:workspace-remove', 'overlay:workspace-close', 'overlay:site-action', 'overlay:site-close', 'overlay:tooltip-clear', 'overlay:preview-action'] as const satisfies readonly (keyof OverlayCommands)[]
 export const OVERLAY_EVENT_CHANNELS = ['overlay:state'] as const satisfies readonly (keyof OverlayEvents)[]
 
 /** A typed `invoke`/`on` pair over a set of command and event channels. */
@@ -742,7 +776,22 @@ export interface InternalCommands {
   /** Sessions working, and sessions waiting for an answer, for the session list. */
   'coder:activity': () => { running: string[]; waiting: string[] }
   /** Pins or archives a chat in the list. */
-  'chats:flag': (id: string, flags: { pinned?: boolean; archived?: boolean; name?: string | null }) => void
+  'chats:flag': (id: string, flags: { pinned?: boolean; archived?: boolean; name?: string | null; project?: string | null }) => void
+  /** Chats whose messages hold every word searched for, by id. */
+  'chats:search': (query: string) => string[]
+  'projects:list': () => ProjectSummary[]
+  'projects:get': (id: string) => Project | null
+  'projects:create': (name: string) => Project
+  'projects:update': (id: string, patch: { name?: string; description?: string; instructions?: string }) => Project
+  /** Deletes the project; its chats stay, out of it. */
+  'projects:delete': (id: string) => void
+  /** Asks for text files and adds them to the project's files. Says what couldn't be added. */
+  'projects:add-files': (id: string) => { project: Project; skipped: string[] }
+  'projects:remove-file': (id: string, name: string) => Project
+  /** Files dropped on the project's page, read there. */
+  'projects:add-text': (id: string, files: { name: string; content: string }[]) => { project: Project; skipped: string[] }
+  /** Reports, files and kept apps from every saved chat, newest first. */
+  'artifacts:list': () => ArtifactSummary[]
   /** Signs in to a remote MCP server that asks for it, in a tab. */
   'coder:mcp-signin': (name: string) => void
   'coder:mcp-signout': (name: string) => void
@@ -786,6 +835,15 @@ export interface InternalCommands {
   /** Commits the session's changes (or everything, with `all`), on a new branch if one is named. */
   'coder:commit': (sessionId: string, message: string, branch: string | null, all: boolean, force?: boolean, only?: string[] | null) => string
   'coder:git-log': (sessionId: string) => CoderCommit[]
+  /** A shell in the project folder, for the terminal under the conversation. `kind` says whether it's a full terminal. */
+  'coder:terminal-start': (cols: number, rows: number) => { id: string; kind: 'pty' | 'script' | 'pipes'; folder: string }
+  'coder:terminal-write': (id: string, data: string) => void
+  'coder:terminal-resize': (id: string, cols: number, rows: number) => void
+  'coder:terminal-stop': (id: string) => void
+  /** What was said in this project's saved sessions, for the command palette. */
+  'coder:search-messages': (query: string) => MessageHit[]
+  'coder:github-issues': (sessionId: string) => CoderIssue[]
+  'coder:suggest-name': (task: string) => string
   'coder:list-dir': (sessionId: string, path: string) => CoderDirEntry[]
   /** Where the session's git stands: branch, ahead and behind, conflicts, and its pull request when `withPr`. Null outside git. */
   'coder:git-state': (sessionId: string, withPr: boolean) => CoderGitState | null
@@ -1226,6 +1284,16 @@ export const INTERNAL_COMMAND_CHANNELS = [
   'coder:undo-step',
   'coder:activity',
   'chats:flag',
+  'chats:search',
+  'projects:list',
+  'projects:get',
+  'projects:create',
+  'projects:update',
+  'projects:delete',
+  'projects:add-files',
+  'projects:remove-file',
+  'projects:add-text',
+  'artifacts:list',
   'coder:mcp-signin',
   'coder:mcp-signout',
   'coder:compact',
@@ -1252,6 +1320,13 @@ export const INTERNAL_COMMAND_CHANNELS = [
   'coder:commit-message',
   'coder:commit',
   'coder:git-log',
+  'coder:terminal-start',
+  'coder:terminal-write',
+  'coder:terminal-resize',
+  'coder:terminal-stop',
+  'coder:search-messages',
+  'coder:github-issues',
+  'coder:suggest-name',
   'coder:list-dir',
   'coder:pending',
   'highlights:list',
@@ -1324,4 +1399,6 @@ export interface InternalBridge {
   onAssistantEvent(listener: (event: AssistantEvent) => void): () => void
   /** The coding agent's steps, for sc://code. */
   onCoderEvent(listener: (event: CoderEvent) => void): () => void
+  /** What Terra Code's terminals print. */
+  onTerminal(listener: (event: TerminalEvent) => void): () => void
 }

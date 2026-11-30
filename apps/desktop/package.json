@@ -49,5 +49,9 @@
     "tweetnacl": "1.0.3",
     "vite": "^8.3.5",
     "zustand": "^5.0.16"
+  },
+  "dependencies": {
+    "@xterm/addon-fit": "0.10.0",
+    "@xterm/xterm": "5.5.0"
   }
 }

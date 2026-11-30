@@ -529,6 +529,14 @@ export class TabManager {
 
   /** Returns what the group held, so it can be kept and opened again. */
   /** Every web page open in this workspace, to save as a named set. */
+  /** Every tab's address in every workspace, as the page it shows (a reader or blocked page's own). */
+  allUrls(): string[] {
+    return this.order.flatMap((id) => {
+      const tab = this.tabs.get(id)
+      return tab ? [effectiveUrl(tab.state.url)] : []
+    })
+  }
+
   openTabList(): { url: string; title: string; container: string | null }[] {
     return this.visible.flatMap((id) => {
       const tab = this.tabs.get(id)

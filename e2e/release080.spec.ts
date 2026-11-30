@@ -57,7 +57,8 @@ test('Tidy up finds a bookmark saved twice and removes the copy only when asked'
   await invoke('bookmarks:toggle', site.url('/missing'), 'Missing')
   await go(h, 'sc://bookmarks')
   const page = await h.page('sc://bookmarks')
-  await page.getByRole('button', { name: /Tidy up/ }).click()
+  await page.getByRole('button', { name: 'More bookmark actions' }).click()
+  await page.getByRole('menuitem', { name: /Tidy up/ }).click()
   const tidy = page.getByRole('region', { name: 'Tidy up bookmarks' })
   await expect(tidy).toContainText('Alpha again')
   await tidy.getByRole('button', { name: /Check 3 links/ }).click()
@@ -70,7 +71,7 @@ test('Tidy up finds a bookmark saved twice and removes the copy only when asked'
 })
 
 test('Settings search jumps to a setting on its page, and a page resets to its defaults', async () => {
-  await setSetting(h, { accentTint: true, bookmarksBar: 'new-tab' })
+  await setSetting(h, { accentTint: true, fontSize: 18 })
   await go(h, 'sc://settings/#privacy')
   const page = await h.page('sc://settings')
   await page.getByRole('textbox', { name: /Search settings/ }).or(page.getByRole('searchbox')).first().fill('accent tint')

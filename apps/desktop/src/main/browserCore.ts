@@ -1,9 +1,11 @@
 import { keepSessionCookies } from './sessionCookies'
+import { watchCertificates } from './certificates'
 import { ClosedGroups } from './closedGroups'
 import { startMemorySaver } from './memorySaver'
 import { startFocusTimer, STUDY_BREAK_MINUTES, STUDY_FOCUS_MINUTES } from './focusTimer'
+import { hostname } from 'node:os'
 import { app, ipcMain, nativeTheme, net, Notification, powerMonitor, safeStorage, session, webContents as allContents, type Session, type WebContents } from 'electron'
-import { autoplayBlocked, holdNotification, isGestureAction, isReaderUrl, siteBlocks, type PagePrefs } from '@scbrowser/shared'
+import { autoplayBlocked, holdNotification, isGestureAction, isReaderUrl, siteBlocks, type DownloadInfo, type PagePrefs } from '@scbrowser/shared'
 import { SiteNotifications } from './siteNotifications'
 import { setReaderStyle } from './internal/reader'
 import { WATCH_SUMMARY_PROMPT, watchSummaryMessage, IP_TRACE_URL, parseTraceIp, SECURE_DNS, type Settings as AppSettings, readTunToggle, TUN_TOGGLE_URL, belongsToSite, bypassRules, containerPartition, DEFAULT_WORKSPACE, isWorkspaceSchedule, routineDue, routineLabel, routineRan, workspaceScheduledNow, workspaceScheduleLabel, textFragmentUrl, videoTimeUrl, type CitationTarget, type Workspace } from '@scbrowser/shared'
@@ -31,6 +33,7 @@ import { goToTarget, samePage } from './citations'
 import { HighlightStore } from './highlights'
 import { ReadingList } from './readingList'
 import { MiniApps } from './miniApps'
+import { ProjectsStore } from './projects'
 import { BriefService } from './briefs'
 import { SnoozeService } from './snooze'
 import { StudyService } from './study'
@@ -109,6 +112,10 @@ export interface BrowserWindowHandle {
   saved: () => SavedSession
   /** Terra Code sessions working in this window, and those waiting for the person. */
   coderBusy?: () => { working: number; waiting: number }
+  /** Brings the downloads panel up to date, if it's open. */
+  refreshDownloads?: () => void
+  /** A download finished: a note with Open, unless the panel is already showing it. */
+  downloadFinished?: (info: DownloadInfo) => void
 }
 
 /**
@@ -176,6 +183,7 @@ export class BrowserCore {
   readonly highlights: HighlightStore | null
   readonly readingList: ReadingList | null
   readonly miniApps: MiniApps
+  readonly projects: ProjectsStore
   /** Scheduled AI research. Private windows have none. */
   readonly briefs: BriefService | null
   /** Tabs put away until later. Private windows have none. */
@@ -206,7 +214,14 @@ export class BrowserCore {
       windows: () => this.windows.map((handle) => ({ activeTabId: handle.tabs.active?.id ?? null, show: handle.showPermission })),
       onExternal: (contents, url, requester) => this.ownerOf(contents)?.actions.openAppLink(url, requester, contents),
       protectedContent: (url) => settings.get().protectedContent && !siteBlocks(settings.get().siteContent, url, 'drm'),
-      isOwnUi: (contents) => this.windows.some((handle) => !handle.window.isDestroyed() && handle.window.webContents === contents)
+      isOwnUi: (contents) => this.windows.some((handle) => !handle.window.isDestroyed() && handle.window.webContents === contents),
+      quietMode: () => settings.get().quietNotificationRequests
+    })
+    // Clicks and keys in pages, so a request that follows one isn't quieted.
+    app.on('web-contents-created', (_event, contents) => {
+      contents.on('input-event', (_input, input) => {
+        if (input.type === 'mouseDown' || input.type === 'keyDown' || input.type === 'rawKeyDown' || input.type === 'gestureTap') this.permissionService.noteInput(contents)
+      })
     })
     this.extensions = new ExtensionManager(kv, {
       window: () => this.focused()?.window ?? this.browser().window,
@@ -242,7 +257,7 @@ export class BrowserCore {
         attachPageMenu(contents, handle.actions, handle.window, () => [])
       },
       raiseOverlay: (window) => this.windows.find((handle) => handle.window === window)?.raiseOverlay(),
-      openSettings: () => this.browser().actions.openPage('settings', 'ai'),
+      openSettings: () => this.browser().actions.openPage('settings', 'extensions'),
       onSummary: (summary) => this.broadcast('extensions:changed', summary),
       onPanel: (state, window) => this.windows.find((handle) => handle.window === window)?.send('extensions:panel', state),
       onLoaded: (id, newTabPage) => this.windows.forEach((handle) => handle.tabs.extensionReady(id, newTabPage))
@@ -275,7 +290,13 @@ export class BrowserCore {
     this.privacyStats = isPrivate ? null : new PrivacyStats(kv)
     onBannerRejected(() => this.privacyStats?.noteBanner())
     app.on('will-quit', () => this.privacyStats?.destroy())
-    this.downloads = new DownloadManager(services.downloads, settings, (progress) => this.broadcast('downloads:progress', progress))
+    this.downloads = new DownloadManager(services.downloads, settings, (progress) => this.broadcast('downloads:progress', progress), {
+      // The window in front shows it: its button appears, and its panel opens.
+      started: () => (this.focused() ?? this.browser()).send('downloads:started'),
+      changed: () => this.windows.forEach((handle) => handle.refreshDownloads?.()),
+      finished: (info) => (this.focused() ?? this.browser()).downloadFinished?.(info)
+    })
+    onQuitting(() => this.downloads.stop())
     this.prepareSession(session.defaultSession)
 
     const vault: KeyVault = {
@@ -292,7 +313,14 @@ export class BrowserCore {
       bookmarks,
       vault,
       basePath: `${app.getPath('userData')}/sync-base.json`,
-      onBookmarksChanged: () => this.publishBookmarks()
+      onBookmarksChanged: () => this.publishBookmarks(),
+      deviceName: () => hostname().replace(/\.local$/, '') || 'Another computer',
+      // In the window in front, in the background, with a note saying where they came from.
+      openSent: (sent) => {
+        const handle = this.browser()
+        for (const tab of sent) if (/^https?:/i.test(tab.url)) handle.tabs.create(tab.url, { activate: false })
+        handle.actions.notify(sent.length === 1 ? `${sent[0]!.from} sent you “${sent[0]!.title || sent[0]!.url}”` : `${sent.length} tabs arrived from ${sent[0]!.from}`)
+      }
     })
     this.vpn = new VpnService({
       kv,
@@ -444,6 +472,7 @@ export class BrowserCore {
     this.highlights = isPrivate ? null : new HighlightStore(kv)
     this.readingList = isPrivate ? null : new ReadingList(kv)
     this.miniApps = new MiniApps(kv)
+    this.projects = new ProjectsStore(kv)
     this.watcher = isPrivate
       ? null
       : new PageWatcher(kv, {
@@ -633,6 +662,25 @@ export class BrowserCore {
         if (/^https?:/.test(url) && URL.canParse(url) && belongsToSite(new URL(url).hostname, base)) contents.reload()
       }
     }
+  }
+
+  /** Sites from "forget when its last tab closes" that have had a tab open since they were last cleared. */
+  private forgettableOpen = new Set<string>()
+
+  /**
+   * Clears a site's cookies and site data once no tab is left on it, for the sites the person asked
+   * this of. Checked whenever tabs change, so a tab that leaves the site counts as well as one closing.
+   */
+  forgetClosedSites(): void {
+    const listed = this.services.settings.get().forgetOnTabsClose
+    if (listed.length === 0 && this.forgettableOpen.size === 0) return
+    const hosts = this.windows.flatMap((handle) => handle.tabs.allUrls().flatMap((url) => (/^https?:/.test(url) && URL.canParse(url) ? [new URL(url).hostname] : [])))
+    for (const base of listed) {
+      if (hosts.some((host) => belongsToSite(host, base))) this.forgettableOpen.add(base)
+      else if (this.forgettableOpen.delete(base)) void Promise.all(siteSessions().map((target) => clearSiteStorage(target, base, []))).catch(() => undefined)
+    }
+    // Taken off the list while open: nothing to clear later.
+    for (const base of this.forgettableOpen) if (!listed.includes(base)) this.forgettableOpen.delete(base)
   }
 
   /**
@@ -915,6 +963,7 @@ export class BrowserCore {
     if (!isPrivate) keepSessionCookies(target, () => this.services.settings.get().keepSignIns)
     attachGoogleSignIn(target, () => this.services.settings.get().globalPrivacyControl)
     this.privacy.attach(target)
+    watchCertificates(target)
     this.permissionService.attach(target)
     this.downloads.attach(target)
     this.applySpelling(target)

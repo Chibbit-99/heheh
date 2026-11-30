@@ -1,7 +1,7 @@
-import { GitFork, Lock, Search, X } from 'lucide-react'
+import { CircleDot, GitFork, Lock, Search, X } from 'lucide-react'
 import { useEffect, useState } from 'react'
 import { Button, Checkbox, cx, IconButton } from '@scbrowser/ui'
-import { CODER_INIT_TASK, MCP_DIRECTORY, type CoderProjectSetup, type GithubRepo } from '@scbrowser/shared'
+import { CODER_INIT_TASK, MCP_DIRECTORY, type CoderIssue, type CoderProjectSetup, type GithubRepo } from '@scbrowser/shared'
 import { api } from '../api'
 import { Spinner } from '@scbrowser/ui'
 
@@ -259,3 +259,74 @@ function Tick({ on, onClick, children }: { on: boolean; onClick: () => void; chi
 }
 
 export { GitFork as CloneIcon }
+
+/**
+ * The repository's open issues, to start a session from one: its words become the task, the branch
+ * is named after it, and the pull request says it fixes it.
+ */
+export function IssuePicker({ session, onPick, onClose, onConnect }: { session: string; onPick: (issue: CoderIssue) => void; onClose: () => void; onConnect: () => void }) {
+  const [issues, setIssues] = useState<CoderIssue[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  useEffect(() => {
+    void api()
+      .invoke('coder:github-issues', session)
+      .then(setIssues, (failure: Error) => setError(cleanError(failure.message)))
+  }, [session])
+  const wanted = query.trim().toLowerCase()
+  const shown = (issues ?? []).filter((issue) => !wanted || `${issue.number} ${issue.title} ${issue.labels.join(' ')}`.toLowerCase().includes(wanted))
+  return (
+    <section aria-label="Open issues" className="flex max-w-130 flex-col overflow-hidden rounded-lg border border-border bg-surface">
+      <div className="flex items-center gap-2 border-b border-border px-3">
+        <Search aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+        <input autoFocus value={query} aria-label="Find an issue" placeholder="Find an issue" onChange={(event) => setQuery(event.target.value)} className="h-10 min-w-0 flex-1 bg-transparent text-sm outline-none placeholder:text-text-faint" />
+        <IconButton size="sm" label="Close" onClick={onClose}>
+          <X size={13} strokeWidth={1.75} />
+        </IconButton>
+      </div>
+      {error ? (
+        <div className="flex flex-col items-start gap-2 p-3 text-xs text-text-muted">
+          <p>{error}</p>
+          {/Connect GitHub/.test(error) && (
+            <Button size="sm" variant="primary" onClick={onConnect}>
+              Connect GitHub
+            </Button>
+          )}
+        </div>
+      ) : issues === null ? (
+        <div className="flex items-center gap-2 p-3 text-xs text-text-muted">
+          <Spinner label="Loading" />
+          Reading the open issues…
+        </div>
+      ) : shown.length === 0 ? (
+        <p className="p-3 text-xs text-text-muted">{issues.length === 0 ? 'No open issues.' : 'No issue matches that.'}</p>
+      ) : (
+        <ul aria-label="Issues" className="sc-scroll-quiet flex max-h-72 flex-col overflow-y-auto p-1">
+          {shown.map((issue) => (
+            <li key={issue.number}>
+              <button type="button" onClick={() => onPick(issue)} className="flex w-full min-w-0 items-start gap-2.5 rounded-md px-2 py-2 text-left transition-colors hover:bg-surface-hover">
+                <CircleDot aria-hidden size={14} strokeWidth={1.75} className="mt-0.5 shrink-0 text-success" />
+                <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+                  <span className="text-sm leading-snug">{issue.title}</span>
+                  <span className="flex min-w-0 flex-wrap items-center gap-1.5 text-2xs text-text-faint">
+                    <span className="tabular-nums">#{issue.number}</span>
+                    {issue.author && <span>by {issue.author}</span>}
+                    {issue.labels.map((label) => (
+                      <span key={label} className="rounded-sm border border-border px-1">
+                        {label}
+                      </span>
+                    ))}
+                  </span>
+                </span>
+              </button>
+            </li>
+          ))}
+        </ul>
+      )}
+    </section>
+  )
+}
+
+/** What Terra Code is asked to do for an issue. */
+export const issueTask = (issue: CoderIssue) =>
+  `Work on GitHub issue #${issue.number}: ${issue.title}\n\n${issue.body || '(No description.)'}\n\n${issue.url}\n\nMake a branch named after the issue (issue-${issue.number}-…) before changing anything, fix it, check your work, and say what you changed. Mention "Fixes #${issue.number}" for the pull request.`

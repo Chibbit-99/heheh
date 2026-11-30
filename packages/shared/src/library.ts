@@ -61,9 +61,13 @@ export interface DownloadInfo {
   totalBytes: number
   state: DownloadState
   startedAt: number
+  /** While it runs: how fast it's coming, in bytes a second. */
+  speed?: number
+  /** While it runs: it opens by itself once finished. */
+  openWhenDone?: boolean
 }
 
-export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove'
+export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'open-when-done'
 
 export type SitePermission = 'camera' | 'microphone' | 'notifications' | 'location' | 'clipboard' | 'midi'
 /** Leave for a site to open a kind of app link without asking each time. */
@@ -79,6 +83,18 @@ export interface PermissionPrompt {
   requestId: number
   origin: string
   permissions: SitePermission[]
+  /** Held back: a crossed bell in the address bar instead of a popup, as the site asked without being clicked. */
+  quiet?: boolean
+}
+
+/**
+ * Whether a notification request waits quietly in the address bar. `auto` quiets a site that asks
+ * with no click on the page, and every site once most requests have been refused (Chrome's quiet prompts).
+ */
+export function quietNotificationRequest(mode: 'auto' | 'always' | 'never', clicked: boolean, decisions: { blocked: number; allowed: number }): boolean {
+  if (mode === 'never') return false
+  if (mode === 'always') return true
+  return !clicked || (decisions.blocked >= 3 && decisions.blocked > decisions.allowed * 2)
 }
 
 export const PERMISSION_LABELS: Record<SitePermission, string> = {

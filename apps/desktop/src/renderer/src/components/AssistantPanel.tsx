@@ -1,7 +1,7 @@
-import { AlignLeft, ArrowUp, AtSign, Check, Columns2, Download, FileText, Globe, Hand, History, Lightbulb, ListChecks, PenLine, Plus, Quote, Square, Trash2, X } from 'lucide-react'
-import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
+import { AlignLeft, ArrowUp, AtSign, Check, Columns2, Download, FileText, Globe, Hand, History, Lightbulb, ListChecks, Maximize2, MessageSquare, PenLine, Quote, Square, SquarePen, Trash2, X } from 'lucide-react'
+import { Fragment, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { Button, Chip, cx, IconButton } from '@scbrowser/ui'
-import { CONTINUE_PROMPT, REPLY_STYLES, contextWindowFor, isHttpUrl, noteMarkdown, reportVersions, shortCount, shownMessage, splitRemember, SUMMARISE_PROMPT, effectiveUrl, PDF_PAGE_URL, summarisePromptFor, VIDEO_SUMMARY_PROMPT } from '@scbrowser/shared'
+import { calendarDaysBetween, CONTINUE_PROMPT, isCodeChat, REPLY_STYLES, contextWindowFor, type ChatSummary, isHttpUrl, noteMarkdown, reportVersions, shortCount, shownMessage, splitRemember, SUMMARISE_PROMPT, effectiveUrl, PDF_PAGE_URL, summarisePromptFor, VIDEO_SUMMARY_PROMPT } from '@scbrowser/shared'
 import { splitPartner, useAssistant, type Turn } from '../state/assistant'
 import { useActiveTab, useTabs } from '../state/tabs'
 import { CopyReply, RememberOffer, ReplyContent, RetryReply, SaveNoteReply, Thinking, type OpenSource } from '../shared/ReplyContent'
@@ -21,28 +21,45 @@ function contextLabel({ truncated, source }: Turn) {
   return `Read ${truncated ? `the start of ${what || ''}` : what}`
 }
 
+const when = (time: number) => {
+  const days = calendarDaysBetween(time, Date.now())
+  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/** A small heading over a part of the panel. */
+const PanelLabel = ({ children }: { children: ReactNode }) => <h3 className="px-1.5 pb-1 text-2xs font-semibold tracking-[0.06em] text-text-faint uppercase">{children}</h3>
+
 function ChatList() {
   const chats = useAssistant((s) => s.chats) ?? []
   const { openChat, deleteChat } = useAssistant.getState()
-  if (chats.length === 0) return <p className="flex-1 px-3 py-2 text-text-muted">No saved chats yet.</p>
+  if (chats.length === 0)
+    return (
+      <div className="flex flex-1 flex-col items-center justify-center gap-1.5 px-6 text-center">
+        <History aria-hidden size={18} strokeWidth={1.5} className="text-text-faint" />
+        <p className="text-text-muted">No saved chats yet.</p>
+        <p className="text-xs text-text-faint">Chats you have here are kept on this device, to pick up again.</p>
+      </div>
+    )
   return (
-    <ul aria-label="Saved chats" className="min-h-0 flex-1 overflow-y-auto px-1.5">
-      {chats.map((chat) => (
-        <li key={chat.id} className="group flex h-9 items-center gap-1 rounded-md pr-1 hover:bg-surface-hover">
-          <button type="button" onClick={() => openChat(chat.id)} className="h-full min-w-0 flex-1 truncate px-1.5 text-left">
-            {chat.title}
-          </button>
-          <IconButton
-            size="sm"
-            label="Delete chat"
-            className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100"
-            onClick={() => deleteChat(chat.id)}
-          >
-            <Trash2 size={12} strokeWidth={1.75} />
-          </IconButton>
-        </li>
-      ))}
-    </ul>
+    <div className="flex min-h-0 flex-1 flex-col pt-3">
+      <div className="px-3">
+        <PanelLabel>Saved chats</PanelLabel>
+      </div>
+      <ul aria-label="Saved chats" className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto px-1.5 pb-2">
+        {chats.map((chat) => (
+          <li key={chat.id} className="group flex h-9 items-center gap-1 rounded-md pr-1 hover:bg-surface-hover">
+            <button type="button" onClick={() => openChat(chat.id)} className="flex h-full min-w-0 flex-1 items-center gap-2.5 px-1.5 text-left">
+              <MessageSquare aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+              <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+              <span className="shrink-0 text-2xs text-text-faint group-hover:hidden">{when(chat.updatedAt)}</span>
+            </button>
+            <IconButton size="sm" label="Delete chat" className="opacity-0 group-hover:opacity-100 focus-visible:opacity-100" onClick={() => deleteChat(chat.id)}>
+              <Trash2 size={12} strokeWidth={1.75} />
+            </IconButton>
+          </li>
+        ))}
+      </ul>
+    </div>
   )
 }
 
@@ -247,7 +264,7 @@ function Message({ turn, streaming, newest, index, question }: { turn: Turn; str
 const loadHasVpn = () => window.scb.invoke('vpn:summary').then((summary) => (summary.installed ? summary.available : ('removed' as const)))
 
 export function AssistantPanel() {
-  const { open, status, turns, streamId, includePage, selection, image, focusRequest, chats, mentions, agentMode, approval, webSearch } = useAssistant()
+  const { open, status, turns, streamId, includePage, selection, image, focusRequest, chats, mentions, agentMode, approval, webSearch, chatId } = useAssistant()
   const { close, reset, send, stop, setIncludePage, clearSelection, clearImage, toggleChats, mention, unmention, setAgentMode, answerApproval, setWebSearch } = useAssistant.getState()
   const replyStyle = useApp((s) => s.settings.replyStyle)
   const statusLine = useApp((s) => s.settings.assistantStatusLine)
@@ -259,6 +276,13 @@ export function AssistantPanel() {
   const [pickerIndex, setPickerIndex] = useState(0)
   const tab = useActiveTab()
   const [draft, setDraft] = useState('')
+  /** The last few chats, to carry on from the empty panel. */
+  const [recent, setRecent] = useState<ChatSummary[]>([])
+  const empty = turns.length === 0
+  useEffect(() => {
+    if (!open || !empty) return
+    void window.scb.invoke('chats:list').then((list) => setRecent(list.filter((chat) => !isCodeChat(chat.id) && !chat.archived).slice(0, 3)))
+  }, [open, empty])
   const savedWidth = useApp((s) => s.settings.assistantWidth)
   const [dragWidth, setDragWidth] = useState<number | null>(null)
   const width = dragWidth ?? savedWidth
@@ -343,19 +367,28 @@ export function AssistantPanel() {
       <div className="relative flex min-h-0 flex-1 flex-col overflow-hidden">
         {streamId && <div aria-hidden className="sc-generating absolute inset-x-0 top-0 h-0.5" />}
         <header className="flex h-11 shrink-0 items-center gap-1 border-b border-border pr-1.5 pl-3">
-          <div className="min-w-0 flex-1 truncate">
-            <span className="font-medium">Assistant</span>
-            {status.model && <span className="ml-2 text-xs text-text-faint">{status.model}</span>}
+          <div className="flex min-w-0 flex-1 items-baseline gap-2">
+            <span className="shrink-0 font-medium">Assistant</span>
+            {status.model && (
+              <button type="button" title="The model it uses. Change it in AI settings." onClick={() => void window.scb.invoke('ai:open-settings')} className="min-w-0 truncate text-xs text-text-faint transition-colors hover:text-text-muted">
+                {status.model}
+              </button>
+            )}
           </div>
+          <IconButton size="sm" label="New chat" disabled={turns.length === 0} onClick={reset}>
+            <SquarePen size={14} strokeWidth={1.75} />
+          </IconButton>
           <IconButton size="sm" label="Saved chats" aria-pressed={!!chats} onClick={toggleChats}>
             <History size={14} strokeWidth={1.75} />
           </IconButton>
           <IconButton size="sm" label="Save chat as Markdown" disabled={saved.length === 0 || !!streamId} onClick={() => void window.scb.invoke('chats:export', saved)}>
             <Download size={14} strokeWidth={1.75} />
           </IconButton>
-          <IconButton size="sm" label="New chat" disabled={turns.length === 0} onClick={reset}>
-            <Plus size={14} strokeWidth={1.75} />
+          {/* The whole assistant page has room for reports, projects and the chat list. */}
+          <IconButton size="sm" label="Open in a tab" onClick={() => void window.scb.invoke('tabs:create', chatId && saved.length > 0 ? `sc://assistant/?chat=${encodeURIComponent(chatId)}` : 'sc://assistant/')}>
+            <Maximize2 size={13} strokeWidth={1.75} />
           </IconButton>
+          <span aria-hidden className="mx-0.5 h-4 w-px bg-border" />
           <IconButton size="sm" label="Close assistant" shortcut="Ctrl Shift A" onClick={close}>
             <X size={14} strokeWidth={1.75} />
           </IconButton>
@@ -389,28 +422,52 @@ export function AssistantPanel() {
           <>
             <div ref={logRef} role="log" aria-label="Conversation" className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-5 overflow-y-auto px-3.5 py-3">
               {turns.length === 0 && (
-                <div className="flex flex-1 flex-col justify-end gap-3 pb-2">
+                <div className="flex flex-1 flex-col justify-end gap-4 pb-1">
                   <h2 className="text-md font-medium">{canRead && !siteOff ? 'What do you want to know about this page?' : 'What can I help with?'}</h2>
-                  {canRead && !siteOff && (
-                    <div className="-mx-1.5 flex flex-col">
-                      {(tab && summarisePromptFor(tab.url) === VIDEO_SUMMARY_PROMPT ? [{ label: 'Summarise with key moments', prompt: VIDEO_SUMMARY_PROMPT }, ...PAGE_STARTERS.slice(1)] : PAGE_STARTERS).map(({ label, prompt }, index) => {
-                        const Icon = STARTER_ICONS[index] ?? AlignLeft
-                        return (
-                          <button
-                            key={label}
-                            type="button"
-                            onClick={() => {
-                              setIncludePage(true)
-                              send(prompt)
-                            }}
-                            className="flex h-8 items-center gap-2.5 rounded-md px-1.5 text-left text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
-                          >
-                            <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />
-                            {label}
-                          </button>
-                        )
-                      })}
-                    </div>
+                  {canRead && !siteOff && tab && (
+                    <section aria-label="This page" className="flex flex-col overflow-hidden rounded-lg border border-border">
+                      {/* The page the questions are about, so it's clear what gets read. */}
+                      <div className="flex items-center gap-2.5 border-b border-border bg-bg px-3 py-2.5">
+                        <span aria-hidden className="grid size-6 shrink-0 place-items-center rounded-md bg-surface-active text-2xs font-semibold text-text-muted uppercase">
+                          {(tab.title || host || '?').trim().charAt(0)}
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col leading-tight">
+                          <span className="truncate text-sm">{tab.title || pageUrl}</span>
+                          <span className="truncate text-2xs text-text-faint">{host ?? 'This file'}</span>
+                        </span>
+                      </div>
+                      <div className="flex flex-col p-1">
+                        {(tab && summarisePromptFor(tab.url) === VIDEO_SUMMARY_PROMPT ? [{ label: 'Summarise with key moments', prompt: VIDEO_SUMMARY_PROMPT }, ...PAGE_STARTERS.slice(1)] : PAGE_STARTERS).map(({ label, prompt }, index) => {
+                          const Icon = STARTER_ICONS[index] ?? AlignLeft
+                          return (
+                            <button
+                              key={label}
+                              type="button"
+                              onClick={() => {
+                                setIncludePage(true)
+                                send(prompt)
+                              }}
+                              className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+                            >
+                              <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+                              {label}
+                            </button>
+                          )
+                        })}
+                      </div>
+                    </section>
+                  )}
+                  {recent.length > 0 && (
+                    <section aria-label="Recent chats" className="-mx-1.5 flex flex-col">
+                      <PanelLabel>Recent chats</PanelLabel>
+                      {recent.map((chat) => (
+                        <button key={chat.id} type="button" onClick={() => useAssistant.getState().openChat(chat.id)} className="group flex h-8 items-center gap-2.5 rounded-md px-1.5 text-left text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
+                          <MessageSquare aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />
+                          <span className="min-w-0 flex-1 truncate">{chat.title}</span>
+                          <span className="shrink-0 text-2xs text-text-faint">{when(chat.updatedAt)}</span>
+                        </button>
+                      ))}
+                    </section>
                   )}
                 </div>
               )}
@@ -518,9 +575,9 @@ export function AssistantPanel() {
                 />
                 <div className="flex items-center gap-1 p-1.5 text-xs">
                   {canRead && !siteOff && (
-                    <Chip size="sm" on={sharing} title={sharing ? `Page text is sent to ${status.providerName}. Press to leave it out.` : 'Page text is not sent. Press to send it with your message.'} onClick={() => setIncludePage(!includePage)} className="min-w-0">
+                    <Chip size="sm" on={sharing} title={sharing ? `Page text is sent to ${status.providerName}. Press to leave it out.` : 'Page text is not sent. Press to send it with your message.'} onClick={() => setIncludePage(!includePage)} className="min-w-0 shrink!" aria-label={`${splitOn ? 'Both pages' : tab?.title || 'This page'}: page text ${sharing ? 'goes with your message' : 'stays here'}`}>
                       {splitOn ? <Columns2 aria-hidden size={12} strokeWidth={1.75} className="shrink-0" /> : <FileText aria-hidden size={12} strokeWidth={1.75} className="shrink-0" />}
-                      <span className="truncate">{splitOn ? 'Both pages' : tab?.title || 'This page'}</span>
+                      <span className="truncate">{splitOn ? 'Both pages' : 'This page'}</span>
                     </Chip>
                   )}
                   {canRead && !siteOff && /^https?:/.test(pageUrl) && (

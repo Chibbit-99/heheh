@@ -186,7 +186,12 @@ test('downloads a file and lists it', async () => {
   await expect.poll(() => existsSync(file)).toBe(true)
   await expect.poll(() => readFileSync(file, 'utf8')).toBe('downloaded content')
 
-  await h.chrome.getByRole('button', { name: /^Downloads/ }).click()
+  // The panel opens under the button as the download starts; Show all leads to the page.
+  const overlay = await h.overlay()
+  const panel = overlay.getByRole('dialog', { name: 'Downloads' })
+  if (!(await panel.isVisible().catch(() => false))) await h.chrome.getByRole('button', { name: /^Downloads/ }).click()
+  await expect(panel.getByText('file.txt')).toBeVisible()
+  await panel.getByRole('button', { name: 'Show all downloads' }).click()
   const page = await h.page('sc://downloads')
   await expect(page.getByText('file.txt')).toBeVisible()
   await expect(page.getByRole('button', { name: 'Show in folder' })).toBeVisible()
@@ -208,7 +213,7 @@ test('asks for permission once and remembers the answer', async () => {
   await expect(activeTab(h)).toHaveText('granted')
   await expect(prompt).toHaveCount(0)
 
-  await go(h, 'sc://settings/#privacy')
+  await go(h, 'sc://settings/#sites')
   const settings = await h.page('sc://settings')
   await expect(settings.getByText('Allowed to show notifications')).toBeVisible()
 })

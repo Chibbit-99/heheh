@@ -138,25 +138,32 @@ export function PageTweaks({ settings, update }: { settings: Settings; update: (
 }
 
 /** Sites cleared each time scTerra closes. */
-export function ForgetOnClose({ settings, update }: { settings: Settings; update: (patch: Partial<Settings>) => void }) {
+/** Sites forgotten each time scTerra closes, or (`when="tabs"`) each time their last tab closes. */
+export function ForgetOnClose({ settings, update, when = 'quit' }: { settings: Settings; update: (patch: Partial<Settings>) => void; when?: 'quit' | 'tabs' }) {
+  const key = when === 'tabs' ? 'forgetOnTabsClose' : 'forgetOnClose'
+  const other = when === 'tabs' ? 'forgetOnClose' : 'forgetOnTabsClose'
+  const sites = settings[key]
   return (
     <>
-      {settings.forgetOnClose.length === 0 && (
+      {sites.length === 0 && (
         <div className="px-3 py-2.5 text-xs text-text-faint">
-          No sites yet. You'll be signed out of them each time. To forget a site just once, right-click its page and pick Forget this site.
+          {when === 'tabs'
+            ? 'No sites yet. Pick “When its tabs close” under Forget this site in the padlock, or add one here.'
+            : "No sites yet. You'll be signed out of them each time. To forget a site just once, right-click its page and pick Forget this site."}
         </div>
       )}
-      {settings.forgetOnClose.map((site) => (
-        <SiteRow key={site} site={site} hint="Forgotten when scTerra closes">
-          <Button variant="ghost" onClick={() => void updateFresh(({ forgetOnClose }) => ({ forgetOnClose: forgetOnClose.filter((host) => host !== site) }), update)}>
+      {sites.map((site) => (
+        <SiteRow key={site} site={site} hint={when === 'tabs' ? 'Cleared when its last tab closes' : 'Forgotten when scTerra closes'}>
+          <Button variant="ghost" onClick={() => void updateFresh((fresh) => ({ [key]: fresh[key].filter((host) => host !== site) }), update)}>
             Remove
           </Button>
         </SiteRow>
       ))}
       <AddSite
-        label="Add a site to forget when scTerra closes"
+        label={when === 'tabs' ? 'Add a site to forget when its tabs close' : 'Add a site to forget when scTerra closes'}
         placeholder="Add a site, like example.com"
-        onAdd={(site) => void updateFresh(({ forgetOnClose }) => ({ forgetOnClose: [...new Set([...forgetOnClose, site])].sort() }), update)}
+        // A site is on one list or the other, never both.
+        onAdd={(site) => void updateFresh((fresh) => ({ [key]: [...new Set([...fresh[key], site])].sort(), [other]: fresh[other].filter((host) => host !== site) }), update)}
       />
     </>
   )

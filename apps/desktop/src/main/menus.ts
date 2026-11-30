@@ -1,4 +1,5 @@
 import { keyFor } from './shortcuts'
+import { isLocalPage, pageErrorsOf, pageErrorsTask, snippetTask } from './pageErrors'
 import { clipboard, Menu, MenuItem, nativeImage, type NativeImage, type BaseWindow, type ContextMenuParams, type MenuItemConstructorOptions, type WebContents } from 'electron'
 import type { RewriteStyle } from '@scbrowser/ai'
 import { SNOOZE_CHOICES, SNOOZE_LABELS, snoozeUntil, appScheme, CONTAINERS, isVideoPage, MAX_MENTIONED_TABS, presetById, presetPrompt, videoReportPrompt, TRANSLATE_LANGUAGES, effectiveUrl, folderTree, isJavascriptUrl, summarisePromptFor, treeFolds, resolveOmniboxInput, DEFAULT_SEARCH_ENGINE, cleanUrl, highlightLink, type BarItem, type Bookmark, type BookmarkGroup, type TabId, type UpdateState } from '@scbrowser/shared'
@@ -153,6 +154,7 @@ function pageMenu(contents: WebContents, params: ContextMenuParams, actions: Bro
         ]
       },
       ...(isWeb(params.pageURL) || params.pageURL.startsWith('file:') ? [{ label: 'Highlight', click: () => actions.highlight(contents, params.selectionText) }] : []),
+      ...(isWeb(params.pageURL) ? [{ label: 'Try this in Terra Code', click: () => actions.sendToCode(snippetTask(params.pageURL, params.selectionText)) }] : []),
       ...(highlightLink(params.pageURL, selection)
         ? [
             {
@@ -196,6 +198,14 @@ function pageMenu(contents: WebContents, params: ContextMenuParams, actions: Bro
         }
       },
       { label: 'Screenshot', accelerator: keyFor('screenshot'), registerAccelerator: false, click: actions.screenshot },
+      ...(isLocalPage(params.pageURL) && pageErrorsOf(contents).length > 0
+        ? [
+            {
+              label: `Send ${pageErrorsOf(contents).length === 1 ? 'its error' : `its ${pageErrorsOf(contents).length} errors`} to Terra Code`,
+              click: () => actions.sendToCode(pageErrorsTask(params.pageURL, pageErrorsOf(contents)))
+            }
+          ]
+        : []),
       ...(isWeb(params.pageURL) ? [{ label: 'Ask AI about part of the page…', click: actions.askAboutRegion }] : []),
       { label: 'Bookmark this page', accelerator: keyFor('bookmark'), registerAccelerator: false, click: actions.toggleBookmark },
       { label: 'Copy page address', click: () => clipboard.writeText(params.pageURL) },
@@ -254,16 +264,12 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
   const { tabs } = actions
   const { splitIds, activeId, tabs: open } = tabs.snapshot()
   const tab = open.find((other) => other.id === id)
+  const web = !!tab && /^https?:/i.test(tab.url)
   Menu.buildFromTemplate([
     { label: 'New tab', accelerator: keyFor('new-tab'), registerAccelerator: false, click: () => tabs.create() },
     { label: 'Reload', accelerator: keyFor('reload'), registerAccelerator: false, click: () => tabs.reload(id) },
-    { label: 'Duplicate', click: () => tabs.duplicate(id) },
-    { label: tab?.pinned ? 'Unpin tab' : 'Pin tab', click: () => tabs.setPinned(id, !tab?.pinned) },
-    { label: tab?.muted ? 'Unmute tab' : 'Mute tab', click: () => tabs.setMuted(id, !tab?.muted) },
-    ...(tab && /^https?:/i.test(tab.url) ? [{ label: actions.siteMuted(tab.url) ? 'Unmute site' : 'Mute site', click: () => actions.toggleSiteMute(id) }] : []),
-    ...(tab && /^https?:/i.test(tab.url)
+    ...(web
       ? [
-          { label: 'Keep this site awake', type: 'checkbox' as const, checked: actions.siteAwake(tab.url), click: () => actions.toggleSiteAwake(id) },
           {
             label: 'Reload every',
             submenu: [null, 1, 5, 15, 30].map((minutes) => ({
@@ -275,7 +281,18 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
           }
         ]
       : []),
+    { label: 'Duplicate', click: () => tabs.duplicate(id) },
+    { label: tab?.pinned ? 'Unpin tab' : 'Pin tab', click: () => tabs.setPinned(id, !tab?.pinned) },
     ...(treeFolds(open).parents.has(id) ? [{ label: tab?.collapsed ? 'Expand branch' : 'Collapse branch', click: () => tabs.toggleCollapsed(id) }] : []),
+    { type: 'separator' },
+    // Sound and sleep, for this tab and its site.
+    { label: tab?.muted ? 'Unmute tab' : 'Mute tab', click: () => tabs.setMuted(id, !tab?.muted) },
+    ...(web
+      ? [
+          { label: actions.siteMuted(tab!.url) ? 'Unmute site' : 'Mute site', click: () => actions.toggleSiteMute(id) },
+          { label: 'Keep this site awake', type: 'checkbox' as const, checked: actions.siteAwake(tab!.url), click: () => actions.toggleSiteAwake(id) }
+        ]
+      : []),
     { type: 'separator' },
     splitIds.length > 0
       ? { label: 'End split view', click: () => tabs.endSplit() }
@@ -287,6 +304,10 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
         ...actions.otherWindows().map((other) => ({ label: other.title.length > 50 ? `${other.title.slice(0, 49)}…` : other.title, click: () => actions.moveTabToWindow(id, other.index) }))
       ]
     },
+    // Through the sync folder: it opens on the other computer the next time that one syncs.
+    ...(web && actions.sendTargets().length > 0
+      ? [{ label: 'Send to device', submenu: actions.sendTargets().map((device) => ({ label: device.name, click: () => actions.sendTabTo(id, device.id) })) }]
+      : []),
     {
       label: 'Open in container',
       submenu: [

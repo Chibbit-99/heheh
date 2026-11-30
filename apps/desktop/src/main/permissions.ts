@@ -1,5 +1,5 @@
 import type { PermissionRequest, Session, WebContents } from 'electron'
-import type { PermissionPrompt, SitePermission, TabId } from '@scbrowser/shared'
+import { quietNotificationRequest, type PermissionPrompt, type SitePermission, type TabId } from '@scbrowser/shared'
 import type { PermissionsRepo } from './storage/permissions'
 
 interface Pending {
@@ -52,11 +52,22 @@ interface PermissionServiceOptions {
   protectedContent?: (url: string) => boolean
   /** scTerra's own interface, whose microphone button records only when pressed. */
   isOwnUi?: (contents: WebContents) => boolean
+  /** How notification requests are quieted (Settings › Site permissions). */
+  quietMode?: () => 'auto' | 'always' | 'never'
 }
+
+/** A click or key in the page this recently counts as the person asking for what the site then requests. */
+const GESTURE_MS = 5000
 
 export class PermissionService {
   private readonly pending: Pending[] = []
   private nextRequestId = 1
+  private readonly lastInput = new WeakMap<WebContents, number>()
+
+  /** A page was clicked or typed in. */
+  noteInput(contents: WebContents): void {
+    this.lastInput.set(contents, Date.now())
+  }
 
   constructor(
     private readonly repo: PermissionsRepo,
@@ -88,8 +99,13 @@ export class PermissionService {
       if (decisions.includes(false)) return respond(false)
       if (decisions.every((d) => d === true)) return respond(true)
 
+      const decided = repo.list().filter((one) => one.permission === 'notifications')
+      const quiet =
+        wanted.length === 1 &&
+        wanted[0] === 'notifications' &&
+        quietNotificationRequest(options.quietMode?.() ?? 'auto', Date.now() - (this.lastInput.get(contents) ?? 0) < GESTURE_MS, { blocked: decided.filter((one) => !one.allowed).length, allowed: decided.filter((one) => one.allowed).length })
       const entry: Pending = {
-        prompt: { requestId: this.nextRequestId++, origin, permissions: wanted },
+        prompt: { requestId: this.nextRequestId++, origin, permissions: wanted, ...(quiet ? { quiet } : {}) },
         tabId: options.tabIdFor(contents),
         respond
       }
@@ -117,6 +133,14 @@ export class PermissionService {
     for (const permission of entry.prompt.permissions) this.repo.set(entry.prompt.origin, permission, allow)
     this.drop(entry)
     entry.respond(allow)
+  }
+
+  /** The crossed bell was pressed: the held request becomes the usual popup. */
+  unquiet(requestId: number): void {
+    const entry = this.pending.find((p) => p.prompt.requestId === requestId)
+    if (!entry) return
+    delete entry.prompt.quiet
+    this.refresh()
   }
 
   /** Re-evaluates which prompt to show, e.g. after switching tabs. */

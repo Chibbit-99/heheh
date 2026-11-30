@@ -333,7 +333,7 @@ function QuickAiWidget({ keepChats }: { keepChats: boolean }) {
           {asked && <p className="text-xs font-medium text-text-muted">{asked}</p>}
           {streamId && !answer && <p className="text-text-faint">Thinking…</p>}
           {answer && (
-            <div className="max-h-80 overflow-y-auto">
+            <div className="sc-scroll-quiet max-h-80 overflow-y-auto">
               <ReplyContent text={answer} onOpenLink={openNewTab} streaming={streamId !== null} />
             </div>
           )}
@@ -488,7 +488,7 @@ function BookmarksWidget() {
   return (
     <Card title="Bookmarks">
       {bookmarks.length === 0 && <p className="text-text-muted">Nothing bookmarked yet.</p>}
-      <div className="flex max-h-60 flex-col overflow-y-auto">
+      <div className="sc-scroll-quiet flex max-h-60 flex-col overflow-y-auto">
         {bookmarks.slice(0, 50).map((bookmark) => (
           <a
             key={bookmark.id}
@@ -1175,7 +1175,7 @@ function CustomisePanel({ config, update, onClose }: { config: NewTabConfig; upd
           <X size={15} strokeWidth={1.75} />
         </IconButton>
       </header>
-      <div className="flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
+      <div className="sc-scroll-quiet flex flex-1 flex-col gap-4 overflow-y-auto px-3 pb-4">
         <WidgetList config={config} update={update} />
         <BackgroundOptions config={config} update={update} />
         <Group title="Clock and greeting">

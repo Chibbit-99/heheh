@@ -30,7 +30,7 @@ const MarkupPage = lazy(() => import('./pages/MarkupPage').then((m) => ({ defaul
 
 /** `bare` pages draw their own heading; `wide` ones use more of the window. */
 const pages: Record<InternalPage, { title: string; icon: LucideIcon; component: ComponentType; bare?: boolean; wide?: boolean }> = {
-  settings: { title: 'Settings', icon: Settings, component: SettingsPage },
+  settings: { title: 'Settings', icon: Settings, component: SettingsPage, bare: true },
   ai: { title: 'AI', icon: Bot, component: AiPage },
   assistant: { title: 'Assistant', icon: MessageCircle, component: AssistantPage },
   history: { title: 'History', icon: History, component: HistoryPage },
@@ -68,7 +68,8 @@ function NavLink({ page, current }: { page: InternalPage; current: InternalPage 
         aria-label={title}
         title={title}
         aria-current={page === current ? 'page' : undefined}
-        className={cx('flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 transition-colors', page === current ? 'bg-surface-active font-medium text-text' : 'text-text-muted hover:bg-surface-hover hover:text-text')}
+        // Settings open shows its pages under it; the page picked there is the one marked, not Settings too.
+        className={cx('flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 transition-colors', page === current ? (page === 'settings' ? 'font-medium text-text hover:bg-surface-hover' : 'bg-surface-active font-medium text-text') : 'text-text-muted hover:bg-surface-hover hover:text-text')}
       >
         <Icon aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />
         <span className="truncate max-[720px]:sr-only">{title}</span>
@@ -115,19 +116,20 @@ function SettingsSections() {
   // While searching, results come from every page, so none of them is the current one.
   const current = useSettingsSearching() ? null : group
   return (
-    <div className="mb-1 ml-5 flex flex-col border-l border-border pl-2 max-[720px]:hidden">
-      {SETTINGS_GROUPS.map((group) => (
+    <div className="mb-1 ml-3 flex flex-col gap-px border-l border-border pl-1.5 max-[720px]:hidden">
+      {SETTINGS_GROUPS.map(({ id, title, icon: Icon }) => (
         <a
-          key={group.id}
-          href={`#${group.id}`}
-          aria-current={group.id === current ? 'page' : undefined}
-          className={cx('flex h-7 items-center rounded-md px-2 text-left text-xs transition-colors hover:bg-surface-hover hover:text-text', group.id === current ? 'bg-surface-active font-medium text-text' : 'text-text-muted')}
+          key={id}
+          href={`#${id}`}
+          aria-current={id === current ? 'page' : undefined}
+          className={cx('flex h-7 items-center gap-2 rounded-md px-2 text-left text-xs transition-colors hover:bg-surface-hover hover:text-text', id === current ? 'bg-surface-active font-medium text-text' : 'text-text-muted')}
           onClick={(event) => {
             event.preventDefault()
-            openSettingsGroup(group.id)
+            openSettingsGroup(id)
           }}
         >
-          {group.title}
+          <Icon aria-hidden size={13} strokeWidth={1.75} className="shrink-0 opacity-75" />
+          <span className="truncate">{title}</span>
         </a>
       ))}
     </div>

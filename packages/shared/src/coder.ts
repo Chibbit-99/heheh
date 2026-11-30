@@ -132,6 +132,9 @@ export interface CoderJob {
 /** What an approval is about: a file change, a shell command, or another tool (MCP, the preview tab, tabs). */
 export type CoderApprovalKind = 'change' | 'command' | 'tool'
 
+/** What a Terra Code terminal printed, or that it ended. */
+export type TerminalEvent = { id: string; type: 'data'; data: string } | { id: string; type: 'exit'; code: number | null }
+
 export type CoderEvent =
   /** What the model said this step, before any tool it uses. */
   | { sessionId: string; type: 'text'; text: string }
@@ -459,6 +462,31 @@ export interface CoderCommit {
   author: string
   /** When it was made, as an ISO date. */
   when: string
+}
+
+/** An open issue on the project's GitHub repository, to start a session from. */
+export interface CoderIssue {
+  number: number
+  title: string
+  body: string
+  url: string
+  labels: string[]
+  author: string
+}
+
+/** Asks the quick model for a session's name, from its first message. */
+export const SESSION_NAME_PROMPT = 'Name this coding task in two to five words, as a short title in sentence case. No quotes, no full stop, no "Task:" in front. Reply with the title only.'
+
+/** A model's answer to SESSION_NAME_PROMPT, made safe to show: one line, plain, 60 characters at most. */
+export function cleanSessionName(said: string): string {
+  const line = said.trim().split('\n')[0] ?? ''
+  return line
+    .replace(/^(title|name|task)\s*:\s*/i, '')
+    .replace(/[*_`#"“”‘’]/g, '')
+    .replace(/^['\s]+|['\s.!?:;,]+$/g, '')
+    .replace(/\s+/g, ' ')
+    .slice(0, 60)
+    .trim()
 }
 
 /** One entry of a folder in the project, for the Files tab. `path` is relative to the project. */

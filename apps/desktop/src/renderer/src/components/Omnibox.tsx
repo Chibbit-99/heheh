@@ -1,7 +1,8 @@
-import { AppWindow, BookOpen, Lock, Search, ShieldCheck, ShieldOff, Star, TriangleAlert } from 'lucide-react'
+import { AppWindow, BellOff, BookOpen, Lock, Search, ShieldCheck, ShieldOff, SquareTerminal, Star, TriangleAlert } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { cx, IconButton } from '@scbrowser/ui'
 import {
+  githubTarget,
   buildSuggestions,
   completeDomain,
   OMNIBOX_SCOPES,
@@ -104,6 +105,8 @@ function useMatches(draft: string | null, scope: OmniboxScope | null) {
 
 export function Omnibox() {
   const tab = useActiveTab()
+  const [quietRequest, setQuietRequest] = useState<{ requestId: number; origin: string } | null>(null)
+  useEffect(() => window.scb.on('permissions:quiet', setQuietRequest), [])
   const tabs = useTabs((s) => s.tabs)
   const focusRequest = useTabs((s) => s.omniboxFocusRequest)
   const setPopup = useOverlay((s) => s.setOmnibox)
@@ -133,11 +136,13 @@ export function Omnibox() {
   const tooltipTimer = useRef<ReturnType<typeof setTimeout>>(undefined)
   const answerStream = useRef<string | null>(null)
   const saveChats = useApp((s) => s.settings.saveChats)
+  const fullAddresses = useApp((s) => s.settings.fullAddresses)
 
   const url = tab ? displayUrl(tab.url) : ''
   const bookmarked = bookmarks.some((b) => b.url === url)
   const protectionOff = !!tab && URL.canParse(tab.url) && privacyOffHosts.includes(new URL(tab.url).host)
-  const formatted = !focused && draft === null ? formatUrl(url) : null
+  // The whole address, https:// and all, when the person asked for it in Settings.
+  const formatted = !focused && draft === null && !fullAddresses ? formatUrl(url) : null
 
   const { history: found, phrases } = useMatches(draft, scope)
   const history = useMemo(() => (forgotten.size ? found.filter((entry) => !forgotten.has(entry.url)) : found), [found, forgotten])
@@ -543,6 +548,18 @@ export function Omnibox() {
         >
           {protectionOff ? <ShieldOff size={14} strokeWidth={1.75} /> : <ShieldCheck size={14} strokeWidth={1.75} />}
           {!protectionOff && tab.blockedCount > 0 && <span className="text-2xs font-medium">{tab.blockedCount}</span>}
+        </IconButton>
+      )}
+      {/* A site asked to send notifications without being clicked: held here, rather than a popup over the page. */}
+      {quietRequest && (
+        <IconButton size="sm" label={`${quietRequest.origin.replace(/^https?:\/\//, '')} wants to send notifications. Show the request`} className="text-text-muted" onClick={() => void window.scb.invoke('permissions:show-quiet', quietRequest.requestId)}>
+          <BellOff size={14} strokeWidth={1.75} />
+        </IconButton>
+      )}
+      {/* Only a browser with a coding agent can offer this: the repository, issue or pull request, in Terra Code. */}
+      {tab && !compact && githubTarget(tab.url) && (
+        <IconButton size="sm" label={githubTarget(tab.url)!.kind === 'pull' ? 'Review in Terra Code' : githubTarget(tab.url)!.kind === 'issue' ? 'Work on this issue in Terra Code' : 'Open in Terra Code'} onClick={() => void window.scb.invoke('coder:open-github')}>
+          <SquareTerminal size={14} strokeWidth={1.75} />
         </IconButton>
       )}
       {tab && (/^https?:/.test(tab.url) || isReaderUrl(tab.url)) && !hidden.includes('reader') && !compact && (

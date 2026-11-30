@@ -56,7 +56,8 @@ export function useShown(text: string): boolean {
   return words.length === 0 || holds(words, `${around} ${text}`)
 }
 
-export function Group({ id, title, children }: { id: string; title: string; children: ReactNode }) {
+/** A page of settings. `titled` shows its name over it, as search results from several pages do; alone, the page's header names it. */
+export function Group({ id, title, titled = true, children }: { id: string; title: string; titled?: boolean; children: ReactNode }) {
   const [keys, setKeys] = useState<(keyof Settings)[]>([])
   const register = useCallback((key: keyof Settings, on: boolean) => setKeys((current) => (on ? (current.includes(key) ? current : [...current, key]) : current.filter((other) => other !== key))), [])
   const { values, changedOnly, reset } = useContext(Values)
@@ -65,7 +66,7 @@ export function Group({ id, title, children }: { id: string; title: string; chil
   return (
     <GroupScope.Provider value={{ id, register }}>
       <div data-settings-group={id} className="flex flex-col gap-6">
-        <h2 className="text-md font-semibold tracking-[-0.01em]">{title}</h2>
+        {titled && <h2 className="text-md font-semibold tracking-[-0.01em]">{title}</h2>}
         <Around text={title}>{children}</Around>
         {/* A quiet way back to how scTerra comes, for this page only, asking first. */}
         {words.length === 0 && !changedOnly && changed.length > 0 && (

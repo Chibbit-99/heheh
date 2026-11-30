@@ -2,6 +2,7 @@ import { Check, MessageCircleQuestion } from 'lucide-react'
 import { useState } from 'react'
 import { Button, cx } from '@scbrowser/ui'
 import type { CoderQuestion, CoderQuestionAnswer } from '@scbrowser/shared'
+import { Choice, ChoiceList, ChoiceMark } from './ChoiceList'
 
 export interface QuestionCardProps {
   questions: CoderQuestion[]
@@ -94,29 +95,14 @@ export function QuestionCard({ questions, answers, onAnswer, asker = 'A question
         </div>
       )}
       <p className="px-0.5 text-sm font-medium text-text">{question.question}</p>
-      <div role={kind === 'radio' ? 'radiogroup' : 'group'} aria-label={question.question} className="flex flex-col gap-1">
-        {question.options.map((option) => {
-          const on = picked[tab]?.includes(option.label) ?? false
-          return (
-            <button
-              key={option.label}
-              type="button"
-              role={kind}
-              aria-checked={on}
-              onClick={() => choose(option.label)}
-              className={cx('flex min-w-0 items-start gap-2.5 rounded-md border px-2.5 py-2 text-left transition-colors', on ? 'border-accent bg-accent-soft' : 'border-border hover:bg-surface-hover')}
-            >
-              <Mark kind={kind} on={on} />
-              <span className="flex min-w-0 flex-1 flex-col gap-0.5">
-                <span className="text-xs font-medium text-text">{option.label}</span>
-                {option.description && <span className="text-2xs text-text-muted">{option.description}</span>}
-              </span>
-            </button>
-          )
-        })}
-        <div className={cx('flex min-w-0 items-center gap-2.5 rounded-md border px-2.5 py-1.5 transition-colors', otherOn[tab] ? 'border-accent bg-accent-soft' : 'border-border')}>
-          <button type="button" role={kind} aria-checked={otherOn[tab] ?? false} aria-label="Something else" onClick={chooseOther} className="flex shrink-0">
-            <Mark kind={kind} on={otherOn[tab] ?? false} />
+      {/* Drawn as every choice in scTerra is: rows in one box, the picked one marked. */}
+      <ChoiceList label={question.question} multiple={kind === 'checkbox'}>
+        {question.options.map((option) => (
+          <Choice key={option.label} multiple={kind === 'checkbox'} checked={picked[tab]?.includes(option.label) ?? false} label={option.label} note={option.description} onSelect={() => choose(option.label)} />
+        ))}
+        <div className={cx('flex min-w-0 items-center gap-3 px-3 py-1.5 transition-colors first:rounded-t-[inherit] last:rounded-b-[inherit]', otherOn[tab] && 'bg-surface-active')}>
+          <button type="button" role={kind} aria-checked={otherOn[tab] ?? false} aria-label="Something else" onClick={chooseOther} className="flex shrink-0 rounded-full focus-visible:outline-2 focus-visible:outline-focus-ring">
+            <ChoiceMark multiple={kind === 'checkbox'} on={otherOn[tab] ?? false} />
           </button>
           <input
             value={other[tab] ?? ''}
@@ -133,10 +119,10 @@ export function QuestionCard({ questions, answers, onAnswer, asker = 'A question
                 next()
               }
             }}
-            className="h-6 min-w-0 flex-1 bg-transparent text-xs text-text outline-none placeholder:text-text-faint"
+            className="h-7 min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-faint"
           />
         </div>
-      </div>
+      </ChoiceList>
       <div className="flex items-center justify-end gap-1.5">
         <Button variant="ghost" onClick={() => onAnswer(null)}>
           {skipLabel}
@@ -151,13 +137,5 @@ export function QuestionCard({ questions, answers, onAnswer, asker = 'A question
         </Button>
       </div>
     </section>
-  )
-}
-
-function Mark({ kind, on }: { kind: 'radio' | 'checkbox'; on: boolean }) {
-  return (
-    <span aria-hidden className={cx('mt-px grid size-3.5 shrink-0 place-items-center border transition-colors', kind === 'radio' ? 'rounded-full' : 'rounded-sm', on ? 'border-accent bg-accent text-on-accent' : 'border-border-strong bg-surface')}>
-      {on && (kind === 'radio' ? <span className="size-1.5 rounded-full bg-on-accent" /> : <Check size={9} strokeWidth={3} />)}
-    </span>
   )
 }

@@ -12,6 +12,7 @@ import { BookmarksRepo } from './storage/bookmarks'
 import { migrate } from './storage/database'
 import { HistoryRepo } from './storage/history'
 import { KeyValueRepo } from './storage/kv'
+import type { SentTab } from '@scbrowser/shared'
 import { deriveKey, saltOf, seal, SyncService, unseal } from './sync'
 
 const salt = Buffer.alloc(16, 7)
@@ -37,7 +38,7 @@ describe('sync encryption', () => {
   })
 })
 
-function device(folder: string) {
+function device(folder: string, name = 'Laptop') {
   const db = new DatabaseSync(':memory:')
   migrate(db)
   const kv = new KeyValueRepo(db)
@@ -52,9 +53,12 @@ function device(folder: string) {
     bookmarks,
     vault: { encrypt: async (v) => v, decrypt: async (v) => v },
     basePath: join(dir, 'base.json'),
-    onBookmarksChanged: () => undefined
+    onBookmarksChanged: () => undefined,
+    deviceName: () => name,
+    openSent: (tabs) => opened.push(...tabs)
   })
-  return { sync, settings, history, bookmarks, folder }
+  const opened: SentTab[] = []
+  return { sync, settings, history, bookmarks, folder, opened }
 }
 
 describe('SyncService', () => {
@@ -120,5 +124,28 @@ describe('SyncService', () => {
     writeFileSync(join(folder, 'scdelta-sync.bin'), 'not ours')
     expect((await one.sync.run()).error).toBeTruthy()
     expect(urls(one)).toEqual(['https://keep.example/'])
+  })
+
+  it('sends a tab to another device, which opens it once and takes it out of the folder', async () => {
+    const folder = mkdtempSync(join(tmpdir(), 'scb-folder-'))
+    const one = device(folder, 'Laptop')
+    const two = device(folder, 'Desktop')
+    expect(one.sync.devices()).toEqual([])
+    await one.sync.enable(folder, PASS)
+    await two.sync.enable(folder, PASS)
+    await one.sync.run()
+    const targets = one.sync.devices()
+    expect(targets.map((target) => target.name)).toEqual(['Desktop'])
+    expect(two.sync.devices().map((target) => target.name)).toEqual(['Laptop'])
+    one.sync.sendTab(targets[0]!.id, 'https://recipe.example/', 'Soup')
+    await new Promise((resolve) => setTimeout(resolve, 50))
+    await one.sync.run()
+    await two.sync.run()
+    expect(two.opened.map((tab) => [tab.url, tab.from])).toEqual([['https://recipe.example/', 'Laptop']])
+    expect(one.opened).toEqual([])
+    // Not opened a second time, here or anywhere.
+    await one.sync.run()
+    await two.sync.run()
+    expect(two.opened).toHaveLength(1)
   })
 })

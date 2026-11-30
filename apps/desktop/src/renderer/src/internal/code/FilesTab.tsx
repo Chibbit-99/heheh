@@ -1,4 +1,4 @@
-import { AtSign, ChevronRight, File, Folder, FolderOpen, SquareArrowOutUpRight } from 'lucide-react'
+import { AtSign, ChevronRight, File, Folder, FolderOpen, Pin, PinOff, SquareArrowOutUpRight } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { cx, IconButton, Spinner } from '@scbrowser/ui'
 import type { CoderChange, CoderDirEntry } from '@scbrowser/shared'
@@ -8,7 +8,7 @@ import { api } from '../api'
  * The project as a tree, as the Files view of Claude's desktop app: folders open in place, a dot on
  * what this session changed, and a click attaches a file to the message.
  */
-export function FilesTab({ sessionId, changes, onAttach, onOpenFile }: { sessionId: string; changes: CoderChange[]; onAttach: (path: string) => void; onOpenFile: (path: string) => void }) {
+export function FilesTab({ sessionId, changes, pins, onPin, onAttach, onOpenFile }: { sessionId: string; changes: CoderChange[]; pins: string[]; onPin: (path: string) => void; onAttach: (path: string) => void; onOpenFile: (path: string) => void }) {
   const [entries, setEntries] = useState<Record<string, CoderDirEntry[] | 'loading' | 'failed'>>({})
   const [open, setOpen] = useState<Set<string>>(new Set())
   const load = useCallback(
@@ -59,12 +59,16 @@ export function FilesTab({ sessionId, changes, onAttach, onOpenFile }: { session
                 <ChevronRight aria-hidden size={12} strokeWidth={1.75} className={cx('shrink-0 text-text-faint transition-transform', !entry.dir && 'invisible', open.has(entry.path) && 'rotate-90')} />
                 {entry.dir ? open.has(entry.path) ? <FolderOpen aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" /> : <Folder aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" /> : <File aria-hidden size={13} strokeWidth={1.75} className="shrink-0 text-text-faint" />}
                 <span className={cx('min-w-0 truncate', entry.dir ? 'text-text' : 'font-mono text-2xs text-text')}>{entry.name}</span>
+                {pins.includes(entry.path) && <Pin role="img" aria-label="Pinned" size={11} strokeWidth={1.75} className="shrink-0 text-text-muted" />}
                 {(changed.has(entry.path) || (entry.dir && !open.has(entry.path) && holdsChange(entry.path))) && <span role="img" aria-label="Changed in this session" className="size-1.5 shrink-0 rounded-full bg-accent" />}
               </button>
               {!entry.dir && (
                 <span className="flex shrink-0 opacity-0 group-hover/file:opacity-100 focus-within:opacity-100">
                   <IconButton size="sm" label={`Attach ${entry.name}`} onClick={() => onAttach(entry.path)}>
                     <AtSign size={12} strokeWidth={1.75} />
+                  </IconButton>
+                  <IconButton size="sm" label={pins.includes(entry.path) ? `Unpin ${entry.name}` : `Pin ${entry.name} to every message`} aria-pressed={pins.includes(entry.path)} onClick={() => onPin(entry.path)}>
+                    {pins.includes(entry.path) ? <PinOff size={12} strokeWidth={1.75} /> : <Pin size={12} strokeWidth={1.75} />}
                   </IconButton>
                   <IconButton size="sm" label={`Open ${entry.name} in your editor`} onClick={() => onOpenFile(entry.path)}>
                     <SquareArrowOutUpRight size={12} strokeWidth={1.75} />
@@ -81,7 +85,7 @@ export function FilesTab({ sessionId, changes, onAttach, onOpenFile }: { session
 
   return (
     <div role="region" aria-label="Files" className="flex flex-col gap-1 px-2 py-2.5">
-      <p className="px-2 pb-1 text-2xs text-text-faint">Click a file to attach it to your message. A dot marks what this session changed.</p>
+      <p className="px-2 pb-1 text-2xs text-text-faint">Click a file to attach it to your message, or pin it to send it with every message. A dot marks what this session changed.</p>
       <div role="tree" aria-label="Project files">
         {level('', 0)}
       </div>

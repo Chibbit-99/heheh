@@ -1,7 +1,7 @@
-import { ArrowUp, Check, ChevronRight, Code2, Download, Pencil, Plug, Globe, Layers, LayoutTemplate, MessageSquare, PanelLeft, Plus, Settings, Square, SquareTerminal, Trash2 } from 'lucide-react'
+import { ArrowUp, Check, ChevronRight, Code2, Download, FolderClosed, Pencil, Plug, Globe, Layers, LayoutTemplate, MessageSquare, PanelLeft, Square, SquareTerminal } from 'lucide-react'
 import { useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react'
 import { Button, Chip, cx, IconButton } from '@scbrowser/ui'
-import { isCompactCommand, noteMarkdown, splitRemember, withSummary, calendarDaysBetween, CONTINUE_PROMPT, REPAIR_PROMPT, settleReply, splitReply, stitchReply, presetById, reportMarkdown, templateFrom, replaceReport, repliesReports, type ReportThemeId, rememberCommand, MAX_MENTIONED_TABS, conversationFiles, isCodeChat, presetPrompt, REPORT_PRESETS, reportVersions, reviseFilePrompt, reviseReportPrompt, shownMessage, type AiStatus, type AssistantEvent, type ChatSummary, type FileVersion, type Report, type ReportPreset, type SavedTurn } from '@scbrowser/shared'
+import { isCompactCommand, noteMarkdown, splitRemember, withSummary, CONTINUE_PROMPT, REPAIR_PROMPT, settleReply, splitReply, stitchReply, presetById, reportMarkdown, templateFrom, replaceReport, repliesReports, type ReportThemeId, rememberCommand, MAX_MENTIONED_TABS, conversationFiles, isCodeChat, presetPrompt, REPORT_PRESETS, reportVersions, reviseFilePrompt, reviseReportPrompt, shownMessage, type AiStatus, type AssistantEvent, type ChatSummary, type FileVersion, type ProjectSummary, type Report, type ReportPreset, type SavedTurn } from '@scbrowser/shared'
 import { CopyReply, latestReport, RememberOffer, ReplyContent, RetryReply, SaveNoteReply, Thinking, type OpenSource } from '../../shared/ReplyContent'
 import { CUT_OFF, STOP_NOTES } from '../../shared/stopNotes'
 import { ReportPane, type QuizMemory, type SaveReport } from '../../shared/ReportPane'
@@ -12,7 +12,12 @@ import { newestFile } from '../../state/files'
 import { api } from '../api'
 import { CodeWorkspace } from '../code/CodeWorkspace'
 import { CodeSessions } from '../code/CodeSessions'
+import { SessionsBoard } from '../code/SessionsBoard'
 import { AiNetworkHelp } from '../../shared/AiNetworkHelp'
+import { ChatStart, greeting } from './ChatStart'
+import { ChatSidebar, type AssistantSection } from './ChatSidebar'
+import { ProjectsView } from './ProjectsView'
+import { ArtifactsView } from './ArtifactsView'
 import { pasteCleanly } from '../../shared/pasteCleanly'
 
 interface Turn extends SavedTurn {
@@ -77,98 +82,6 @@ const ROOM_FOR_LIST = 820
 /** There's more room here than beside a page, so a report starts out wider. */
 const REPORT_START_WIDTH = 640
 
-const dayLabel = (time: number) => {
-  // By the calendar: a chat from last night is yesterday's, even a few hours on.
-  const days = calendarDaysBetween(time, Date.now())
-  return days === 0 ? 'Today' : days === 1 ? 'Yesterday' : new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
-}
-
-/** Saved conversations and Terra Code sessions together, newest first. */
-/** A chat's own name, typed in place of its title. Empty gives it its first message back. */
-function RenameField({ chat, onDone }: { chat: ChatSummary; onDone: (name: string | null | undefined) => void }) {
-  const shown = chat.name ?? chat.title
-  return (
-    <input
-      aria-label="Chat name"
-      autoFocus
-      defaultValue={shown}
-      maxLength={80}
-      onFocus={(e) => e.currentTarget.select()}
-      onBlur={(e) => {
-        const next = e.currentTarget.value.trim()
-        onDone(next === shown ? undefined : next || null)
-      }}
-      onKeyDown={(e) => {
-        if (e.key === 'Enter') e.currentTarget.blur()
-        if (e.key === 'Escape') {
-          e.currentTarget.value = shown
-          e.currentTarget.blur()
-        }
-      }}
-      className="h-6.5 min-w-0 flex-1 rounded-sm border border-border-strong bg-field px-1.5 text-sm outline-none"
-    />
-  )
-}
-
-function ChatList({ chats, current, onDelete, onChanged, newHref = 'sc://assistant/' }: { chats: ChatSummary[]; current: string | null; onDelete: (id: string) => void; onChanged: () => void; newHref?: string }) {
-  const [renaming, setRenaming] = useState<string | null>(null)
-  return (
-    <div className="flex w-60 shrink-0 flex-col gap-2 border-r border-border bg-bg p-3 text-sm">
-    <nav aria-label="Saved chats" className="flex min-h-0 flex-1 flex-col gap-2">
-      <Button onClick={() => (location.href = newHref)}>
-        <Plus aria-hidden size={14} strokeWidth={1.75} />
-        New chat
-      </Button>
-      <ul className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto">
-        {chats.length === 0 && <li className="px-2 py-1.5 text-xs text-text-faint">Your chats will appear here.</li>}
-        {chats.map((chat, index) => (
-          <li key={chat.id}>
-            {dayLabel(chat.updatedAt) !== (chats[index - 1] && dayLabel(chats[index - 1]!.updatedAt)) && (
-              <div className="px-2 pt-2 pb-1 text-2xs font-medium text-text-faint">{dayLabel(chat.updatedAt)}</div>
-            )}
-            {renaming === chat.id ? (
-              <div className="flex items-center rounded-md bg-surface-active px-1 py-0.5">
-                <RenameField
-                  chat={chat}
-                  onDone={(name) => {
-                    setRenaming(null)
-                    if (name !== undefined) void api().invoke('chats:flag', chat.id, { name }).then(onChanged)
-                  }}
-                />
-              </div>
-            ) : (
-            <div className={cx('group relative flex items-center rounded-md transition-colors', chat.id === current ? 'bg-surface-active' : 'hover:bg-surface-hover')}>
-              <a
-                href={`sc://assistant/?chat=${encodeURIComponent(chat.id)}`}
-                aria-current={chat.id === current ? 'page' : undefined}
-                title={isCodeChat(chat.id) ? `Terra Code: ${chat.title}` : chat.title}
-                className={cx('flex min-w-0 flex-1 items-center gap-1.5 px-2 py-1.5 pr-2 group-hover:pr-13 group-focus-within:pr-13', chat.id === current ? 'font-medium text-text' : 'text-text-muted')}
-              >
-                {isCodeChat(chat.id) && <SquareTerminal aria-label="Terra Code" size={12} strokeWidth={1.75} className="shrink-0 text-text-faint" />}
-                <span className="min-w-0 flex-1 truncate">{chat.title}</span>
-              </a>
-              <span className="absolute right-1 flex items-center opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
-                <IconButton size="sm" label="Rename chat" className="size-5!" onClick={() => setRenaming(chat.id)}>
-                  <Pencil size={11} strokeWidth={1.75} />
-                </IconButton>
-                <IconButton size="sm" label="Delete chat" className="size-5!" onClick={() => onDelete(chat.id)}>
-                  <Trash2 size={11} strokeWidth={1.75} />
-                </IconButton>
-              </span>
-            </div>
-            )}
-          </li>
-        ))}
-      </ul>
-    </nav>
-      <a href="sc://settings/" className="flex h-8 shrink-0 items-center gap-2 rounded-md px-2 text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
-        <Settings aria-hidden size={14} strokeWidth={1.75} />
-        Settings
-      </a>
-    </div>
-  )
-}
-
 /** A whole page for longer conversations and reports. */
 export function AssistantPage() {
   const [status, setStatus] = useState<AiStatus | null>(null)
@@ -196,6 +109,32 @@ export function AssistantPage() {
   const [preset, setPreset] = useState<ReportPreset | null>(() => presetById(new URLSearchParams(location.search).get('preset') ?? '') ?? null)
   const [gallery, setGallery] = useState(false)
   const [listOpen, setListOpen] = useState(() => innerWidth >= ROOM_FOR_LIST)
+  /** Every Terra Code session as a board, over the workspace. */
+  const [board, setBoard] = useState(false)
+  /** Projects or Artifacts, shown in place of the conversation, from the sidebar or the address (?view=projects). */
+  const [section, setSectionState] = useState<AssistantSection | null>(() => {
+    const params = new URLSearchParams(location.search)
+    const wanted = params.get('view')
+    return wanted === 'projects' || wanted === 'artifacts' ? wanted : params.get('project') ? 'projects' : null
+  })
+  const [openProject, setOpenProjectState] = useState<string | null>(() => new URLSearchParams(location.search).get('project'))
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
+  const refreshProjects = useCallback(() => void api().invoke('projects:list').then(setProjects), [])
+  useEffect(refreshProjects, [refreshProjects])
+  /** The project this conversation is in: its instructions and files go with each message. */
+  const projectRef = useRef<string | null>(null)
+  const [chatProject, setChatProject] = useState<string | null>(null)
+  const showSection = useCallback((next: AssistantSection | null, project: string | null = null) => {
+    setSectionState(next)
+    setOpenProjectState(project)
+    const url = new URL(location.href)
+    url.searchParams.delete('view')
+    url.searchParams.delete('project')
+    if (next === 'artifacts') url.searchParams.set('view', 'artifacts')
+    if (next === 'projects') url.searchParams.set(project ? 'project' : 'view', project ?? 'projects')
+    history.replaceState(null, '', url)
+    document.title = next === 'projects' ? 'Projects' : next === 'artifacts' ? 'Artifacts' : 'Assistant'
+  }, [])
   // Made narrow later, the list folds too; opened again by hand, it's left open.
   useEffect(() => {
     let wide = innerWidth >= ROOM_FOR_LIST
@@ -271,6 +210,15 @@ export function AssistantPage() {
     })
   }, [research])
   const logRef = useRef<HTMLDivElement>(null)
+  const boxRef = useRef<HTMLTextAreaElement>(null)
+  /** After a starter or a tab is picked, the box is where the typing goes next, with the caret at the end. */
+  const focusBox = () =>
+    requestAnimationFrame(() => {
+      const box = boxRef.current
+      if (!box) return
+      box.focus()
+      box.setSelectionRange(box.value.length, box.value.length)
+    })
 
   /** Older messages /compact summed up: the summary goes in their place. Forgotten with the chat. */
   const summary = useRef<{ text: string; upTo: number } | null>(null)
@@ -291,7 +239,8 @@ export function AssistantPage() {
       includePage: false,
       extraTabIds: researchRef.current,
       selection: null,
-      webSearch: webSearchRef.current
+      webSearch: webSearchRef.current,
+      ...(projectRef.current ? { projectId: projectRef.current } : {})
     })
   }, [setTurns])
 
@@ -329,6 +278,14 @@ export function AssistantPage() {
 
   const refreshChats = useCallback(() => void api().invoke('chats:list').then(setChats), [])
   useEffect(refreshChats, [refreshChats])
+  // An opened chat that's in a project carries on in it.
+  useEffect(() => {
+    const mine = chats.find((chat) => chat.id === chatId.current)
+    if (mine?.project && projectRef.current === null) {
+      projectRef.current = mine.project
+      setChatProject(mine.project)
+    }
+  }, [chats])
 
   // The chat Terra Code is showing, kept in the address so a reload comes back to it.
   const onCodeChat = useCallback((id: string | null) => {
@@ -403,6 +360,12 @@ export function AssistantPage() {
           if (chat && !cancelled) {
             setTurns(chat.turns)
             const newest = conversationFiles(chat.turns).files
+            // From Artifacts: the report or file asked for, rather than the newest.
+            const params = new URLSearchParams(location.search)
+            const wanted = params.get('open')
+            if (wanted && params.get('kind') === 'file' && newest.get(wanted)) return showFile(newest.get(wanted)!.at(-1)!)
+            const named = wanted && params.get('kind') === 'report' ? chat.turns.flatMap((turn) => (turn.role === 'assistant' ? repliesReports(turn.content) : [])).filter((found) => found.title === wanted).at(-1) : undefined
+            if (named) return showReport(named)
             const lastFile = [...newest.values()].map((versions) => versions.at(-1)!).sort((a, b) => a.turn - b.turn).at(-1)
             const lastReport = latestReport(chat.turns)
             if (lastFile && !lastReport) showFile(lastFile)
@@ -494,12 +457,38 @@ export function AssistantPage() {
     setDraft('')
   }
 
+  /** A new chat in a project, started from its page: the project's words go with every message. */
+  const startInProject = (project: string, text: string) => {
+    projectRef.current = project
+    setChatProject(project)
+    chatId.current = crypto.randomUUID()
+    void api().invoke('chats:flag', chatId.current, { project })
+    showSection(null)
+    setTurns([])
+    send(text)
+  }
+  const projectName = projects.find((project) => project.id === chatProject)?.name
+  const sidebar = (
+    <ChatSidebar
+      chats={chats}
+      current={section ? null : chatId.current}
+      projects={projects}
+      section={section}
+      model={status?.ready ? (status.model ?? undefined) : undefined}
+      onSection={(next) => showSection(section === next && !openProject ? null : next)}
+      onDelete={deleteChat}
+      onChanged={() => {
+        refreshChats()
+        refreshProjects()
+      }}
+    />
+  )
   const empty = turns.length === 0
   // Saved chats can still be read with no AI set up.
-  if (view === 'chat' && !codeOpened && status && !status.ready && turns.length === 0) {
+  if (view === 'chat' && !codeOpened && !section && status && !status.ready && turns.length === 0) {
     return (
       <div className="flex h-full">
-        {listOpen && <ChatList chats={chats} current={chatId.current} onDelete={deleteChat} onChanged={refreshChats} />}
+        {listOpen && sidebar}
         <div className="flex min-w-0 flex-1 flex-col items-center justify-center gap-4 px-8 pb-16 text-center">
           <div className="flex max-w-90 flex-col gap-1.5">
             <h1 className="text-lg font-semibold tracking-[-0.02em]">Set up AI to start chatting</h1>
@@ -542,6 +531,7 @@ export function AssistantPage() {
       <PickedTabs tabs={researchTabs} onRemove={(id) => setResearch(research.filter((other) => other !== id))} />
       <div className="flex flex-col rounded-xl border border-border bg-field shadow-[0_1px_2px_oklch(0_0_0/0.04)] transition-colors focus-within:border-border-strong">
         <textarea
+          ref={boxRef}
           autoFocus
           rows={2}
           value={draft}
@@ -604,10 +594,13 @@ export function AssistantPage() {
 
   return (
     <div className="flex h-full">
-      {listOpen && (view === 'code' ? <CodeSessions chats={chats} current={codeId} onDelete={deleteChat} onChanged={refreshChats} /> : <ChatList chats={chats} current={chatId.current} onDelete={deleteChat} onChanged={refreshChats} />)}
+      {listOpen && (view === 'code' ? <CodeSessions chats={chats} current={codeId} onDelete={deleteChat} onChanged={refreshChats} onBoard={() => setBoard(true)} /> : sidebar)}
       {codeOpened && (
-        <div className={cx('min-w-72 flex-1 flex-col', view === 'code' ? 'flex' : 'hidden')}>
+        <div className={cx('relative min-w-72 flex-1 flex-col', view === 'code' ? 'flex' : 'hidden')}>
+          {board && <SessionsBoard chats={chats} onClose={() => setBoard(false)} />}
           <CodeWorkspace
+            sessions={chats}
+            onShowBoard={() => setBoard(true)}
             onShowSessions={() => setListOpen(true)}
             name={chats.find((chat) => chat.id === codeId)?.name ?? null}
             chat={codeChat}
@@ -633,7 +626,14 @@ export function AssistantPage() {
             <PanelLeft size={15} strokeWidth={1.75} />
           </IconButton>
           <ViewSwitch view={view} onChange={setView} />
-          {!empty && (
+          {/* The project this chat is in, a step back to its page. */}
+          {!section && chatProject && projectName && (
+            <button type="button" onClick={() => showSection('projects', chatProject)} title="Open the project" className="flex h-7 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
+              <FolderClosed aria-hidden size={13} strokeWidth={1.75} className="shrink-0" />
+              <span className="max-w-48 truncate">{projectName}</span>
+            </button>
+          )}
+          {!empty && !section && (
             <IconButton
               size="sm"
               label="Save chat as Markdown"
@@ -645,35 +645,64 @@ export function AssistantPage() {
             </IconButton>
           )}
         </div>
-        {empty ? (
-          <div className="flex min-h-0 flex-1 flex-col justify-center pb-28">
-            <h1 className="mx-auto w-full max-w-180 px-8 pb-5 text-xl font-semibold tracking-[-0.03em]">What can I help with?</h1>
-            {composer}
-            {status?.ready && !gallery && (
-              <div className="mx-auto flex w-full max-w-180 flex-wrap gap-2 px-8 [&>button]:whitespace-nowrap">
-                <Button onClick={() => setGallery(true)}>
-                  <LayoutTemplate aria-hidden size={14} strokeWidth={1.75} className="text-text-muted" />
-                  Make a report
-                </Button>
-                <Button
-                  onClick={() => {
-                    setPreset(REPORT_PRESETS.find((candidate) => candidate.id === 'brief') ?? null)
-                    setPicking(true)
-                  }}
-                >
-                  <Layers aria-hidden size={14} strokeWidth={1.75} className="text-text-muted" />
-                  Research my tabs
-                </Button>
-                <Button onClick={() => setDraft('Make a web page that ')}>
-                  <Code2 aria-hidden size={14} strokeWidth={1.75} className="text-text-muted" />
-                  Build something
-                </Button>
-                <Button onClick={() => setView('code')}>
-                  <SquareTerminal aria-hidden size={14} strokeWidth={1.75} className="text-text-muted" />
-                  Code in a folder
-                </Button>
+        {section === 'projects' ? (
+          <ProjectsView projects={projects} chats={chats} open={openProject} onOpen={(id) => showSection('projects', id)} onStartChat={startInProject} onChanged={() => (refreshProjects(), refreshChats())} />
+        ) : section === 'artifacts' ? (
+          <ArtifactsView projects={projects} />
+        ) : empty ? (
+          <div className="sc-scroll-quiet flex min-h-0 flex-1 flex-col overflow-y-auto">
+            {/* Up from the middle, so what's under the box has room without pushing it off screen. */}
+            <div className="my-auto flex flex-col pt-6 pb-16">
+              <div className="mx-auto w-full max-w-180 px-8 pb-5">
+                <p className="text-xs text-text-faint">{new Date().toLocaleDateString(undefined, { weekday: 'long', day: 'numeric', month: 'long' })}</p>
+                <h1 className="text-xl font-semibold tracking-[-0.03em]">{greeting()}. What can I help with?</h1>
               </div>
-            )}
+              {composer}
+              {status?.ready && !gallery && !picking && (
+                <div className="mx-auto flex w-full max-w-180 flex-col gap-8 px-8">
+                  <div className="flex flex-wrap gap-2 [&>button]:whitespace-nowrap">
+                    <Button size="sm" onClick={() => setGallery(true)}>
+                      <LayoutTemplate aria-hidden size={13} strokeWidth={1.75} className="text-text-muted" />
+                      Make a report
+                    </Button>
+                    <Button
+                      size="sm"
+                      onClick={() => {
+                        setPreset(REPORT_PRESETS.find((candidate) => candidate.id === 'brief') ?? null)
+                        setPicking(true)
+                      }}
+                    >
+                      <Layers aria-hidden size={13} strokeWidth={1.75} className="text-text-muted" />
+                      Research my tabs
+                    </Button>
+                    <Button size="sm" onClick={() => setDraft('Make a web page that ')}>
+                      <Code2 aria-hidden size={13} strokeWidth={1.75} className="text-text-muted" />
+                      Build something
+                    </Button>
+                    <Button size="sm" onClick={() => setView('code')}>
+                      <SquareTerminal aria-hidden size={13} strokeWidth={1.75} className="text-text-muted" />
+                      Code in a folder
+                    </Button>
+                  </div>
+                  <ChatStart
+                    chats={chats}
+                    loadTabs={loadTabs}
+                    picked={research}
+                    onStarter={(text) => {
+                      setDraft(text)
+                      focusBox()
+                    }}
+                    onAskTab={(tab, summarise) => {
+                      const picked = research.includes(tab.id) ? research : [...research, tab.id].slice(-MAX_MENTIONED_TABS)
+                      researchRef.current = picked
+                      setResearch(picked)
+                      if (summarise) send('Summarise this page in a few short points.')
+                      else focusBox()
+                    }}
+                  />
+                </div>
+              )}
+            </div>
           </div>
         ) : (
           <>
@@ -770,10 +799,10 @@ export function AssistantPage() {
           </>
         )}
       </div>
-      {drafting && reportDraft && (
+      {!section && drafting && reportDraft && (
         <ReportPane report={reportDraft} versions={[]} onSelect={() => undefined} busy save={saveReport} onClose={() => setDraftHidden(true)} width={reportWidth} onWidth={setReportWidth} onWidthCommit={(next) => void api().invoke('settings:set', { reportWidth: next })} />
       )}
-      {report && !drafting && (
+      {!section && report && !drafting && (
         <ReportPane
           report={report}
           versions={reportVersions(thread, report.title)}
@@ -805,7 +834,7 @@ export function AssistantPage() {
           onWidthCommit={(next) => void api().invoke('settings:set', { reportWidth: next })}
         />
       )}
-      {file && !drafting && (
+      {!section && file && !drafting && (
         <CodePane
           files={files}
           file={file}

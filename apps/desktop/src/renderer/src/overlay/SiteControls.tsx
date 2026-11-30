@@ -55,6 +55,9 @@ function QrView({ url }: { url: string }) {
 }
 
 /** Everything about the open site in one place, under the padlock. Changes apply at once. */
+
+/** "3 Feb 2027", for a certificate's dates. */
+const day = (time: number) => new Date(time).toLocaleDateString(undefined, { day: 'numeric', month: 'short', year: 'numeric' })
 export function SiteControls({ state, x, y }: { state: SiteControlsState; x: number; y: number }) {
   const root = useRef<HTMLDivElement>(null)
   useEffect(() => {
@@ -78,8 +81,11 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
         {state.secure ? <Lock aria-hidden size={15} strokeWidth={1.75} className="shrink-0 text-text-muted" /> : <TriangleAlert aria-hidden size={15} strokeWidth={1.75} className="shrink-0 text-danger" />}
         <div className="min-w-0 flex-1">
           <div className="truncate font-medium">{state.site}</div>
-          <div className={state.secure ? 'truncate text-xs text-text-faint' : 'truncate text-xs text-danger'} title={state.secure ? undefined : 'Others on the network can see this page and what you type in it.'}>
-            {state.secure ? 'Secure connection' : 'Not secure'}
+          <div
+            className={state.secure ? 'truncate text-xs text-text-faint' : 'truncate text-xs text-danger'}
+            title={state.secure ? (state.certificate ? `Certificate for ${state.certificate.subject}\nIssued by ${state.certificate.issuer}\nValid ${day(state.certificate.validFrom)} to ${day(state.certificate.validTo)}` : undefined) : 'Others on the network can see this page and what you type in it.'}
+          >
+            {state.secure ? (state.certificate ? `Secure · ${state.certificate.issuer}, until ${day(state.certificate.validTo)}` : 'Secure connection') : 'Not secure'}
           </div>
         </div>
         <button type="button" aria-label={state.qrOpen ? 'Back to the site’s controls' : 'QR code for this page'} title={state.qrOpen ? undefined : 'QR code, to open this page on a phone'} onClick={() => act('qr-toggle')} className="grid size-6 shrink-0 place-items-center rounded-md text-text-faint hover:bg-surface-hover hover:text-text">
@@ -121,8 +127,12 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
         <Line label="AI on this site" hint={state.ai ? 'Pages can be sent when you ask' : 'Never sent to AI'}>
           <Switch label="Allow AI on this site" checked={state.ai} onChange={() => act('ai')} />
         </Line>
-        <Line label="Forget when scTerra closes" hint="Signs you out each time">
-          <Switch label="Forget this site when scTerra closes" checked={state.forgetOnClose} onChange={() => act('forget-on-close')} />
+        <Line label="Forget this site" hint={state.forgetOnTabsClose ? 'Signs you out when its last tab closes' : state.forgetOnClose ? 'Signs you out each time scTerra closes' : 'Its cookies and data are kept'}>
+          <Select aria-label="Forget this site" className="h-7 w-36 text-xs" value={state.forgetOnTabsClose ? 'tabs' : state.forgetOnClose ? 'quit' : 'keep'} onChange={(e) => act(`forget:${e.target.value as 'keep' | 'quit' | 'tabs'}`)}>
+            <option value="keep">Never</option>
+            <option value="quit">When scTerra closes</option>
+            <option value="tabs">When its tabs close</option>
+          </Select>
         </Line>
         <Line label="Zoom">
           <div className="flex items-center gap-0.5">
@@ -208,8 +218,9 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
       </>
       )}
       <div className="mt-auto flex shrink-0 items-center justify-between gap-2 border-t border-border px-2" style={{ height: SITE_POPUP.footer }}>
-        <Button variant="ghost" onClick={() => act('forget-now')}>
+        <Button variant="ghost" title={state.cookies ? `${state.site} keeps ${state.cookies} ${state.cookies === 1 ? 'cookie' : 'cookies'}, besides its storage and cache` : undefined} onClick={() => act('forget-now')}>
           Forget this site…
+          {typeof state.cookies === 'number' && state.cookies > 0 && <span className="text-xs font-normal text-text-faint tabular-nums">{state.cookies} {state.cookies === 1 ? 'cookie' : 'cookies'}</span>}
         </Button>
         <Button variant="ghost" onClick={() => act('settings')}>
           Privacy settings

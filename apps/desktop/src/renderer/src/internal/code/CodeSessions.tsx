@@ -1,4 +1,4 @@
-import { Archive, ArchiveRestore, ChevronRight, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2 } from 'lucide-react'
+import { Archive, ArchiveRestore, ChevronRight, LayoutGrid, Pencil, Pin, PinOff, Plus, Search, Settings, Trash2 } from 'lucide-react'
 import { useEffect, useMemo, useState } from 'react'
 import { cx, IconButton } from '@scbrowser/ui'
 import { isCodeChat, type ChatSummary } from '@scbrowser/shared'
@@ -17,7 +17,7 @@ const ago = (time: number) => {
 }
 
 /** Which sessions are working, and which wait for an answer, looked at again every few seconds and on every event. */
-function useActivity(): { running: Set<string>; waiting: Set<string> } {
+export function useActivity(): { running: Set<string>; waiting: Set<string> } {
   const [activity, setActivity] = useState({ running: new Set<string>(), waiting: new Set<string>() })
   useEffect(() => {
     let timer: ReturnType<typeof setTimeout> | null = null
@@ -114,7 +114,7 @@ function SessionRow({ chat, current, running, waiting, onFlag, onDelete }: { cha
  * Terra Code's sessions, as in Claude's Code tab: grouped by project, the ones that are working or
  * waiting for an answer marked, with search, pinning and an archive for ones done with.
  */
-export function CodeSessions({ chats, current, onDelete, onChanged }: { chats: ChatSummary[]; current: string | null; onDelete: (id: string) => void; onChanged: () => void }) {
+export function CodeSessions({ chats, current, onDelete, onChanged, onBoard }: { chats: ChatSummary[]; current: string | null; onDelete: (id: string) => void; onChanged: () => void; /** Shows every session as a board. */ onBoard?: () => void }) {
   const { running, waiting } = useActivity()
   const [query, setQuery] = useState('')
   const [showArchived, setShowArchived] = useState(false)
@@ -156,6 +156,12 @@ export function CodeSessions({ chats, current, onDelete, onChanged }: { chats: C
             <Search aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />
             <input aria-label="Search sessions" value={query} placeholder="Search sessions" onChange={(e) => setQuery(e.target.value)} className="min-w-0 flex-1 bg-transparent text-sm text-text outline-none placeholder:text-text-muted" />
           </label>
+          {onBoard && (
+            <button type="button" onClick={onBoard} className="flex h-8 items-center gap-2.5 rounded-md px-2 text-left text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
+              <LayoutGrid aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />
+              All sessions
+            </button>
+          )}
         </div>
         <div className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-2 overflow-y-auto">
           {sessions.length === 0 && <p className="px-2 py-1.5 text-xs text-text-faint">{query ? 'No sessions match.' : 'Your Terra Code sessions will appear here.'}</p>}

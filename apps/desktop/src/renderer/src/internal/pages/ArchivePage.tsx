@@ -268,12 +268,14 @@ export function ArchivePage() {
           </ul>
         </section>
       )}
-      <div className="flex gap-2">
-        <Input aria-label="Search archived tabs" placeholder="Search archived tabs" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} />
-        <ConfirmButton disabled={tabs.length === 0} confirmLabel="Clear the archive?" onConfirm={() => void api().invoke('archive:clear').then(load)}>
-          Clear all
-        </ConfirmButton>
-      </div>
+      {tabs.length > 0 && (
+        <div className="flex gap-2">
+          <Input aria-label="Search archived tabs" placeholder="Search archived tabs" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} />
+          <ConfirmButton confirmLabel="Clear the archive?" onConfirm={() => void api().invoke('archive:clear').then(load)}>
+            Clear all
+          </ConfirmButton>
+        </div>
+      )}
       {tabs.length === 0 && <EmptyState icon={Archive} title="Nothing archived yet">Right-click a tab and pick Archive tab, or choose above when unused tabs archive themselves.</EmptyState>}
       {tabs.length > 0 && shown.length === 0 && <NoMatches />}
       {[...days].map(([day, entries]) => (

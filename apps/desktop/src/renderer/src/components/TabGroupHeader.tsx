@@ -69,12 +69,16 @@ export function TabGroupHeader({ name, count, layout }: { name: string; count: n
       }}
       className={cx(
         'sc-no-drag flex shrink-0 items-center gap-1 rounded-sm text-2xs font-medium text-text-faint transition-colors hover:bg-surface-hover hover:text-text-muted',
-        layout === 'vertical' ? 'mt-2 h-6 w-full px-1.5' : 'mx-1 mb-1.5 h-6 max-w-36 shrink-0 bg-surface-hover px-2 text-text-muted hover:bg-surface-active'
+        layout === 'vertical' ? 'mt-1.5 h-7 w-full px-1.5' : 'mx-1 mb-1.5 h-6 max-w-36 shrink-0 bg-surface-hover px-2 text-text-muted hover:bg-surface-active'
       )}
     >
       <ChevronRight aria-hidden size={11} strokeWidth={2} className={cx('shrink-0 transition-transform duration-(--sc-duration-fast)', !collapsed && 'rotate-90')} />
       <span className="min-w-0 truncate">{name}</span>
-      {collapsed && <span className="ml-auto shrink-0 rounded-sm bg-surface-hover px-1 tabular-nums">{count}</span>}
+      {layout === 'vertical' ? (
+        <span className="ml-auto shrink-0 pr-0.5 font-normal tabular-nums">{count}</span>
+      ) : (
+        collapsed && <span className="ml-auto shrink-0 rounded-sm bg-surface-hover px-1 tabular-nums">{count}</span>
+      )}
     </button>
   )
 }

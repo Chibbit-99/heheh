@@ -23,6 +23,7 @@ import { PasswordSuggest } from './PasswordSuggest'
 import { BookmarkEditor } from './BookmarkEditor'
 import { CleanupPopup } from './CleanupPopup'
 import { CommandPalette } from './CommandPalette'
+import { DownloadsPanel } from './DownloadsPanel'
 import { ExtensionsPopup } from './ExtensionsPopup'
 import { SuggestionList } from './SuggestionList'
 import { TabSearch } from './TabSearch'
@@ -33,7 +34,7 @@ import { LinkPreviewCard } from './LinkPreviewCard'
 type Payload = OverlayEvents['overlay:state']
 
 export function OverlayApp() {
-  const [{ state, origin }, setPayload] = useState<Payload>({ state: { ...EMPTY_OVERLAY, permission: null, palette: null, tabSearch: null, appLink: null, extensionsPopup: null, extensionFrame: null, accent: 'teal', performance: false, toast: null, bookmarkEditor: null, auth: null, passwordPrompt: null, passwordSuggest: null, cleanup: null, workspaceEditor: null, linkPreview: null, siteControls: null }, origin: { x: 0, y: 0 } })
+  const [{ state, origin }, setPayload] = useState<Payload>({ state: { ...EMPTY_OVERLAY, permission: null, palette: null, tabSearch: null, appLink: null, extensionsPopup: null, extensionFrame: null, accent: 'teal', performance: false, toast: null, bookmarkEditor: null, auth: null, passwordPrompt: null, passwordSuggest: null, cleanup: null, workspaceEditor: null, linkPreview: null, siteControls: null, downloads: null }, origin: { x: 0, y: 0 } })
 
   useEffect(() => window.scbOverlay.on('overlay:state', setPayload), [])
 
@@ -44,7 +45,7 @@ export function OverlayApp() {
     return () => window.removeEventListener('pointermove', clear)
   }, [])
 
-  const { omnibox, tooltip, permission, palette, tabSearch, appLink, extensionsPopup, extensionFrame, accent, performance, toast, bookmarkEditor, auth, passwordPrompt, passwordSuggest, cleanup, workspaceEditor, linkPreview, siteControls } = state
+  const { omnibox, tooltip, permission, palette, tabSearch, appLink, extensionsPopup, extensionFrame, accent, performance, toast, bookmarkEditor, auth, passwordPrompt, passwordSuggest, cleanup, workspaceEditor, linkPreview, siteControls, downloads } = state
 
   useEffect(() => {
     document.documentElement.dataset.accent = accent
@@ -80,10 +81,15 @@ export function OverlayApp() {
       {toast && (
         <div
           role="status"
-          className="sc-glass-strong sc-tooltip absolute flex items-center rounded-lg px-3 shadow-3"
+          className={cx('sc-glass-strong absolute flex items-center gap-2 rounded-lg pl-3 shadow-3', toast.action ? 'pr-1.5' : 'sc-tooltip pr-3')}
           style={{ left: toast.x - origin.x, top: toast.y - origin.y, width: TOAST_POPUP.width, height: TOAST_POPUP.height }}
         >
-          {toast.text}
+          <span className="min-w-0 flex-1 truncate">{toast.text}</span>
+          {toast.action && (
+            <button type="button" onClick={() => void window.scbOverlay.invoke('overlay:toast-action')} className="h-7 shrink-0 rounded-md px-2.5 text-xs font-medium text-text transition-colors hover:bg-surface-hover">
+              {toast.action}
+            </button>
+          )}
         </div>
       )}
       {bookmarkEditor && <BookmarkEditor key={bookmarkEditor.id} editor={bookmarkEditor} x={bookmarkEditor.x - origin.x} y={bookmarkEditor.y - origin.y} />}
@@ -98,6 +104,7 @@ export function OverlayApp() {
           style={{ left: extensionFrame.x - 1 - origin.x, top: extensionFrame.y - 1 - origin.y, width: extensionFrame.width + 2, height: extensionFrame.height + 2 }}
         />
       )}
+      {downloads && <DownloadsPanel popup={downloads} x={downloads.x - origin.x} y={downloads.y - origin.y} />}
       {extensionsPopup && <ExtensionsPopup popup={extensionsPopup} x={extensionsPopup.x - origin.x} y={extensionsPopup.y - origin.y} />}
       {appLink && <AppLinkPrompt key={appLink.url} prompt={appLink} x={appLink.x - origin.x} y={appLink.y - origin.y} />}
       {auth && <AuthPopup key={auth.requestId} auth={auth} x={auth.x - origin.x} y={auth.y - origin.y} />}

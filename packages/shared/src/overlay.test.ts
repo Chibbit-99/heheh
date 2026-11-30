@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { EMPTY_OVERLAY, LINK_PREVIEW, linkPreviewLayout, overlayBounds, overlayRegions, type OverlayView } from './overlay'
 
-const view = (patch: Partial<OverlayView>): OverlayView => ({ ...EMPTY_OVERLAY, permission: null, palette: null, tabSearch: null, appLink: null, extensionsPopup: null, extensionFrame: null, accent: 'teal', performance: false, toast: null, bookmarkEditor: null, auth: null, passwordPrompt: null, passwordSuggest: null, cleanup: null, workspaceEditor: null, linkPreview: null, siteControls: null, ...patch })
+const view = (patch: Partial<OverlayView>): OverlayView => ({ ...EMPTY_OVERLAY, permission: null, palette: null, tabSearch: null, appLink: null, extensionsPopup: null, extensionFrame: null, accent: 'teal', performance: false, toast: null, bookmarkEditor: null, auth: null, passwordPrompt: null, passwordSuggest: null, cleanup: null, workspaceEditor: null, linkPreview: null, siteControls: null, downloads: null, ...patch })
 
 describe('overlayRegions', () => {
   it('keeps a tooltip to its own bubble, as the overlay blocks clicks wherever it covers', () => {
@@ -45,5 +45,20 @@ describe('overlayBounds', () => {
   })
   it('is empty with nothing to show', () => {
     expect(overlayBounds(EMPTY_OVERLAY as unknown as OverlayView)).toBeNull()
+  })
+})
+
+describe('the downloads panel', () => {
+  it('blocks clicks only where it is drawn, as tall as its rows', async () => {
+    const { DOWNLOADS_POPUP, downloadsPopupHeight } = await import('./overlay')
+    const item = { id: 'a', url: 'https://x/', filename: 'a.zip', path: '/a.zip', receivedBytes: 1, totalBytes: 2, state: 'progressing' as const, startedAt: 1 }
+    const empty = downloadsPopupHeight({ items: [] })
+    const one = downloadsPopupHeight({ items: [item] })
+    const many = downloadsPopupHeight({ items: Array.from({ length: 9 }, (_, i) => ({ ...item, id: String(i) })) })
+    expect(one).toBe(DOWNLOADS_POPUP.header + DOWNLOADS_POPUP.footer + DOWNLOADS_POPUP.row + 8)
+    expect(many).toBe(DOWNLOADS_POPUP.header + DOWNLOADS_POPUP.footer + DOWNLOADS_POPUP.maxRows * DOWNLOADS_POPUP.row + 8)
+    expect(empty).toBeGreaterThan(DOWNLOADS_POPUP.header + DOWNLOADS_POPUP.footer)
+    const [region] = overlayRegions(view({ downloads: { items: [item], x: 900, y: 48 } }))
+    expect(region).toMatchObject({ x: 900 - 12, y: 48 - 12, width: DOWNLOADS_POPUP.width + 24, height: one + 24 })
   })
 })

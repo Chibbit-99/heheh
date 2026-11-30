@@ -1,3 +1,4 @@
+import { Search } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@scbrowser/ui'
 import { comboLabel, matchPalette, PALETTE_POPUP, shortcutLabel } from '@scbrowser/shared'
@@ -35,6 +36,7 @@ export function CommandPalette({ x, y, recent, skills, hidden, keys }: { x: numb
       className="sc-glass-strong sc-tooltip absolute flex flex-col overflow-hidden rounded-lg shadow-3"
       style={{ left: x, top: y, width: PALETTE_POPUP.width, height: PALETTE_POPUP.height }}
     >
+      <Search aria-hidden size={15} strokeWidth={1.75} className="pointer-events-none absolute top-3.5 left-3.5 text-text-faint" />
       <input
         ref={inputRef}
         role="combobox"
@@ -58,9 +60,9 @@ export function CommandPalette({ x, y, recent, skills, hidden, keys }: { x: numb
             }
           }
         }}
-        className="h-11 shrink-0 border-b border-border bg-transparent px-3 text-md text-text outline-none placeholder:text-text-faint"
+        className="h-11 shrink-0 border-b border-border bg-transparent pr-3 pl-10 text-md text-text outline-none placeholder:text-text-faint"
       />
-      <ul ref={listRef} role="listbox" aria-label="Commands" className="min-h-0 flex-1 overflow-y-auto p-1">
+      <ul ref={listRef} role="listbox" aria-label="Commands" className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto p-1">
         {commands.length === 0 && <li className="px-2.5 py-2 text-text-muted">No matching commands.</li>}
         {commands.map((command, index) => (
           <li

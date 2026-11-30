@@ -8,6 +8,8 @@ interface AppStore {
   downloads: ChromeEvents['downloads:progress']
   /** Whether anything has been downloaded since launch, which reveals the toolbar button. */
   hasDownloaded: boolean
+  /** Counts downloads begun this session, so the button can greet each one. */
+  downloadStarts: number
   /** Sites where tracking protection is switched off. */
   privacyOffHosts: string[]
   /** The window is too narrow for everything, so spare buttons move into the More menu. */
@@ -22,6 +24,7 @@ export const useApp = create<AppStore>(() => ({
   bookmarkGroups: [],
   downloads: { active: 0, fraction: null },
   hasDownloaded: false,
+  downloadStarts: 0,
   privacyOffHosts: [],
   compact: matchMedia(COMPACT_QUERY).matches
 }))
@@ -47,7 +50,8 @@ export function connectApp(): () => void {
     window.scb.on('bookmarks:changed', setBookmarks),
     window.scb.on('bookmark-groups:changed', (bookmarkGroups) => useApp.setState({ bookmarkGroups })),
     window.scb.on('privacy:changed', (privacyOffHosts) => useApp.setState({ privacyOffHosts })),
-    window.scb.on('downloads:progress', (downloads) => useApp.setState({ downloads, hasDownloaded: true }))
+    window.scb.on('downloads:progress', (downloads) => useApp.setState({ downloads, hasDownloaded: true })),
+    window.scb.on('downloads:started', () => useApp.setState((state) => ({ hasDownloaded: true, downloadStarts: state.downloadStarts + 1 })))
   ]
   return () => unsubscribers.forEach((unsubscribe) => unsubscribe())
 }

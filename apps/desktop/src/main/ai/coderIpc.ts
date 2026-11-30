@@ -6,6 +6,10 @@ import { isAbsolute, join, relative, resolve } from 'node:path'
 import { app, dialog, Notification, shell, type BaseWindow, type WebContents } from 'electron'
 import {
   CODE_CHAT_PREFIX,
+  searchMessages,
+  searchTerms,
+  cleanSessionName,
+  SESSION_NAME_PROMPT,
   CODER_MAX_IMAGE_CHARS,
   CODER_MAX_IMAGES,
   CODER_MAX_MENTIONS,
@@ -45,6 +49,7 @@ import { cloneRepo, deviceStart, deviceWait, hasCommits, linkRepo, projectSetup,
 import { loadDefs, loadHooks, loadSkills, projectSettings, detectDiagnostics } from './coderProject'
 import { clip, commandEnv, findProgram, globFiles, inside, runCommand } from './coderTools'
 import { runDoctor } from './coderDoctor'
+import { CoderTerminals } from './coderTerminal'
 import type { CoderTrust } from './coderTrust'
 import type { AiService } from './service'
 
@@ -84,6 +89,8 @@ export interface CoderIpcServices {
   coderOnly: () => WebContents
   /** Back to the window and the tab Terra Code is in, for a notification's click. */
   focus: (contents: WebContents) => void
+  /** Told when sessions start or stop waiting for an answer, so the toolbar can show it. */
+  onAttention?: (waiting: boolean) => void
 }
 
 const isRecord = (value: unknown): value is Record<string, unknown> => !!value && typeof value === 'object' && !Array.isArray(value)
@@ -146,7 +153,9 @@ function notice(event: CoderEvent): string | null {
 
 /** Terra Code's channels, for sc://assistant only. */
 export function coderHandlers(services: CoderIpcServices): CoderHandlers {
-  const { window, tabs, settings, chats, kv, ai, trust, mcp, browser, github, cloud, server, home, coderOnly, focus } = services
+  const { window, tabs, settings, chats, kv, ai, trust, mcp, browser, github, cloud, server, home, coderOnly, focus, onAttention } = services
+  const terminals = new CoderTerminals()
+  let waitingBefore = false
   const logs = new Map<string, { turnId: string | null; task: string; events: CoderEvent[] }>()
   let lastSender: WebContents | null = null
   let fileCache: { folder: string; at: number; files: string[] } | null = null
@@ -180,6 +189,11 @@ export function coderHandlers(services: CoderIpcServices): CoderHandlers {
     }
     for (const contents of tabs.allContents()) {
       if (!contents.isDestroyed() && /^sc:\/\/assistant(\/|$|\?|#)/.test(contents.getURL())) contents.send('coder:event', event)
+    }
+    // A dot on the toolbar while any session waits, so it's seen from any tab.
+    if (onAttention && event.type !== 'stream' && event.type !== 'output') {
+      const waiting = ai.coder.waitingSessions().length > 0
+      if (waiting !== waitingBefore) onAttention((waitingBefore = waiting))
     }
     const body = notice(event)
     if (body && settings.get().coderNotify && !window.isFocused() && Notification.isSupported()) {
@@ -715,6 +729,34 @@ export function coderHandlers(services: CoderIpcServices): CoderHandlers {
       } else await ai.coder.keepAll(id)
       return done
     },
+    'coder:search-messages': (query) => {
+      coderOnly()
+      const words = searchTerms(text(query, 200))
+      if (words.length === 0) return []
+      // The longest word narrows the most.
+      const longest = [...words].sort((a, b) => b.length - a.length)[0]!
+      // A session's own name, where it was given one (kept with the chat list's pins).
+      const saved = kv.get('chats:flags')
+      const flags = (saved && typeof saved === 'object' ? saved : {}) as Record<string, { name?: string }>
+      const sessions = chats.codeContaining(longest, settings.get().coderFolder || null).map((session) => ({ ...session, title: flags[session.id]?.name ?? session.title }))
+      return searchMessages(sessions, words.join(' '))
+    },
+    'coder:terminal-start': (cols, rows) => {
+      const owner = coderOnly()
+      const folder = settings.get().coderFolder
+      if (!folder) throw new Error('Choose a project folder first.')
+      if (typeof cols !== 'number' || typeof rows !== 'number') throw new Error('Invalid size')
+      return { ...terminals.start(owner, folder, cols, rows), folder }
+    },
+    'coder:terminal-write': (id, data) => terminals.write(coderOnly(), text(id, 64), text(data, 100_000)),
+    'coder:terminal-resize': (id, cols, rows) => {
+      if (typeof cols !== 'number' || typeof rows !== 'number') throw new Error('Invalid size')
+      terminals.resize(coderOnly(), text(id, 64), cols, rows)
+    },
+    'coder:terminal-stop': (id) => {
+      coderOnly()
+      terminals.stop(text(id, 64))
+    },
     'coder:git-log': async (sessionId) => {
       coderOnly()
       const folder = folderFor(text(sessionId, 64))
@@ -729,6 +771,26 @@ export function coderHandlers(services: CoderIpcServices): CoderHandlers {
           return { sha, subject, author, when }
         })
         .filter((entry) => /^[0-9a-f]{40}$/.test(entry.sha))
+    },
+    'coder:github-issues': async (sessionId) => {
+      coderOnly()
+      const folder = folderFor(text(sessionId, 64))
+      if (!folder || !(await gitIsRepo(folder))) throw new Error('This project isn’t a git repository.')
+      const state = await gitState(folder, github, false)
+      if (!state.repo) throw new Error('This project isn’t linked to a GitHub repository.')
+      if (!(await github.token().catch(() => null))) throw new Error('Connect GitHub in Terra Code settings first.')
+      const list = await github.call<{ number: number; title: string; body: string | null; html_url: string; labels: ({ name?: string } | string)[]; user?: { login?: string }; pull_request?: unknown }[]>('GET', `/repos/${state.repo}/issues?state=open&per_page=40`)
+      // GitHub lists pull requests as issues too.
+      return list
+        .filter((issue) => !issue.pull_request)
+        .map((issue) => ({ number: issue.number, title: issue.title.slice(0, 300), body: (issue.body ?? '').slice(0, 8000), url: issue.html_url, labels: issue.labels.map((label) => (typeof label === 'string' ? label : (label.name ?? ''))).filter(Boolean).slice(0, 6), author: issue.user?.login ?? '' }))
+    },
+    'coder:suggest-name': async (task) => {
+      coderOnly()
+      const said = text(task, 2000).trim()
+      // Tests queue the model's replies in order, so a name would take one meant for them.
+      if (!said || (process.env.SCB_E2E === '1' && process.env.SCB_E2E_AUTONAME !== '1')) return ''
+      return cleanSessionName(await ai.complete(SESSION_NAME_PROMPT, said))
     },
     'coder:list-dir': async (sessionId, path) => {
       coderOnly()

@@ -43,15 +43,29 @@ export interface ReleaseNotes {
 export const WHATS_NEW: ReleaseNotes[] = [
   {
     version: '1.0.3',
-    date: '2026-11-29',
+    date: '2026-12-01',
     items: [
-      'Terra Code looks more like Claude’s desktop app: a plain message box with a + for pictures, files and commands, and the mode, model and thinking as small menus under it. Press ? in an empty box for its keys.',
-      'A Files tab in Terra Code’s session panel: click a file to attach it, and see what the session changed. Attached files show as chips you can remove.',
-      'When Terra Code runs your tests, it shows how many passed and failed, and which, with a button to fix them.',
+      'Terra Code looks and works more like Claude’s desktop app: a plain message box with a + for pictures, files and commands, and the mode, model and thinking as small menus under it. Press ? in an empty box for its keys.',
+      'A command palette for Terra Code (Ctrl Shift P) reaches every action, mode and session, and All sessions shows them as a board: what needs you, what’s working, and the rest.',
+      'A Files tab in Terra Code’s panel: attach a file, or pin it to go with every message. Drop text files from your desktop into the box, and see a change side by side in Review.',
+      'Terra Code names new sessions for you, starts work from a GitHub issue, shows test results with a Fix it button, and puts a dot on the toolbar when a session needs you.',
       'Commit only some of a session’s files, see the branch’s recent commits (with Explain and Revert), try the last message again with another model, and save a session as a web page.',
-      'Keep a site awake, or have a tab reload itself every few minutes, from the tab’s menu.',
-      'Fixed: a project with no remote showed every commit as waiting to be pushed. Its branch menu now offers to publish it to GitHub.',
-      'A tidier look across scTerra’s pages: steadier layout, quieter scrollbars, and buttons, menus and notices that match.'
+      'From any page: right-click code to try it in Terra Code, and send a local app’s console errors to it.',
+      'Downloads show as they happen, as in Firefox: the button appears with the first one, a ring fills while they come in, and a panel opens under it with each file’s progress, speed and time left. Open a file when it’s done, drag a finished one out, or clear the finished ones from the panel.',
+      'Hide the toolbar (with tabs down the side) so the page gets the whole window; it comes down when the pointer reaches the top or with Ctrl L, and the window’s buttons move to the top of the sidebar.',
+      'A terminal in Terra Code (Ctrl `): a real shell in the project folder under the conversation, with Send to Terra Code for what it printed.',
+      'Archive chats out of the list, and drop files on a project to add them.',
+      'Projects and Artifacts in the assistant, as Claude has them: a project keeps related chats together, with instructions and files every chat in it uses, and Artifacts gathers every report, file and app your chats made.',
+      'The assistant’s sidebar is laid out like Claude’s: new chat, search (titles and what was said), Projects and Artifacts at the top, starred chats, then the rest by when. Each chat’s menu stars, renames, moves it to a project or deletes it.',
+      'The assistant beside a page shows the page it’s about, its starters and your recent chats, and opens in a tab of its own.',
+      'On GitHub, a button in the address bar opens the repository, issue or pull request in Terra Code, cloning it first if it isn’t on this computer. Send a tab to another of your computers through sync, from the tab’s menu. Sites that ask to send notifications as they load get a crossed bell in the address bar instead of a popup.',
+      'The chat starts with more to go on: your open tabs to ask about (Summarise sends one), your recent chats, and a few ways to begin.',
+      'Settings is easier to find your way around: General comes first, Site permissions and Extensions have pages of their own, each page says what it holds, and bookmarks settings sit with tabs.',
+      'Bookmarks can be searched, folders fold away, and moving or renaming is in each row’s menu. Pinned side tabs are tiles, and a group’s tabs sit in under its name.',
+      'Forget a site when its last tab closes: pick it under Forget this site in the padlock, and its cookies and data go once no tab is left on it. Terra Code’s palette also finds what was said in earlier sessions.',
+      'Closed a tab by mistake? A note offers it back. Keep a site awake, or reload a tab every few minutes, from the tab’s menu. Always show full addresses is in Settings, and the padlock shows who issued a site’s certificate and how many cookies it keeps.',
+      'Fixed: a project with no remote showed every commit as waiting to be pushed; its branch menu now offers to publish it to GitHub. Also fixed: an invisible Copy button could catch clicks meant for the step below a reply.',
+      'A cleaner look throughout: steadier pages, quieter scrollbars, softer shadows, and buttons, menus and notices that match.'
     ]
   },
   {

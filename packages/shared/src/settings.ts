@@ -96,6 +96,8 @@ export interface Settings {
   verticalTabsCollapsed: boolean
   /** With tabs down the side, the sidebar hides and slides out when the pointer reaches the window's left edge, like Dia. */
   sidebarAutoHide: boolean
+  /** With tabs down the side, the toolbar hides until the pointer reaches the window's top or Ctrl L, so the page gets the whole height (Arc's and Zen's compact mode). */
+  toolbarAutoHide: boolean
   /** The tab sidebar's colour: 'default', or a colour as #rrggbb, mixed into the theme so it suits light and dark. */
   sidebarColor: string
   /** Where the bookmarks bar appears. */
@@ -135,6 +137,10 @@ export interface Settings {
   mutedSites: string[]
   /** Sites whose tabs never sleep, set from a tab's menu (Chrome's "Always keep these sites active"). */
   awakeSites: string[]
+  /** A "Closed … · Reopen" note after closing a tab from the tab strip. */
+  undoCloseToast: boolean
+  /** Keep https:// and the rest of the address in the address bar, as Chrome's "Always show full URLs". */
+  fullAddresses: boolean
   /** JSON documents show folded and coloured. */
   jsonViewer: boolean
   /** Hover cards show a small picture of the tab's page. */
@@ -171,6 +177,10 @@ export interface Settings {
   rejectCookieBanners: boolean
   /** Sites whose cookies and storage are cleared each time scTerra closes, like example.com. */
   forgetOnClose: string[]
+  /** Sites whose cookies and site data are cleared once their last tab closes (Cookie AutoDelete's way). */
+  forgetOnTabsClose: string[]
+  /** Notification requests made without a click on the page wait as a crossed bell in the address bar. */
+  quietNotificationRequests: 'auto' | 'always' | 'never'
   /** Parts of pages hidden with the picker, as selectors by site. */
   hiddenElements: Record<string, string[]>
   /** The person's own CSS, by site. */
@@ -304,6 +314,8 @@ export interface Settings {
   coderStatusLine: string
   /** After Terra Code commits, push the branch and offer a pull request without asking each time. */
   coderShipAfterCommit: boolean
+  /** A short name for each new Terra Code session, from the quick model after its first reply. */
+  coderAutoName: boolean
   blocker: BlockerConfig
   /** Also called Study Mode: turns on Focus Mode rules and categories. */
   focusMode: boolean
@@ -372,6 +384,7 @@ export const DEFAULT_SETTINGS: Settings = {
   tabLayout: 'vertical',
   verticalTabsCollapsed: false,
   sidebarAutoHide: false,
+  toolbarAutoHide: false,
   sidebarColor: 'default',
   bookmarksBar: 'always',
   startup: 'restore',
@@ -392,6 +405,8 @@ export const DEFAULT_SETTINGS: Settings = {
   littleWindow: false,
   mutedSites: [],
   awakeSites: [],
+  undoCloseToast: true,
+  fullAddresses: false,
   jsonViewer: true,
   tabPreviews: true,
   middleClickScroll: false,
@@ -411,6 +426,8 @@ export const DEFAULT_SETTINGS: Settings = {
   linkPreview: true,
   rejectCookieBanners: true,
   forgetOnClose: [],
+  forgetOnTabsClose: [],
+  quietNotificationRequests: 'auto',
   hiddenElements: {},
   siteCss: {},
   accent: 'teal',
@@ -475,6 +492,7 @@ export const DEFAULT_SETTINGS: Settings = {
   coderNotify: true,
   coderStatusLine: '',
   coderShipAfterCommit: false,
+  coderAutoName: true,
   coderShowReasoning: true,
   coderEffort: null,
   coderAgentModel: 'session',
@@ -517,6 +535,7 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   tabLayout: (v) => oneOf(v, ['horizontal', 'vertical']),
   verticalTabsCollapsed: (v) => typeof v === 'boolean',
   sidebarAutoHide: (v) => typeof v === 'boolean',
+  toolbarAutoHide: (v) => typeof v === 'boolean',
   sidebarColor: (v) => v === 'default' || (typeof v === 'string' && /^#[0-9a-f]{6}$/i.test(v)),
   bookmarksBar: (v) => oneOf(v, ['always', 'new-tab', 'bookmarks-page']),
   addressAutofill: (v) => typeof v === 'boolean',
@@ -541,6 +560,8 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   littleWindow: (v) => typeof v === 'boolean',
   mutedSites: (v) => Array.isArray(v) && v.length <= 500 && v.every(isSiteHost),
   awakeSites: (v) => Array.isArray(v) && v.length <= 500 && v.every(isSiteHost),
+  undoCloseToast: (v) => typeof v === 'boolean',
+  fullAddresses: (v) => typeof v === 'boolean',
   jsonViewer: (v) => typeof v === 'boolean',
   tabPreviews: (v) => typeof v === 'boolean',
   middleClickScroll: (v) => typeof v === 'boolean',
@@ -560,6 +581,8 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   linkPreview: (v) => typeof v === 'boolean',
   rejectCookieBanners: (v) => typeof v === 'boolean',
   forgetOnClose: (v) => Array.isArray(v) && v.length <= 200 && v.every(isSiteHost),
+  forgetOnTabsClose: (v) => Array.isArray(v) && v.length <= 200 && v.every(isSiteHost),
+  quietNotificationRequests: (v) => v === 'auto' || v === 'always' || v === 'never',
   hiddenElements: isHiddenElements,
   siteCss: isSiteCss,
   accent: (v) => ACCENTS.some((accent) => accent.id === v),
@@ -624,6 +647,7 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   coderNotify: (v) => typeof v === 'boolean',
   coderStatusLine: (v) => typeof v === 'string' && v.length <= 1000 && !/[\r\n\0]/.test(v),
   coderShipAfterCommit: (v) => typeof v === 'boolean',
+  coderAutoName: (v) => typeof v === 'boolean',
   coderShowReasoning: (v) => typeof v === 'boolean',
   coderEffort: (v) => v === null || v === 'low' || v === 'medium' || v === 'high' || v === 'xhigh' || v === 'max',
   coderAgentModel: (v) => v === 'session' || v === 'quick',

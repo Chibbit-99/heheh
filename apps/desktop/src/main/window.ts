@@ -1,6 +1,8 @@
 import { studySession } from './focusTimer'
+import { trackPageErrors } from './pageErrors'
+import { certificateOf } from './certificates'
 import { extractContext } from './ai/pageText'
-import { readingMinutes, SKILL_COMMAND, snoozeHost, MAX_MENTIONED_TABS, AI_COMMAND, isSiteFont, localDay, siteFontOf, snoozeUntil, withSiteFont, VPN_PALETTE_IDS, ASK_COMMAND, MEDIA_SPEEDS, REPLY_STYLES } from '@scbrowser/shared'
+import { DOWNLOADS_POPUP, githubTarget, githubTask, remoteIsRepo, readingMinutes, SKILL_COMMAND, snoozeHost, MAX_MENTIONED_TABS, AI_COMMAND, isSiteFont, localDay, siteFontOf, snoozeUntil, withSiteFont, VPN_PALETTE_IDS, ASK_COMMAND, MEDIA_SPEEDS, REPLY_STYLES } from '@scbrowser/shared'
 import { pictureAt, pictureOfRegion } from './imageAsk'
 import { tabTextMatches } from './tabText'
 import { randomFillSync } from 'node:crypto'
@@ -10,7 +12,7 @@ import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readFile, writeFile } from 'node:fs/promises'
 import { READ_ALOUD, READ_ALOUD_WORLD } from './readAloud'
-import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeTheme, Notification, safeStorage, screen, shell, type Rectangle } from 'electron'
+import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, type Rectangle } from 'electron'
 import { NATIVE_THEME } from '@scbrowser/ui/native-theme'
 import iconPath from '../../build/icon.png?asset'
 import {
@@ -75,6 +77,8 @@ import { CoderCloud } from './ai/coderCloud'
 import { CoderServer } from './ai/coderServer'
 import { toggleLinkHints } from './linkHints'
 import { CoderGithub } from './ai/coderGithub'
+import { cloneRepo } from './ai/coderSetup'
+import { runGit } from './ai/coderGit'
 import { KvCoderTrust } from './ai/coderTrust'
 import type { BrowserCore, BrowserWindowHandle, Send, WindowOptions } from './browserCore'
 import { uniquePath } from './downloads'
@@ -229,6 +233,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       send('tabs:changed', snapshot)
       if (suggestFor && !tabs.shownBounds(suggestFor.contents)) closeSuggest()
       if (!isApp) core.saver.schedule()
+      core.forgetClosedSites()
       overlay.updateTabSearch(searchRowsEverywhere())
       // The padlock's panel follows the open tab: a new site closes it, a zoom or block count updates it.
       if (overlay.siteControlsOpen) overlay.updateSiteControls(siteControls())
@@ -236,6 +241,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       window.setTitle(isApp ? active?.title || APP_TITLE : `${active?.title ? `${active.title} — ` : ''}${APP_TITLE}`)
     },
     onTabCreated: (contents) => {
+      trackPageErrors(contents)
       attachShortcuts(contents, actions)
       attachPageMenu(contents, actions, window, (page, params) => extensions.menuItems(page, params))
       extensions.addTab(contents, window)
@@ -419,6 +425,27 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     toggleFullscreen: () => window.setFullScreen(!window.isFullScreen()),
     openPage: (page, part) => tabs.openInternal(`sc://${page}${part ? `/#${part}` : ''}`),
     openCode: () => tabs.openInternal('sc://assistant/?mode=code'),
+    openGithubInCode: () => void openGithubInCode(),
+    downloadsPanel: (anchor, started) => {
+      // A download starting in a window behind others doesn't throw a panel over what's in front.
+      if (started && !window.isFocused()) return
+      const x = Math.max(8, anchor.x + anchor.width - DOWNLOADS_POPUP.width)
+      overlay.toggleDownloads({ items: latestDownloads(), x, y: anchor.y + anchor.height + 6 }, started)
+    },
+    showQuietPermission: (requestId) => core.permissionService.unquiet(requestId),
+    setWindowControls: (shown) => {
+      if (controlsShown === shown) return
+      controlsShown = shown
+      syncTheme()
+    },
+    sendTargets: () => core.sync.devices(),
+    sendTabTo: (id, device) => {
+      const tab = tabs.snapshot().tabs.find((one) => one.id === id)
+      const target = core.sync.devices().find((one) => one.id === device)
+      if (!tab || !target) return
+      core.sync.sendTab(device, effectiveUrl(tab.url), tab.title)
+      notify(`Sent to ${target.name}. It opens there the next time it syncs.`)
+    },
     studyMenu: (x, y) => {
       const study = core.study
       if (!study) return notify('Private windows keep no focus timer')
@@ -656,6 +683,14 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       const host = siteOf(url)
       return !!host && settings.get().mutedSites.includes(host)
     },
+    sendToCode: (task) => {
+      ai.setPendingCode(task)
+      tabs.create('sc://assistant/?mode=code')
+    },
+    closedWithMouse: (title) => {
+      // A tab closed by its × or a middle click can come straight back, as with Ctrl Shift T.
+      if (settings.get().undoCloseToast) notify(title ? `Closed “${title.length > 28 ? `${title.slice(0, 27)}…` : title}”` : 'Tab closed', { label: 'Reopen', run: () => tabs.reopenClosed() })
+    },
     siteAwake: (url) => {
       const host = siteOf(url)
       return !!host && settings.get().awakeSites.includes(host)
@@ -713,7 +748,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
         { label: 'Do not disturb: hold them all', type: 'radio' as const, checked: quiet === 'always', click: () => settings.set({ notificationQuiet: 'always' }) },
         { type: 'separator' as const },
         { label: 'Clear the list', enabled: list.length > 0, click: () => core.notifications.clear() },
-        { label: 'Notification settings', click: () => actions.openPage('settings', 'privacy') }
+        { label: 'Notification settings', click: () => actions.openPage('settings', 'sites') }
       ]
     },
     popupsMenu: (x, y) => {
@@ -736,7 +771,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
             notify(`${host} can open pop-ups. Reload the page to let it try again`)
           }
         },
-        { label: 'Pop-up settings', click: () => actions.openPage('settings', 'privacy') }
+        { label: 'Pop-up settings', click: () => actions.openPage('settings', 'sites') }
       ]).popup({ window, x: Math.round(x), y: Math.round(y) })
     },
     mediaAction: (id, action) => {
@@ -1034,8 +1069,22 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     serverSettings: () => ({ host: settings.get().coderServer, push: settings.get().coderServerPush, sandbox: settings.get().coderSandbox })
   })
 
-  const showPermission = (prompt: PermissionPrompt | null) =>
-    overlay.setPermission(prompt && { prompt, x: tabs.page.x, y: tabs.page.y })
+  /** The newest downloads, for the panel under the toolbar's button. */
+  const latestDownloads = () => [...core.downloads.list()].sort((a, b) => b.startedAt - a.startedAt).slice(0, DOWNLOADS_POPUP.maxRows)
+  // The panel follows its downloads at most a few times a second, which is plenty for a progress bar.
+  let downloadsRefresh: ReturnType<typeof setTimeout> | null = null
+  const refreshDownloads = () => {
+    if (!overlay.downloadsOpen || downloadsRefresh) return
+    downloadsRefresh = setTimeout(() => {
+      downloadsRefresh = null
+      if (!window.isDestroyed()) overlay.updateDownloads(latestDownloads())
+    }, 300)
+  }
+  // A quiet request is a crossed bell in the address bar; the popup waits until it's pressed.
+  const showPermission = (prompt: PermissionPrompt | null) => {
+    overlay.setPermission(prompt && !prompt.quiet ? { prompt, x: tabs.page.x, y: tabs.page.y } : null)
+    send('permissions:quiet', prompt?.quiet ? { requestId: prompt.requestId, origin: prompt.origin } : null)
+  }
   const showAuth = (prompt: AuthPrompt | null) => {
     const { x, y, width } = tabs.page
     overlay.setAuth(prompt && { ...prompt, x: x + Math.max(0, (width - AUTH_POPUP.width) / 2), y: y + 48 })
@@ -1116,6 +1165,22 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       },
       onWorkspaceSave: saveWorkspace,
       onSiteAction: (action) => siteAction(action),
+      onDownloadsAction: (id, action) => {
+        core.downloads.act(id, action)
+        overlay.updateDownloads(latestDownloads())
+      },
+      onDownloadsAll: () => tabs.openInternal('sc://downloads'),
+      onDownloadsDrag: (id) => {
+        const info = core.downloads.list().find((download) => download.id === id)
+        if (!info || info.state !== 'completed' || !existsSync(info.path)) return
+        void app.getFileIcon(info.path, { size: 'normal' }).catch(() => null).then((icon) => {
+          if (!overlay.view.webContents.isDestroyed()) overlay.view.webContents.startDrag({ file: info.path, icon: icon && !icon.isEmpty() ? icon : nativeImage.createFromPath(iconPath) })
+        })
+      },
+      onDownloadsClear: () => {
+        core.downloads.clearFinished()
+        overlay.updateDownloads(latestDownloads())
+      },
       onWorkspaceRemove: (id) => {
         core.removeWorkspace(id)
       },
@@ -1256,6 +1321,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       site,
       host,
       secure: url.startsWith('https:'),
+      certificate: url.startsWith('https:') ? certificateOf(host) : null,
       tracking: current.trackingProtection === 'off' ? null : !privacy.isOff(host),
       blocked: active.blockedCount,
       blockedHosts: tabs.blockedHostsOf(active.id).slice(0, SITE_POPUP.maxBlockedRows),
@@ -1263,6 +1329,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       font: siteFontOf(current.siteCss[site] ?? ''),
       ai: !aiStore.disabledHosts().includes(host),
       forgetOnClose: current.forgetOnClose.includes(site),
+      forgetOnTabsClose: current.forgetOnTabsClose.includes(site),
       zoom: active.zoomPercent,
       url,
       qrOpen: siteQrOpen,
@@ -1298,6 +1365,16 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       x: Math.round(Math.max(8, Math.min(width - SITE_POPUP.width - 8, x))),
       y: Math.round(Math.max(8, Math.min(height - siteControlsHeight(state) - 8, y)))
     })
+    // What the site keeps, counted once the panel is up, so it opens at once.
+    const contents = tabs.active ? tabs.contentsFor(tabs.active.id) : undefined
+    if (contents && !contents.isDestroyed())
+      void contents.session.cookies
+        .get({ domain: state.site })
+        .then((cookies: Electron.Cookie[]) => {
+          const now = siteControls()
+          if (now && now.site === state.site) overlay.updateSiteControls({ ...now, cookies: cookies.length })
+        })
+        .catch(() => undefined)
   }
   /**
    * Summarise in a link preview: the previewed page's text goes to the side assistant with a request
@@ -1330,6 +1407,15 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     else if (action === 'forget-on-close') {
       const others = settings.get().forgetOnClose.filter((site) => site !== state.site)
       settings.set({ forgetOnClose: state.forgetOnClose ? others : [...others, state.site].sort() })
+    } else if (action.startsWith('forget:')) {
+      // One of the three: kept, forgotten as scTerra closes, or as its last tab closes.
+      const mode = action.slice('forget:'.length)
+      const { forgetOnClose, forgetOnTabsClose } = settings.get()
+      const without = (list: string[]) => list.filter((site) => site !== state.site)
+      settings.set({
+        forgetOnClose: mode === 'quit' ? [...without(forgetOnClose), state.site].sort() : without(forgetOnClose),
+        forgetOnTabsClose: mode === 'tabs' ? [...without(forgetOnTabsClose), state.site].sort() : without(forgetOnTabsClose)
+      })
     } else if (action === 'zoom-in' || action === 'zoom-out') tabs.zoomBy(active.id, action === 'zoom-in' ? 1 : -1)
     else if (action === 'zoom-reset') tabs.setZoom(active.id, 1)
     else if (action === 'blocked-toggle') siteBlockedOpen = !siteBlockedOpen
@@ -1382,7 +1468,7 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       return actions.forgetSite()
     } else if (action === 'settings') {
       overlay.closeSiteControls()
-      return actions.openPage('settings', 'privacy')
+      return actions.openPage('settings', 'sites')
     } else {
       core.services.permissions.revoke(new URL(effectiveUrl(active.url)).origin, action.slice('permission:'.length))
     }
@@ -1755,9 +1841,38 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       { label: 'Manage connections…', click: () => actions.openPage('vpn') }
     ]).popup({ window, x: Math.round(x), y: Math.round(y) })
   }
-  const notify = (text: string) => {
-    const { x, y, width } = tabs.page
-    overlay.showToast(text, x + width - TOAST_POPUP.width - TOAST_POPUP.inset, y + TOAST_POPUP.inset)
+  /**
+   * The GitHub repository, issue or pull request in the active tab, in Terra Code. A folder of a saved
+   * session (or the one open now) that's a clone of it is used; otherwise it's cloned where the person
+   * picks. The issue or pull request becomes the task.
+   */
+  async function openGithubInCode(): Promise<void> {
+    const active = tabs.active
+    const target = active ? githubTarget(active.url) : null
+    if (!active || !target) return
+    const task = githubTask(target, active.title)
+    const known = [...new Set([settings.get().coderFolder, ...core.services.chats.list().flatMap((chat) => (chat.folder ? [chat.folder] : []))].filter(Boolean))]
+    for (const folder of known) {
+      const remote = await runGit(folder, ['remote', 'get-url', 'origin'], 10_000).catch(() => ({ ok: false, out: '' }))
+      if (remote.ok && remoteIsRepo(remote.out, target.repo)) return handle.openCode(folder, task)
+    }
+    const picked = await dialog.showOpenDialog(window, { title: `${target.repo} isn’t on this computer yet. Where should it go?`, buttonLabel: 'Clone here', properties: ['openDirectory', 'createDirectory'] })
+    const parent = picked.canceled ? undefined : picked.filePaths[0]
+    if (!parent) return
+    const into = join(parent, target.repo.split('/')[1]!)
+    notify(`Cloning ${target.repo}…`)
+    try {
+      await cloneRepo(target.repo, into, await coderGithub.token().catch(() => null))
+    } catch (error) {
+      return notify(error instanceof Error ? error.message : 'Cloning failed')
+    }
+    handle.openCode(into, task)
+  }
+
+  const notify = (text: string, action?: { label: string; run: () => void }) => {
+    // Bottom right of the page, clear of the popups that open under the toolbar's buttons.
+    const { x, y, width, height } = tabs.page
+    overlay.showToast(text, x + width - TOAST_POPUP.width - TOAST_POPUP.inset * 2, y + height - TOAST_POPUP.height - TOAST_POPUP.inset * 2, action)
   }
   const runTask = async (working: string, task: () => Promise<string>) => {
     notify(working)
@@ -1907,7 +2022,12 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       tabs.setResizing(hidden)
       extensions.setPanelHidden(hidden, window)
     },
-    saved: () => ({ ...tabs.session(), bounds: window.getNormalBounds() })
+    saved: () => ({ ...tabs.session(), bounds: window.getNormalBounds() }),
+    refreshDownloads,
+    downloadFinished: (info) => {
+      if (overlay.downloadsOpen) return
+      notify(`Downloaded ${info.filename}`, { label: 'Open', run: () => core.downloads.act(info.id, 'open') })
+    }
   }
   core.add(handle)
   /** The intro runs edge to edge, with window controls to match its light or dark scene. */
@@ -1918,6 +2038,8 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     syncTheme()
   }
   let introActive = false
+  /** The window's own buttons, hidden while the toolbar is. */
+  let controlsShown = true
   const disposeIpc = registerIpc(chromeUi, {
     window,
     tabs,
@@ -2001,7 +2123,9 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     const intro = INTRO_COLORS[nativeTheme.shouldUseDarkColors ? 'dark' : 'light']
     window.setBackgroundColor(introActive ? intro.color : background)
     if (process.platform === 'darwin') return
-    window.setTitleBarOverlay({ ...(introActive ? intro : { color: background, symbolColor: foreground }), height: TABSTRIP_HEIGHT })
+    // With the toolbar hidden the buttons would sit over the page, so they go (the sidebar has its own).
+    // A height of 0 means "the system's own height" to Electron, so 1 pixel is as near to none as it takes.
+    window.setTitleBarOverlay({ ...(introActive ? intro : { color: background, symbolColor: foreground }), height: controlsShown || introActive ? TABSTRIP_HEIGHT : 1 })
   }
   nativeTheme.on('updated', syncTheme)
 

@@ -86,7 +86,7 @@ function QuickRead({ items, reload }: { items: ReadingItem[]; reload: () => void
   const timed = items.some((item) => (item.readAt === null || isHalfRead(item)) && typeof item.minutes === 'number')
   if (!timed) return null
   return (
-    <div className="flex h-6 items-center overflow-hidden rounded-sm border border-border">
+    <div className="flex h-7 items-center overflow-hidden rounded-md border border-border">
       <button
         type="button"
         disabled={!pick}
@@ -140,6 +140,8 @@ export function ReadingPage() {
   }
   return (
     <>
+      {items.length > 0 && (
+        <>
       <div className="flex items-center gap-1.5 text-xs">
         <div role="group" aria-label="Show" className="flex gap-0.5 rounded-md border border-border bg-surface p-[3px]">
         {(
@@ -153,7 +155,7 @@ export function ReadingPage() {
             type="button"
             aria-pressed={show === value}
             onClick={() => setShow(value)}
-            className={cx('flex h-6 items-center rounded-sm px-2.5 font-medium tabular-nums transition-colors', show === value ? 'bg-text text-surface' : 'text-text-muted hover:bg-surface-hover hover:text-text')}
+            className={cx('flex h-7 items-center rounded-sm px-2.5 font-medium tabular-nums transition-colors', show === value ? 'bg-text text-surface' : 'text-text-muted hover:bg-surface-hover hover:text-text')}
           >
             {label}
           </button>
@@ -169,7 +171,7 @@ export function ReadingPage() {
             disabled={waiting.length === 0}
             title="Sends each unread page's text to your AI, one at a time."
             onClick={() => void summariseAll()}
-            className="ml-auto flex h-6 items-center gap-1 rounded-sm border border-border px-2 text-text-muted hover:bg-surface-hover hover:text-text disabled:pointer-events-none disabled:opacity-50"
+            className="ml-auto flex h-7 items-center gap-1 rounded-md border border-border px-2.5 text-text-muted hover:bg-surface-hover hover:text-text disabled:pointer-events-none disabled:opacity-50"
           >
             <Sparkles aria-hidden size={11} strokeWidth={1.75} />
             Summarise unread{waiting.length > 0 ? ` (${waiting.length})` : ''}
@@ -181,12 +183,14 @@ export function ReadingPage() {
           disabled={unread.length === 0}
           title="Only titles, addresses and summaries go to the AI, not the pages."
           onClick={() => void api().invoke('reading:digest')}
-          className="flex h-6 items-center rounded-sm border border-border px-2 text-text-muted hover:bg-surface-hover hover:text-text disabled:pointer-events-none disabled:opacity-50"
+          className="flex h-7 items-center rounded-md border border-border px-2.5 text-text-muted hover:bg-surface-hover hover:text-text disabled:pointer-events-none disabled:opacity-50"
         >
           Digest of unread
         </button>
       </div>
       <p className="-mt-3 text-xs text-text-faint">Summarise sends that page's text to your AI. A digest sends only titles, addresses and summaries.</p>
+        </>
+      )}
       {items.length === 0 && <EmptyState icon={BookMarked} title="Nothing saved yet">Right-click a page and pick Add to reading list.</EmptyState>}
       {items.length > 0 && shown.length === 0 && <p className="text-text-muted">All read. Nice.</p>}
       <ul className="flex flex-col gap-2">

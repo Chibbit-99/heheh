@@ -140,6 +140,7 @@ test('bookmark folders nest, and deleting one keeps what was inside', async () =
   })
   await go(h, 'sc://bookmarks')
   const page = await h.page('sc://bookmarks')
+  await page.getByRole('button', { name: 'New folder' }).click()
   await page.getByRole('textbox', { name: 'New folder name' }).fill('Work')
   await page.getByRole('button', { name: 'Add folder' }).click()
   await page.getByRole('button', { name: 'Add a folder inside Work' }).click()
@@ -147,7 +148,8 @@ test('bookmark folders nest, and deleting one keeps what was inside', async () =
   await page.getByRole('textbox', { name: 'New folder inside Work' }).press('Enter')
   const inner = page.getByRole('region', { name: 'Reports' })
   await expect(page.getByRole('region', { name: 'Work' }).getByRole('region', { name: 'Reports' })).toBeVisible()
-  await page.getByRole('combobox', { name: 'Folder for Alpha' }).selectOption({ label: 'Work / Reports' })
+  await page.getByRole('button', { name: 'Folder for Alpha' }).click()
+  await page.getByRole('menuitemradio', { name: 'Work / Reports' }).click()
   await expect(inner.getByRole('link', { name: 'Alpha' })).toBeVisible()
 
   // Only top-level folders sit on the bar.
@@ -156,9 +158,12 @@ test('bookmark folders nest, and deleting one keeps what was inside', async () =
   await expect(bar.getByRole('button', { name: 'Reports' })).toHaveCount(0)
 
   // A folder can't be moved inside itself.
-  await expect(page.getByRole('combobox', { name: 'Move folder Work' }).getByRole('option')).toHaveCount(1)
+  await page.getByRole('button', { name: 'More for folder Work' }).click()
+  await expect(page.getByRole('menu', { name: 'Folder Work' }).getByRole('menuitemradio')).toHaveCount(1)
+  await page.keyboard.press('Escape')
 
-  await inner.getByRole('button', { name: 'Delete folder' }).click()
+  await inner.getByRole('button', { name: 'More for folder Reports' }).click()
+  await inner.getByRole('menuitem', { name: /Delete folder/ }).click()
   await expect(page.getByRole('region', { name: 'Work' }).getByRole('link', { name: 'Alpha' })).toBeVisible()
 })
 

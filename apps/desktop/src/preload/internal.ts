@@ -1,5 +1,5 @@
 import { contextBridge, ipcRenderer, type IpcRendererEvent } from 'electron'
-import { INTERNAL_COMMAND_CHANNELS, SIGN_IN_HOSTS, type AssistantEvent, type CoderEvent, type InternalBridge, type PagePrefs } from '@scbrowser/shared'
+import { INTERNAL_COMMAND_CHANNELS, SIGN_IN_HOSTS, type AssistantEvent, type CoderEvent, type InternalBridge, type PagePrefs, type TerminalEvent } from '@scbrowser/shared'
 import { holdAutoplay, middleClickScroll, mouseGestures } from './pageExtras'
 import { followTheme } from './theme'
 
@@ -25,6 +25,11 @@ if (location.protocol === 'sc:') {
       const wrapped = (_event: IpcRendererEvent, payload: CoderEvent) => listener(payload)
       ipcRenderer.on('coder:event', wrapped)
       return () => ipcRenderer.removeListener('coder:event', wrapped)
+    },
+    onTerminal: (listener) => {
+      const wrapped = (_event: IpcRendererEvent, payload: TerminalEvent) => listener(payload)
+      ipcRenderer.on('coder:terminal', wrapped)
+      return () => ipcRenderer.removeListener('coder:terminal', wrapped)
     }
   }
   contextBridge.exposeInMainWorld('scbInternal', bridge)

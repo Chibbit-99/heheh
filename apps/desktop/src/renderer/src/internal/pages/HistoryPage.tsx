@@ -1,4 +1,4 @@
-import { ChevronRight, History, X } from 'lucide-react'
+import { ChevronRight, History, Search, Sparkles, X } from 'lucide-react'
 import { useCallback, useEffect, useState } from 'react'
 import { Button, cx, IconButton, Input } from '@scbrowser/ui'
 import type { HistoryEntry } from '@scbrowser/shared'
@@ -56,59 +56,74 @@ export function HistoryPage() {
   const [openSites, setOpenSites] = useState<Set<string>>(new Set())
   // A search shows every match on its own; folding is for browsing a day.
   const folding = !query.trim()
+  // Two words or more read as a description, which the AI can search by.
+  const describing = query.trim().split(/\s+/).length >= 2
   const remove = (url: string) => void api().invoke('history:delete', url).then(load)
 
   return (
     <>
-      <div className="flex flex-wrap gap-2">
-        <Input
-          aria-label="Search history"
-          placeholder="Search, or describe a page you remember"
-          className="min-w-72 flex-[1_1_100%]"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-        />
-        <Button
-          disabled={query.trim().split(/\s+/).length < 2 || asking}
-          onClick={() => {
-            setAsking(true)
-            setNote(null)
-            void api()
-              .invoke('history:ask', query)
-              .then((found) => {
-                setAsking(false)
-                if (found) setEntries(found)
-                else setNote("Couldn't search with AI. Check AI settings.")
-              })
-          }}
-        >
-          {asking ? 'Searching…' : 'Ask AI'}
-        </Button>
-        <Button
-          title="A short recap of what you were doing yesterday, from page titles and addresses"
-          onClick={() => {
-            setNote(null)
-            void api()
-              .invoke('history:recap')
-              .then((started) => !started && setNote("There's nothing from yesterday to recap, or no AI model is chosen yet."))
-          }}
-        >
-          Recap yesterday
-        </Button>
-        <Button
-          title="A recap of the past seven days, grouped by theme, from page titles and addresses"
-          onClick={() => {
-            setNote(null)
-            void api()
-              .invoke('history:recap', 'week')
-              .then((started) => !started && setNote("There's nothing from the past week to recap, or no AI model is chosen yet."))
-          }}
-        >
-          Recap my week
-        </Button>
-        <ConfirmButton disabled={entries.length === 0} confirmLabel="Clear everything?" onConfirm={() => void api().invoke('history:clear').then(load)}>
-          Clear all
-        </ConfirmButton>
+      {/* The search, with Ask AI in it once there's a description to ask about; recaps quieter under it. */}
+      <div className="flex flex-col gap-2">
+        <div className="flex gap-2">
+          <label className="relative min-w-0 flex-1">
+            <Search aria-hidden size={15} strokeWidth={1.75} className="pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-faint" />
+            <Input aria-label="Search history" placeholder="Search, or describe a page you remember" className={cx('h-9 w-full pl-9', describing && 'pr-28')} value={query} onChange={(e) => setQuery(e.target.value)} />
+            {describing && (
+              <Button
+                size="sm"
+                disabled={asking}
+                className="absolute top-1/2 right-1 -translate-y-1/2"
+                title="Finds pages from a description, sending the model your words and dates, never your history"
+                onClick={() => {
+                  setAsking(true)
+                  setNote(null)
+                  void api()
+                    .invoke('history:ask', query)
+                    .then((found) => {
+                      setAsking(false)
+                      if (found) setEntries(found)
+                      else setNote("Couldn't search with AI. Check AI settings.")
+                    })
+                }}
+              >
+                <Sparkles aria-hidden size={12} strokeWidth={1.75} />
+                {asking ? 'Searching…' : 'Ask AI'}
+              </Button>
+            )}
+          </label>
+          <ConfirmButton className="h-9 shrink-0" disabled={entries.length === 0} confirmLabel="Clear everything?" onConfirm={() => void api().invoke('history:clear').then(load)}>
+            Clear all
+          </ConfirmButton>
+        </div>
+        <div className="flex flex-wrap items-center gap-1">
+          <span className="px-1 text-xs text-text-faint">Recap with AI</span>
+          <Button
+            size="sm"
+            variant="ghost"
+            title="A short recap of what you were doing yesterday, from page titles and addresses"
+            onClick={() => {
+              setNote(null)
+              void api()
+                .invoke('history:recap')
+                .then((started) => !started && setNote("There's nothing from yesterday to recap, or no AI model is chosen yet."))
+            }}
+          >
+            Recap yesterday
+          </Button>
+          <Button
+            size="sm"
+            variant="ghost"
+            title="A recap of the past seven days, grouped by theme, from page titles and addresses"
+            onClick={() => {
+              setNote(null)
+              void api()
+                .invoke('history:recap', 'week')
+                .then((started) => !started && setNote("There's nothing from the past week to recap, or no AI model is chosen yet."))
+            }}
+          >
+            Recap my week
+          </Button>
+        </div>
       </div>
       {note && (
         <p role="alert" className="text-danger">

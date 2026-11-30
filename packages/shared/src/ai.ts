@@ -153,6 +153,8 @@ export interface AssistantRequest {
   selection: string | null
   /** Searches the web for the message first, and sends the top results' text with it. */
   webSearch?: boolean
+  /** The project the chat is in: its instructions and files go with the message. */
+  projectId?: string
 }
 
 /** Shared with the one page budget, so more tabs means less of each. */
@@ -205,6 +207,8 @@ export interface ChatSummary {
   archived?: boolean
   /** A name the person gave it, shown as its title in place of its first message. */
   name?: string
+  /** The project it's in, by id. */
+  project?: string
 }
 
 export interface SavedChat extends ChatSummary {

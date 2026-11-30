@@ -149,7 +149,7 @@ test('extensions load, run on pages, stay after a restart and can be removed', a
   await h.close()
 
   h = await launch(h.profile)
-  await go(h, 'sc://settings/#ai')
+  await go(h, 'sc://settings/#extensions')
   const settings = await h.page('sc://settings')
   const section = settings.getByRole('region', { name: 'Extensions' })
   await expect(section.getByText('Test extension')).toBeVisible()

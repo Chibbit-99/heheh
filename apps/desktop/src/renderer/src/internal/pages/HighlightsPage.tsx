@@ -58,6 +58,9 @@ export function HighlightsPage() {
 
   return (
     <>
+      {/* Searching and the AI's tools only once there's something to use them on. */}
+      {highlights.length > 0 && (
+        <>
       <div className="flex gap-2">
         <Input aria-label="Search highlights" placeholder="Search highlights and notes" className="flex-1" value={query} onChange={(e) => setQuery(e.target.value)} />
         <Button disabled={shown.length === 0} onClick={() => report(shown.map((highlight) => highlight.id))}>
@@ -94,6 +97,8 @@ export function HighlightsPage() {
         )}
       </div>
       <p className="text-xs text-text-faint">Only your highlighted words and notes go to the AI for a report, not the rest of the pages.</p>
+        </>
+      )}
       {highlights.length === 0 && <EmptyState icon={Highlighter} title="Nothing highlighted yet">Select some words on a page, right-click and pick Highlight. They’ll be marked whenever you come back.</EmptyState>}
       {highlights.length > 0 && shown.length === 0 && <NoMatches />}
       {[...pages].map(([url, marks]) => (

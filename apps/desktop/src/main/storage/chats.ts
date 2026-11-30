@@ -16,6 +16,8 @@ export class ChatsRepo {
   private readonly getQuery: StatementSync
   private readonly deleteOne: StatementSync
   private readonly deleteAll: StatementSync
+  private readonly codeMatching: StatementSync
+  private readonly chatsMatching: StatementSync
 
   constructor(db: DatabaseSync) {
     this.upsert = db.prepare(`INSERT OR REPLACE INTO chats (id, title, turns, updated_at) VALUES (?, ?, ?, ?)`)
@@ -24,6 +26,9 @@ export class ChatsRepo {
     this.getQuery = db.prepare(`SELECT id, title, turns, updated_at FROM chats WHERE id = ?`)
     this.deleteOne = db.prepare(`DELETE FROM chats WHERE id = ?`)
     this.deleteAll = db.prepare(`DELETE FROM chats`)
+    // Narrowed by one word in SQL first, so only sessions that might match are read in full.
+    this.chatsMatching = db.prepare(`SELECT id, turns FROM chats WHERE id NOT LIKE '${CODE_CHAT_PREFIX}%' AND instr(lower(turns), ?) > 0 ORDER BY updated_at DESC LIMIT 200`)
+    this.codeMatching = db.prepare(`SELECT id, title, turns, updated_at FROM chats WHERE id LIKE '${CODE_CHAT_PREFIX}%' AND instr(lower(turns), ?) > 0 ORDER BY updated_at DESC LIMIT 60`)
   }
 
   save(id: string, turns: SavedTurn[], now = Date.now()): void {
@@ -43,6 +48,33 @@ export class ChatsRepo {
     if (!id.startsWith(CODE_CHAT_PREFIX)) return null
     const row = this.getQuery.get(id) as (Row & { turns: string }) | undefined
     return row ? (JSON.parse(row.turns) as { folder: string; data: string }) : null
+  }
+
+  /** Chats (not Terra Code's) whose messages hold every word of the search, by id, newest first. */
+  search(query: string): string[] {
+    const words = query.toLowerCase().split(/\s+/).filter((word) => word.length >= 2).slice(0, 8)
+    if (words.length === 0) return []
+    const longest = [...words].sort((a, b) => b.length - a.length)[0]!
+    return (this.chatsMatching.all(longest) as unknown as { id: string; turns: string }[]).flatMap((row) => {
+      try {
+        const said = (JSON.parse(row.turns) as SavedTurn[]).map((turn) => turn.content).join('\n').toLowerCase()
+        return words.every((word) => said.includes(word)) ? [row.id] : []
+      } catch {
+        return []
+      }
+    })
+  }
+
+  /** Terra Code sessions whose saved screen holds `word`, in one folder or all, with that screen. */
+  codeContaining(word: string, folder: string | null): { id: string; title: string; updatedAt: number; data: string }[] {
+    return (this.codeMatching.all(word.toLowerCase()) as unknown as (Row & { turns: string })[]).flatMap((row) => {
+      try {
+        const saved = JSON.parse(row.turns) as { folder: string; data: string }
+        return folder && saved.folder !== folder ? [] : [{ id: row.id, title: row.title, updatedAt: row.updated_at, data: saved.data }]
+      } catch {
+        return []
+      }
+    })
   }
 
   list(): ChatSummary[] {

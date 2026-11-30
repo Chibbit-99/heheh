@@ -31,7 +31,7 @@ function Row({ icon: Icon, label, value, title, onClick }: { icon: LucideIcon; l
       {value !== undefined && <span className="shrink-0 text-text-muted tabular-nums">{value}</span>}
     </>
   )
-  const style = 'flex h-6.5 min-w-0 items-center gap-2 rounded-md px-1 -mx-1 text-xs'
+  const style = 'flex h-7 min-w-0 items-center gap-2 rounded-md px-1 -mx-1 text-xs'
   return onClick ? (
     <button type="button" title={title} onClick={onClick} className={cx(style, 'transition-colors hover:bg-surface-hover')}>
       {body}
@@ -177,11 +177,14 @@ export interface SessionPanelProps {
   onOpenFile: (path: string) => void
   /** Attaches a project file to the message being written. */
   onAttach: (path: string) => void
+  /** Files sent with every message, and pinning or unpinning one. */
+  pins: string[]
+  onPin: (path: string) => void
 }
 
 /** Beside the conversation, as in Claude: where it's working, how full its memory is, and what it's doing. */
 export function SessionPanel(props: SessionPanelProps) {
-  const { sessionId, status, worktree, mode, onMode, model, onModel, modelName, providerName, effort, onEffort, prefs, onPrefs, state, tab, onTab, settingsFocus, onSetupChanged, onClose, onOpenFolder, onReview, onCommit, onCompact, onStopJob, onTodo, onParallel, where, onWhere, cloudPr, onCloudPr, onOpenSettings, onOpenFile, onAttach } = props
+  const { sessionId, status, worktree, mode, onMode, model, onModel, modelName, providerName, effort, onEffort, prefs, onPrefs, state, tab, onTab, settingsFocus, onSetupChanged, onClose, onOpenFolder, onReview, onCommit, onCompact, onStopJob, onTodo, onParallel, where, onWhere, cloudPr, onCloudPr, onOpenSettings, onOpenFile, onAttach, pins, onPin } = props
   const github = useGithubStatus()
   const blocker = cloudBlocker(status, github.status, prefs?.coderGithub)
   const { context, todo, agents, jobs, changes, items, working, runStartedAt, lastRunMs } = state
@@ -229,7 +232,7 @@ export function SessionPanel(props: SessionPanelProps) {
               role="tab"
               aria-selected={tab === name}
               onClick={() => onTab(name)}
-              className={cx('h-6.5 rounded-md px-2 text-xs transition-colors', tab === name ? 'bg-surface-hover font-medium text-text' : 'text-text-muted hover:text-text')}
+              className={cx('h-7 rounded-md px-2.5 text-xs transition-colors', tab === name ? 'bg-surface-active font-medium text-text' : 'text-text-muted hover:bg-surface-hover hover:text-text')}
             >
               {name === 'session' ? 'Session' : name === 'files' ? 'Files' : 'Settings'}
             </button>
@@ -247,7 +250,7 @@ export function SessionPanel(props: SessionPanelProps) {
       </div>
       <div className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto">
         {tab === 'files' && status.folder ? (
-          <FilesTab sessionId={sessionId} changes={changes} onAttach={onAttach} onOpenFile={onOpenFile} />
+          <FilesTab sessionId={sessionId} changes={changes} pins={pins} onPin={onPin} onAttach={onAttach} onOpenFile={onOpenFile} />
         ) : tab === 'settings' ? (
           <SettingsTab prefs={prefs} onPrefs={onPrefs} mode={mode} onMode={onMode} effort={effort} onEffort={onEffort} sandboxAvailable={status.sandboxAvailable} devContainer={!!status.devContainer} focus={settingsFocus} onSetupChanged={onSetupChanged} github={github} />
         ) : (
@@ -401,7 +404,7 @@ export function SessionPanel(props: SessionPanelProps) {
             <Section title="Background" aside={`${running.length} running`}>
               <ul className="flex flex-col gap-1">
                 {running.map((job) => (
-                  <li key={job.id} className="group flex h-6.5 min-w-0 items-center gap-2 text-xs">
+                  <li key={job.id} className="group flex h-7 min-w-0 items-center gap-2 text-xs">
                     <span aria-hidden className="size-1.5 shrink-0 animate-pulse rounded-full bg-accent" />
                     <code className="min-w-0 flex-1 truncate font-mono text-2xs">{job.command}</code>
                     <IconButton size="sm" label={`Stop ${job.command}`} onClick={() => onStopJob(job.id)}>
@@ -428,7 +431,7 @@ export function SessionPanel(props: SessionPanelProps) {
                   const Icon = STATUS_ICONS[file.status]
                   return (
                     <li key={file.path} className="group flex min-w-0 items-center">
-                      <button type="button" onClick={() => onReview(file.path)} title={file.path} className="flex h-6.5 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left text-xs transition-colors hover:bg-surface-hover">
+                      <button type="button" onClick={() => onReview(file.path)} title={file.path} className="flex h-7 min-w-0 flex-1 items-center gap-2 rounded-md px-1 text-left text-xs transition-colors hover:bg-surface-hover">
                         <Icon aria-label={file.status} size={13} strokeWidth={1.75} className={cx('shrink-0', file.status === 'created' ? 'text-success' : file.status === 'deleted' ? 'text-danger' : 'text-text-faint')} />
                         <span dir="rtl" className="min-w-0 flex-1 truncate text-left font-mono text-2xs">
                           {file.path}

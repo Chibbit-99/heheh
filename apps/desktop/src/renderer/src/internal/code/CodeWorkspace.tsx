@@ -29,6 +29,16 @@ import {
   Minus,
   MoreHorizontal,
   PenLine,
+  Command,
+  CircleDot,
+  SlidersHorizontal,
+  Shield,
+  Cpu,
+  Brain,
+  LayoutGrid,
+  Keyboard,
+  Columns2,
+  Pin,
   RotateCcw,
   FileCode,
   Move,
@@ -49,7 +59,7 @@ import {
   type LucideIcon
 } from 'lucide-react'
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { Button, Checkbox, cx, IconButton, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Notice, Spinner, Textarea } from '@scbrowser/ui'
+import { Button, Checkbox, cx, IconButton, Input, Menu, MenuItem, MenuLabel, MenuSeparator, Notice, Segmented, Spinner, Textarea } from '@scbrowser/ui'
 import {
   CODE_CHAT_PREFIX,
   CODER_BUILTIN_COMMANDS,
@@ -86,19 +96,24 @@ import {
   type CoderToolName,
   type CoderWorktree,
   type CoderGitState,
+  type ChatSummary,
+  isCodeChat,
   WHATS_NEW,
   parseTestRun,
-  type TestRun
+  type TestRun,
+  type MessageHit
 } from '@scbrowser/shared'
 import { api } from '../api'
 import { ReplyMarkdown, Thinking } from '../../shared/ReplyContent'
 import { AiNetworkHelp } from '../../shared/AiNetworkHelp'
 import { applyEvent, emptyState, savedItems, sessionHtml, sessionMarkdown, shortDuration, shortTokens, type CodeState, type Item } from './codeState'
 import { AgentCard, Checklist, CONTEXT_SHADES, CopyButton, ReasoningBlock, useElapsed } from './CodeParts'
-import { Composer, effortLabel, ModelRows, type ModelPick, type SendPayload } from './Composer'
+import { Composer, effortLabel, MODES, ModelRows, type ModelPick, type SendPayload } from './Composer'
 import { SessionPanel, type CodeWhere, type PanelTab } from './SessionPanel'
 import { CloudCard } from './CloudCard'
-import { CloneCard, CloneIcon, SetupCard } from './ProjectStart'
+import { TerminalDrawer } from './TerminalDrawer'
+import { CodePalette, type PaletteEntry } from './CodePalette'
+import { CloneCard, CloneIcon, IssuePicker, issueTask, SetupCard } from './ProjectStart'
 import { GithubStartLine } from './GithubSettings'
 import { QuestionCard } from '../../shared/QuestionCard'
 import { BranchCard, ConflictBar, GitMenu, MergeCard, PullRequestCard, useGitState, type GitAction } from './GitBar'
@@ -262,6 +277,10 @@ const TENSES: Record<string, [string, string]> = {
 }
 
 /** "Run npm test" as "Running npm test" or "Ran npm test"; anything it doesn't know stays as it is. */
+/** The palette's search through what was said in this project's saved sessions. */
+const searchSessionMessages = (query: string) => api().invoke('coder:search-messages', query)
+const openMessageHit = (hit: MessageHit) => (location.href = `sc://assistant/?chat=${encodeURIComponent(hit.chatId)}`)
+
 export function stepWords(summary: string, running: boolean): [string, string] {
   const [verb, rest] = splitSummary(summary)
   const tenses = TENSES[verb]
@@ -718,6 +737,46 @@ function DiffRows({ rows, startLine, path, comments, onComment, onRemove }: { ro
   )
 }
 
+/** A change's lines in two columns, before and after, for wide windows. Comments are in the other view. */
+function SplitRows({ rows, startLine }: { rows: string[]; startLine: number }) {
+  const lead = rows.findIndex((row) => row.startsWith('- ') || row.startsWith('+ '))
+  let line = Math.max(1, startLine - Math.max(0, lead))
+  const pairs: { left: string | null; right: string | null; at: number | null; changed: boolean }[] = []
+  for (let i = 0; i < rows.length; ) {
+    const row = rows[i]!
+    if (row.startsWith('- ') || row.startsWith('+ ')) {
+      const removed: string[] = []
+      const added: string[] = []
+      while (i < rows.length && rows[i]!.startsWith('- ')) removed.push(rows[i++]!.slice(2))
+      while (i < rows.length && rows[i]!.startsWith('+ ')) added.push(rows[i++]!.slice(2))
+      for (let k = 0; k < Math.max(removed.length, added.length); k++) pairs.push({ left: removed[k] ?? null, right: added[k] ?? null, at: k < added.length ? line++ : null, changed: true })
+      continue
+    }
+    i++
+    if (row.startsWith('@@')) pairs.push({ left: row, right: row, at: null, changed: false })
+    else pairs.push({ left: row.slice(2), right: row.slice(2), at: line++, changed: false })
+  }
+  const cell = (text: string | null, tone: 'removed' | 'added' | null) =>
+    text === null ? <span className="block min-h-[1.5em] bg-[repeating-linear-gradient(135deg,transparent_0_4px,var(--sc-border)_4px_5px)] opacity-60" /> : <span className={cx('block min-h-[1.5em] px-2.5 whitespace-pre', tone === 'removed' && 'bg-danger/10 text-danger', tone === 'added' && 'bg-success/10 text-success', !tone && 'text-text-muted')}>{text || ' '}</span>
+  return (
+    <div aria-label="Side by side" className="sc-scroll-quiet grid grid-cols-2 overflow-x-auto bg-bg py-1 font-mono text-2xs leading-normal select-text">
+      <div className="min-w-0 border-r border-border">
+        {pairs.map((pair, i) => (
+          <div key={i}>{cell(pair.left, pair.changed && pair.left !== null ? 'removed' : null)}</div>
+        ))}
+      </div>
+      <div className="min-w-0">
+        {pairs.map((pair, i) => (
+          <div key={i} className="flex">
+            <span aria-hidden className="w-9 shrink-0 pr-2 text-right text-text-faint select-none">{pair.at ?? ''}</span>
+            <div className="min-w-0 flex-1">{cell(pair.right, pair.changed && pair.right !== null ? 'added' : null)}</div>
+          </div>
+        ))}
+      </div>
+    </div>
+  )
+}
+
 function HunkView({ hunk, busy, onDecide, children }: { hunk: CoderHunk; busy: boolean; onDecide: (decision: CoderDecision) => void; children: ReactNode }) {
   return (
     <div className="overflow-hidden rounded-md border border-border">
@@ -746,6 +805,22 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
   const [review, setReview] = useState<CoderReview | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [confirming, setConfirming] = useState(false)
+  // Two columns, before and after, remembered between reviews.
+  const [split, setSplitState] = useState(() => {
+    try {
+      return localStorage.getItem('terra-code:split-diff') === '1'
+    } catch {
+      return false
+    }
+  })
+  const setSplit = (next: boolean) => {
+    setSplitState(next)
+    try {
+      localStorage.setItem('terra-code:split-diff', next ? '1' : '0')
+    } catch {
+      // It's kept for this review only.
+    }
+  }
   const path = files.some((file) => file.path === chosen) ? chosen : (files[0]?.path ?? null)
   useEffect(() => {
     if (!files.length) onClose()
@@ -856,6 +931,8 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
           <span title={path ?? undefined} className="min-w-0 flex-1 truncate px-1.5 font-mono text-xs">
             {path}
           </span>
+          <Segmented label="Diff layout" size="sm" fill={false} value={split} options={[[false, 'Unified'], [true, 'Side by side']]} onChange={setSplit} />
+          <span aria-hidden className="mx-1 h-4 w-px bg-border" />
           <Button variant="ghost" size="sm" disabled={busy} onClick={() => decide(null, 'reject')}>
             Put back file
           </Button>
@@ -868,7 +945,7 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
           {error && <p className="text-xs text-danger">{error}</p>}
           {review?.binary && <p className="text-sm text-text-muted">This file isn’t text, so there’s nothing to show. You can still keep it or put it back.</p>}
           {review?.hunks.map((hunk) => {
-            const rows = <DiffRows rows={hunk.rows} startLine={hunk.line} path={review.path} comments={comments} onComment={addComment} onRemove={removeComment} />
+            const rows = split ? <SplitRows rows={hunk.rows} startLine={hunk.line} /> : <DiffRows rows={hunk.rows} startLine={hunk.line} path={review.path} comments={comments} onComment={addComment} onRemove={removeComment} />
             return review.whole ? (
               <div key={hunk.id} className="overflow-hidden rounded-md border border-border">
                 {rows}
@@ -879,7 +956,7 @@ function ReviewScreen({ session, files, busy, focus, onChange, onClose, onSendCo
               </HunkView>
             )
           })}
-          {!busy && review && !review.binary && comments.length === 0 && <p className="text-2xs text-text-faint">Hover a line and press + to leave Terra Code a comment on it.</p>}
+          {!busy && review && !review.binary && comments.length === 0 && <p className="text-2xs text-text-faint">{split ? 'Comments on lines are in the unified view.' : 'Hover a line and press + to leave Terra Code a comment on it.'}</p>}
         </div>
         {comments.length > 0 && (
           <div className="flex shrink-0 items-center gap-2 border-t border-border px-4 py-2">
@@ -1045,6 +1122,10 @@ export interface CodeWorkspaceProps {
   onShowSessions?: () => void
   /** The name the person gave this session, shown in the bar in place of its first message. */
   name?: string | null
+  /** Saved chats, for the command palette's sessions. */
+  sessions?: ChatSummary[]
+  /** Shows every session as a board. */
+  onShowBoard?: () => void
 }
 
 interface SavedData {
@@ -1157,9 +1238,17 @@ function ContextCard({ breakdown }: { breakdown: CoderContextBreakdown }) {
 }
 
 /** Terra Code (beta): a model works on files in one folder, and asks before changing anything. */
-export function CodeWorkspace({ chat = null, onChat, initialTask = null, onInitialTaskTaken, leading, onShowSessions, name = null }: CodeWorkspaceProps) {
+export function CodeWorkspace({ chat = null, onChat, initialTask = null, onInitialTaskTaken, leading, onShowSessions, name = null, sessions = [], onShowBoard }: CodeWorkspaceProps) {
   /** Whether the setup card is on the empty screen; the starters wait until it's done with. */
   const [setupShown, setSetupShown] = useState<boolean | null>(null)
+  const [paletteOpen, setPaletteOpen] = useState(false)
+  const [issuePicking, setIssuePicking] = useState(false)
+  /** Sessions already given a name by the quick model, so it's asked once each. */
+  const named = useRef(new Set<string>())
+  /** Asks the box to show its keys, from the palette or the More menu. */
+  const [keysRequest, setKeysRequest] = useState(0)
+  /** Files sent with every message, per project, kept between sessions. */
+  const [pins, setPinsState] = useState<string[]>([])
   /** A file the Files tab asked to attach to the message. */
   const [attachRequest, setAttachRequest] = useState<{ path: string; at: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
@@ -1193,6 +1282,8 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
   const [commands, setCommands] = useState<CoderExtension[]>([])
   const [worktree, setWorktree] = useState<CoderWorktree | null>(null)
   const [seed, setSeed] = useState<{ text: string; at: number } | null>(null)
+  /** The shell under the conversation (Ctrl `). */
+  const [terminalOpen, setTerminalOpen] = useState(false)
   const [modelMenu, setModelMenu] = useState(0)
   const [prefs, setPrefs] = useState<Settings | null>(null)
   /** Beside the conversation, remembered; floating over it on narrow screens, only when asked for. */
@@ -1853,7 +1944,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       )
   }
 
-  const send = ({ text, images, mentions }: SendPayload) => {
+  const send = ({ text, images, mentions, shown }: SendPayload) => {
     if (!status?.folder) return
     // A floating panel covers the conversation, and what's sent shows there.
     if (narrow) setFloatOpen(false)
@@ -1866,7 +1957,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       if (images.length) return note(`Pictures can’t go to ${where === 'server' ? 'your server' : 'the cloud'} yet. Send this one on this computer.`, true)
       return startCloud(task)
     }
-    if (!working) return start(task, { images, mentions })
+    if (!working) return start(task, { images, mentions, shown })
     // It reads this at its next step. If it has only just finished, this starts it again instead.
     setState((current) => ({ ...current, items: [...current.items, { kind: 'task', text: task }] }))
     void api()
@@ -1994,6 +2085,53 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
     return out
   }, [items, showReasoning])
 
+  // After a new session's first reply, the quick model gives it a short name, unless it has one.
+  const firstTaskText = items.find((item): item is Extract<Item, { kind: 'task' }> => item.kind === 'task')?.text ?? null
+  const taskCount = items.filter((item) => item.kind === 'task').length
+  useEffect(() => {
+    const id = session.current
+    if (working || name || taskCount !== 1 || !firstTaskText || prefs?.coderAutoName === false || !status?.ready || named.current.has(id)) return
+    if (!items.some((item) => item.kind === 'text')) return
+    named.current.add(id)
+    void api()
+      .invoke('coder:suggest-name', firstTaskText)
+      .then((suggested) => (suggested ? api().invoke('chats:flag', id, { name: suggested }).then(() => onChatRef.current?.(id)) : undefined))
+      .catch(() => undefined)
+  }, [working, name, taskCount, firstTaskText, prefs?.coderAutoName, status?.ready, items])
+
+  // Pinned files belong to the project, and come back with it.
+  const pinsKey = status?.folder ? `terra-code:pins:${status.folder}` : null
+  useEffect(() => {
+    try {
+      setPinsState(pinsKey ? (JSON.parse(localStorage.getItem(pinsKey) ?? '[]') as string[]).filter((one) => typeof one === 'string').slice(0, 6) : [])
+    } catch {
+      setPinsState([])
+    }
+  }, [pinsKey])
+  const setPins = (next: string[]) => {
+    setPinsState(next)
+    try {
+      if (pinsKey) localStorage.setItem(pinsKey, JSON.stringify(next))
+    } catch {
+      // They stay for this visit.
+    }
+  }
+  // Ctrl Shift P opens the command palette from anywhere on the page, and Ctrl ` the terminal, as in editors.
+  useEffect(() => {
+    const open = (event: KeyboardEvent) => {
+      if ((event.ctrlKey || event.metaKey) && event.shiftKey && event.key.toLowerCase() === 'p') {
+        event.preventDefault()
+        setPaletteOpen(true)
+      }
+      if (event.ctrlKey && !event.shiftKey && event.code === 'Backquote') {
+        event.preventDefault()
+        setTerminalOpen((open) => !open)
+      }
+    }
+    addEventListener('keydown', open)
+    return () => removeEventListener('keydown', open)
+  }, [])
+
   if (statusError) return <p className="p-6 text-sm text-danger">{statusError}</p>
   if (!status) return null
   const waiting = items.some((item) => (item.kind === 'approval' && item.answer === null) || (item.kind === 'question' && item.answers === undefined))
@@ -2033,6 +2171,31 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
   // The panel shows the checklist itself, so above the box it only shows while the panel is closed.
   const strip = !panelBeside && !panelFloating
 
+  const paletteEntries: PaletteEntry[] = [
+    { id: 'new', group: 'Session', label: 'New session', icon: Plus, run: newSession },
+    { id: 'board', group: 'Session', label: 'All sessions', hint: 'as a board', icon: LayoutGrid, disabled: !onShowBoard, run: () => onShowBoard?.() },
+    { id: 'rename', group: 'Session', label: 'Rename this session', icon: PenLine, disabled: !title, run: () => setRenaming(true) },
+    { id: 'review', group: 'Session', label: 'Review changes', hint: `${changes.length} ${changes.length === 1 ? 'file' : 'files'}`, icon: FileSearch, disabled: changes.length === 0, run: () => openReview(null) },
+    { id: 'commit', group: 'Session', label: 'Commit', icon: GitCommitHorizontal, disabled: changes.length === 0 || !(status.git || worktree) || working, run: () => setCommitting(true) },
+    { id: 'panel', group: 'Session', label: shown ? 'Hide the session panel' : 'Show the session panel', icon: PanelRight, disabled: screen !== 'log', run: () => togglePanel() },
+    { id: 'terminal', group: 'Session', label: terminalOpen ? 'Close the terminal' : 'Open a terminal', hint: 'in the project folder', icon: SquareTerminal, keys: 'Ctrl `', disabled: !status.folder, run: () => setTerminalOpen(!terminalOpen) },
+    { id: 'files', group: 'Session', label: 'Files', hint: 'attach or pin a project file', icon: FolderTree, run: () => (setPanelTab('files'), togglePanel(true)) },
+    { id: 'settings', group: 'Session', label: 'Terra Code settings', icon: SlidersHorizontal, run: () => openSettings(null) },
+    { id: 'compact', group: 'Session', label: 'Compact the conversation', icon: Minus, disabled: items.length === 0 || working, run: compactNow },
+    { id: 'context', group: 'Session', label: 'What fills the model’s memory', icon: Braces, run: () => void command('/context') },
+    { id: 'doctor', group: 'Session', label: 'Check Terra Code’s setup', icon: Stethoscope, run: () => void command('/doctor') },
+    { id: 'md', group: 'Session', label: 'Save as Markdown', icon: Download, disabled: items.length === 0, run: () => exportSession('md') },
+    { id: 'html', group: 'Session', label: 'Save as a page', icon: FileCode, disabled: items.length === 0, run: () => exportSession('html') },
+    { id: 'keys', group: 'Session', label: 'Keyboard shortcuts', icon: Keyboard, keys: '?', run: () => setKeysRequest((count) => count + 1) },
+    ...MODES.map((option) => ({ id: `mode:${option.id}`, group: 'Mode', label: `${option.label}${option.id === mode ? ' (now)' : ''}`, hint: option.hint, icon: Shield, run: () => chooseMode(option.id) })),
+    { id: 'model', group: 'Model', label: 'Choose the model', hint: modelName, icon: Cpu, run: () => setModelMenu((count) => count + 1) },
+    ...[null, ...CODER_EFFORTS.map((option) => option.id)].map((level) => ({ id: `effort:${level ?? 'auto'}`, group: 'Model', label: `Thinking: ${effortLabel(level)}${level === effort ? ' (now)' : ''}`, icon: Brain, run: () => chooseEffort(level) })),
+    ...sessions
+      .filter((other) => isCodeChat(other.id) && !other.archived && other.id !== session.current)
+      .sort((a, b) => b.updatedAt - a.updatedAt)
+      .slice(0, 30)
+      .map((other) => ({ id: `chat:${other.id}`, group: 'Sessions', label: other.name ?? other.title, hint: other.folder?.split(/[\\/]/).filter(Boolean).at(-1), icon: MessageSquare, run: () => (location.href = `sc://assistant/?chat=${encodeURIComponent(other.id)}`) }))
+  ]
   const controls = (
     <>
       <Button variant="ghost" onClick={pickFolder} title={status.folder ? `${status.folder}\nChoose another folder` : undefined} className="min-w-0 shrink! px-2">
@@ -2100,12 +2263,18 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
         </>
       )}
       <div className="ml-auto flex shrink-0 items-center gap-0.5">
+        <IconButton size="sm" label={terminalOpen ? 'Close the terminal' : 'Terminal'} shortcut="Ctrl `" aria-pressed={terminalOpen} disabled={!status.folder} onClick={() => setTerminalOpen(!terminalOpen)}>
+          <SquareTerminal size={14} strokeWidth={1.75} />
+        </IconButton>
         <IconButton size="sm" label="New session" onClick={newSession}>
           <Plus size={14} strokeWidth={1.75} />
         </IconButton>
         <BarMenu label="More" icon={<MoreHorizontal size={14} strokeWidth={1.75} />}>
           {(close) => (
             <>
+              <MenuItem icon={menuIcon(Command)} label="Command palette" hint="Every action, mode and session · Ctrl Shift P" onClick={() => (close(), setPaletteOpen(true))} />
+              {onShowBoard && <MenuItem icon={menuIcon(LayoutGrid)} label="All sessions" hint="A board of what’s working and what needs you" onClick={() => (close(), onShowBoard())} />}
+              <MenuSeparator />
               <MenuItem icon={menuIcon(PenLine)} label="Rename" disabled={!title} onClick={() => (close(), setRenaming(true))} />
               <MenuItem icon={menuIcon(GitBranch)} label="New session in a separate copy" hint="Its own git worktree, so sessions can run side by side" disabled={!status.git || !!worktree} onClick={() => (close(), separateCopy())} />
               <MenuItem icon={menuIcon(Copy)} label="Carry on in a copy" hint="This conversation, as a new chat" disabled={items.length === 0 || working} onClick={() => (close(), fork())} />
@@ -2167,11 +2336,14 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
       onOpenSettings={openSettings}
       onOpenFile={(path) => void api().invoke('coder:open-file', session.current, path, null).catch((error: Error) => note(cleanError(error.message), true))}
       onAttach={fromPanel((path: string) => setAttachRequest({ path, at: Date.now() }))}
+      pins={pins}
+      onPin={(path: string) => setPins(pins.includes(path) ? pins.filter((one) => one !== path) : [...pins, path].slice(-6))}
     />
   )
 
   return (
-    <div ref={rootRef} className="flex h-full min-w-0 flex-col">
+    <div ref={rootRef} className="relative flex h-full min-w-0 flex-col">
+      {paletteOpen && <CodePalette entries={paletteEntries} onClose={() => setPaletteOpen(false)} searchMessages={searchSessionMessages} onOpenMessage={openMessageHit} />}
       <div className="@container relative z-40 flex h-11 shrink-0 items-center gap-1.5 border-b border-border px-3">
         {leading}
         {controls}
@@ -2266,6 +2438,24 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
                     )}
                     {status.folder && !(status.ready && setupShown !== false) && <GithubStartLine folder={status.folder} onSetUp={() => openSettings('github')} />}
                     {status.folder && status.ready && <SetupCard folder={status.folder} onShown={setSetupShown} aside={<GithubStartLine folder={status.folder} onSetUp={() => openSettings('github')} />} onStart={(task, shown) => start(task, { shown })} />}
+                    {status.folder && status.ready && setupShown === false && status.git && (
+                      issuePicking ? (
+                        <IssuePicker
+                          session={session.current}
+                          onClose={() => setIssuePicking(false)}
+                          onConnect={() => openSettings('github')}
+                          onPick={(issue) => {
+                            setIssuePicking(false)
+                            start(issueTask(issue), { shown: `Work on issue #${issue.number}: ${issue.title}` })
+                          }}
+                        />
+                      ) : (
+                        <button type="button" onClick={() => setIssuePicking(true)} className="-mb-2 flex h-8 items-center gap-2 self-start rounded-md px-2 text-sm text-text-muted transition-colors hover:bg-surface-hover hover:text-text">
+                          <CircleDot aria-hidden size={14} strokeWidth={1.75} className="shrink-0" />
+                          Start from a GitHub issue
+                        </button>
+                      )
+                    )}
                     {status.folder && status.ready && setupShown === false && (
                       <div className="grid grid-cols-2 gap-2 max-[640px]:grid-cols-1">
                         {STARTERS.map((starter) => (
@@ -2306,7 +2496,8 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
                       return (
                         <div key={i} className="group/text relative text-sm select-text">
                           <ReplyMarkdown text={item.text} onOpenLink={(href) => void api().invoke('browser:open', href)} />
-                          <div className="absolute -bottom-1 left-0 flex translate-y-full opacity-0 transition-opacity group-hover/text:opacity-100 focus-within:opacity-100">
+                          {/* Over the reply's own corner, and only taking clicks while it shows, so it never sits on the next step. */}
+                          <div className="pointer-events-none absolute -top-1 right-0 flex rounded-md bg-bg opacity-0 transition-opacity group-hover/text:pointer-events-auto group-hover/text:opacity-100 focus-within:pointer-events-auto focus-within:opacity-100">
                             <CopyButton text={item.text} label="Copy reply" />
                           </div>
                         </div>
@@ -2453,6 +2644,9 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
               onSend={send}
               onStop={() => void api().invoke('coder:stop', session.current)}
               attach={attachRequest}
+              pins={pins}
+              onPins={setPins}
+              keysRequest={keysRequest}
               aside={
                 statusLine && (
                   <p aria-label="Status line" title={statusLine} className="max-w-[50%] min-w-0 truncate px-1 font-mono text-2xs text-text-faint">
@@ -2462,6 +2656,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
               }
             />
           </div>
+          {terminalOpen && status.folder && <TerminalDrawer key={status.folder} onClose={() => setTerminalOpen(false)} onSend={(text) => setSeed({ text, at: Date.now() })} />}
         </div>
 
         {panelBeside && <div className="w-76 shrink-0 border-l border-border">{panel}</div>}

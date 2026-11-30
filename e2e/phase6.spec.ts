@@ -42,9 +42,11 @@ test('the star edits the name, and bookmarks can be grouped and edited from the 
 
   await go(h, 'sc://bookmarks')
   const page = await h.page('sc://bookmarks')
+  await page.getByRole('button', { name: 'New folder' }).click()
   await page.getByRole('textbox', { name: 'New folder name' }).fill('Work')
   await page.getByRole('button', { name: 'Add folder' }).click()
-  await page.getByRole('combobox', { name: 'Folder for Renamed' }).selectOption({ label: 'Work' })
+  await page.getByRole('button', { name: 'Folder for Renamed' }).click()
+  await page.getByRole('menuitemradio', { name: 'Work' }).click()
   await expect(page.getByRole('region', { name: 'Work' }).getByText('Renamed')).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Work' })).toBeVisible()
   await expect(bar.getByRole('button', { name: 'Renamed' })).toHaveCount(0)
@@ -68,6 +70,7 @@ test('bookmarks drag along the bar and into a group', async () => {
   await expect(bar.getByRole('button')).toHaveText(['/two', '/one'])
 
   const page = await h.page('sc://bookmarks')
+  await page.getByRole('button', { name: 'New folder' }).click()
   await page.getByRole('textbox', { name: 'New folder name' }).fill('Work')
   await page.getByRole('button', { name: 'Add folder' }).click()
   await bar.getByRole('button', { name: '/one' }).dragTo(bar.getByRole('button', { name: 'Work' }))

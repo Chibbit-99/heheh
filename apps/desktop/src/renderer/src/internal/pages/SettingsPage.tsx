@@ -260,6 +260,7 @@ export function SettingsPage() {
   const shows = (id: SettingsGroupId) => filtering || group === id
   const props = { settings, update }
 
+  const shown = SETTINGS_GROUPS.find(({ id }) => id === group)!
   return (
     <div className="flex flex-col gap-8">
       <div className="flex gap-2">
@@ -278,12 +279,24 @@ export function SettingsPage() {
           ))}
         </Select>
       </div>
+      {/* Settings, then the page: one heading that says where you are, and a line on what's here. */}
+      <header className="-mb-2 flex flex-col gap-1">
+        <h1 className="text-2xs font-semibold tracking-[0.06em] text-text-faint uppercase">Settings</h1>
+        {filtering ? (
+          <p className="text-sm text-text-muted">{changedOnly && words.length === 0 ? 'Every setting you’ve changed, from all the pages.' : 'Matches from every page.'}</p>
+        ) : (
+          <>
+            <h2 className="text-display leading-[1.1] font-semibold tracking-[-0.035em] max-[720px]:text-xl">{shown.title}</h2>
+            <p className="text-sm text-text-muted">{shown.description}</p>
+          </>
+        )}
+      </header>
       <SearchProvider words={words} values={{ values: settings, changedOnly, reset }}>
         <div ref={results} data-settings-searching={filtering ? '' : undefined} className="flex flex-col gap-10">
           {SETTINGS_GROUPS.filter(({ id }) => shows(id)).map(({ id, title }) => {
             const Page = GROUP_PAGES[id]
             return (
-              <Group key={id} id={id} title={title}>
+              <Group key={id} id={id} title={title} titled={filtering}>
                 <Page {...props} />
               </Group>
             )
@@ -375,21 +388,6 @@ function AppearancePage({ settings, update }: { settings: Settings; update: Upda
           </RowSelect>
         </Row>
       </Section>
-      <Section title="Bookmarks">
-        <Row setting="bookmarksBar" label="Show bookmarks" keywords="bar favourites favorites">
-          <RowSelect aria-label="Show bookmarks bar" value={settings.bookmarksBar} onChange={(e) => update({ bookmarksBar: e.target.value as Settings['bookmarksBar'] })}>
-            <option value="always">Always</option>
-            <option value="new-tab">On new tabs</option>
-            <option value="bookmarks-page">Only on the bookmarks page</option>
-          </RowSelect>
-        </Row>
-        <Row setting="bookmarksLayout" label="Layout" hint={settings.bookmarksLayout === 'vertical' ? 'Icons and folders down the side, like Arc and Dia.' : 'A row under the toolbar.'} keywords="bar vertical horizontal side">
-          <RowSelect aria-label="Bookmarks layout" value={settings.bookmarksLayout} onChange={(e) => update({ bookmarksLayout: e.target.value as Settings['bookmarksLayout'] })}>
-            <option value="horizontal">Along the top</option>
-            <option value="vertical">Down the side</option>
-          </RowSelect>
-        </Row>
-      </Section>
       <Section title="New tab page">
         <Row label="Widgets, background and layout" keywords="wallpaper picture clock shortcuts">
           <Button onClick={() => open('sc://newtab/?customise=1')}>Customise</Button>
@@ -407,7 +405,7 @@ function AppearancePage({ settings, update }: { settings: Settings; update: Upda
 function TabsPage({ settings, update }: { settings: Settings; update: Update }) {
   return (
     <>
-      <Section title="Tabs">
+      <Section title="Layout" keywords="tabs sidebar">
         <Row setting="tabLayout" label="Tab layout" keywords="vertical horizontal side">
           <RowSelect aria-label="Tab layout" value={settings.tabLayout} onChange={(e) => update({ tabLayout: e.target.value as Settings['tabLayout'] })}>
             <option value="horizontal">Across the top</option>
@@ -417,6 +415,11 @@ function TabsPage({ settings, update }: { settings: Settings; update: Update }) 
         {settings.tabLayout === 'vertical' && (
           <Row setting="sidebarAutoHide" label="Hide the sidebar until the pointer reaches it" hint="The tabs slide out when the pointer touches the window's left edge, and tuck away again when it leaves, like Dia." keywords="auto hide sidebar reveal hover edge dia">
             <Switch label="Hide the sidebar until the pointer reaches it" checked={settings.sidebarAutoHide} onChange={(sidebarAutoHide) => update({ sidebarAutoHide })} />
+          </Row>
+        )}
+        {settings.tabLayout === 'vertical' && (
+          <Row setting="toolbarAutoHide" label="Hide the toolbar until needed" hint="The page gets the window's whole height. The toolbar comes down when the pointer reaches the top edge, or with Ctrl L, and the window's buttons move to the top of the sidebar." keywords="compact mode zen arc address bar full height hide toolbar">
+            <Switch label="Hide the toolbar until needed" checked={settings.toolbarAutoHide} onChange={(toolbarAutoHide) => update({ toolbarAutoHide })} />
           </Row>
         )}
         {settings.tabLayout === 'vertical' && (
@@ -435,12 +438,8 @@ function TabsPage({ settings, update }: { settings: Settings; update: Update }) 
         >
           <Switch label={settings.tabLayout === 'vertical' ? 'Focus timer in the sidebar' : 'Focus timer in the toolbar'} checked={settings.sidebarTimer} onChange={(sidebarTimer) => update({ sidebarTimer })} />
         </Row>
-        <Row setting="mediaControls" label="Now playing" hint={`When a tab you aren't looking at plays sound or video, a small control ${settings.tabLayout === 'vertical' ? 'under the tabs' : 'in the toolbar'} plays or pauses it, floats it or changes its speed.`} keywords="media music video player controls pause speed mini player">
-          <Switch label="Now playing" checked={settings.mediaControls} onChange={(mediaControls) => update({ mediaControls })} />
-        </Row>
-        <Row setting="autoPictureInPicture" label="Float videos when you switch tabs" hint="A playing video moves into picture in picture when you leave its tab, and back into the page when you return." keywords="picture in picture pip video float automatic">
-          <Switch label="Float videos when you switch tabs" checked={settings.autoPictureInPicture} onChange={(autoPictureInPicture) => update({ autoPictureInPicture })} />
-        </Row>
+      </Section>
+      <Section title="Tabs" description="Switching, closing and sleeping." keywords="tab">
         <Row setting="tabCycleOrder" label="Ctrl Tab goes through tabs" hint={settings.tabCycleOrder === 'recent' ? 'The tab you used last comes first, so Ctrl Tab flips between two. Keep Ctrl held and press Tab again to go further back.' : 'In the order they sit.'} keywords="switch cycle mru recent order">
           <RowSelect aria-label="Ctrl Tab goes through tabs" value={settings.tabCycleOrder} onChange={(e) => update({ tabCycleOrder: e.target.value as Settings['tabCycleOrder'] })}>
             <option value="strip">In order</option>
@@ -450,15 +449,42 @@ function TabsPage({ settings, update }: { settings: Settings; update: Update }) 
         <Row setting="tabPreviews" label="Page previews" hint="Resting the pointer on a tab shows a small picture of its page, taken when you last left it." keywords="hover card thumbnail picture image">
           <Switch label="Page previews" checked={settings.tabPreviews} onChange={(tabPreviews) => update({ tabPreviews })} />
         </Row>
+        <Row setting="undoCloseToast" label="Offer to reopen closed tabs" hint="A note with Reopen after you close a tab with its × or a middle click. Ctrl Shift T works either way." keywords="undo close restore toast">
+          <Switch label="Offer to reopen closed tabs" checked={settings.undoCloseToast} onChange={(undoCloseToast) => update({ undoCloseToast })} />
+        </Row>
         <Row setting="tabSleepButton" label="Sleep button on tabs" hint="A moon beside each tab's close button puts it to sleep, freeing its memory until you open it again.">
           <Switch label="Sleep button on tabs" checked={settings.tabSleepButton} onChange={(tabSleepButton) => update({ tabSleepButton })} />
         </Row>
+      </Section>
+      <Section title="Links and media" keywords="tabs open">
         <Row setting="linkPreview" label="Preview links with Shift-click" hint="Opens the link over the page, to read without making a tab. Open it as a tab from there if you want to keep it." keywords="peek">
           <Switch label="Preview links with Shift-click" checked={settings.linkPreview} onChange={(linkPreview) => update({ linkPreview })} />
         </Row>
         <Row setting="littleWindow" label="Little window for links from other apps" hint="A link from chat or mail opens in a small window of its own, so a quick look doesn’t add a tab. “Open in scTerra” moves it into the browser." keywords="little arc quick look external default browser">
           <Switch label="Little window for links from other apps" checked={settings.littleWindow} onChange={(littleWindow) => update({ littleWindow })} />
         </Row>
+        <Row setting="mediaControls" label="Now playing" hint={`When a tab you aren't looking at plays sound or video, a small control ${settings.tabLayout === 'vertical' ? 'under the tabs' : 'in the toolbar'} plays or pauses it, floats it or changes its speed.`} keywords="media music video player controls pause speed mini player">
+          <Switch label="Now playing" checked={settings.mediaControls} onChange={(mediaControls) => update({ mediaControls })} />
+        </Row>
+        <Row setting="autoPictureInPicture" label="Float videos when you switch tabs" hint="A playing video moves into picture in picture when you leave its tab, and back into the page when you return." keywords="picture in picture pip video float automatic">
+          <Switch label="Float videos when you switch tabs" checked={settings.autoPictureInPicture} onChange={(autoPictureInPicture) => update({ autoPictureInPicture })} />
+        </Row>
+      </Section>
+      <Section title="Bookmarks">
+        <Row setting="bookmarksBar" label="Show bookmarks" keywords="bar favourites favorites">
+          <RowSelect aria-label="Show bookmarks bar" value={settings.bookmarksBar} onChange={(e) => update({ bookmarksBar: e.target.value as Settings['bookmarksBar'] })}>
+            <option value="always">Always</option>
+            <option value="new-tab">On new tabs</option>
+            <option value="bookmarks-page">Only on the bookmarks page</option>
+          </RowSelect>
+        </Row>
+        <Row setting="bookmarksLayout" label="Layout" hint={settings.bookmarksLayout === 'vertical' ? 'Icons and folders down the side, like Arc and Dia.' : 'A row under the toolbar.'} keywords="bar vertical horizontal side">
+          <RowSelect aria-label="Bookmarks layout" value={settings.bookmarksLayout} onChange={(e) => update({ bookmarksLayout: e.target.value as Settings['bookmarksLayout'] })}>
+            <option value="horizontal">Along the top</option>
+            <option value="vertical">Down the side</option>
+          </RowSelect>
+        </Row>
+        <LinkRow label="Your bookmarks" hint="Folders, search, importing and tidying up." address="sc://bookmarks" keywords="manage organise folders import export" />
       </Section>
       <Section title="Toolbar">
         <Row setting="hiddenToolbarItems" label="Buttons" hint="Choose which to show." keywords={TOOLBAR_ITEMS.map((item) => item.name).join(' ')}>
@@ -483,7 +509,6 @@ function TabsPage({ settings, update }: { settings: Settings; update: Update }) 
         <Row setting="homeButton" label="Home button" hint="Beside Reload, to go to your home page." keywords="house start">
           <Switch label="Home button" checked={settings.homeButton} onChange={(homeButton) => update({ homeButton })} />
         </Row>
-
       </Section>
     </>
   )
@@ -515,6 +540,9 @@ function SearchPage({ settings, update }: { settings: Settings; update: Update }
             isOn={(id) => settings.suggestionSources.includes(id)}
             onToggle={(id, on) => update({ suggestionSources: on ? [...settings.suggestionSources, id] : settings.suggestionSources.filter((other) => other !== id) })}
           />
+        </Row>
+        <Row setting="fullAddresses" label="Always show full addresses" hint="Keep https:// and the whole path in the address bar, instead of just the site and page." keywords="url https www full address bar">
+          <Switch label="Always show full addresses" checked={settings.fullAddresses} onChange={(fullAddresses) => update({ fullAddresses })} />
         </Row>
         <Row setting="addressAutofill" label="Complete addresses as you type" hint="Fills in the rest of a site you've bookmarked, visited or have open. Backspace or Delete takes it away." keywords="autofill autocomplete inline complete omnibox">
           <Switch label="Complete addresses as you type" checked={settings.addressAutofill} onChange={(addressAutofill) => update({ addressAutofill })} />
@@ -777,7 +805,6 @@ function PerformancePage({ settings, update }: { settings: Settings; update: Upd
 }
 
 function PrivacyPage({ settings, update }: { settings: Settings; update: Update }) {
-  const [permissions, setPermissions] = useState<PermissionDecision[]>([])
   const [offHosts, setOffHosts] = useState<string[]>([])
   const [crashes, setCrashes] = useState<CrashEntry[]>([])
   const [drm, setDrm] = useState<DrmStatus | null>(null)
@@ -788,7 +815,6 @@ function PrivacyPage({ settings, update }: { settings: Settings; update: Update 
     return () => clearInterval(timer)
   }, [])
   useEffect(() => {
-    void api().invoke('permissions:list').then(setPermissions)
     void api().invoke('privacy:off-hosts').then(setOffHosts)
     void api().invoke('reports:list').then(setCrashes)
   }, [])
@@ -854,71 +880,15 @@ function PrivacyPage({ settings, update }: { settings: Settings; update: Update 
           <Switch label="Play protected content" checked={settings.protectedContent} onChange={(protectedContent) => update({ protectedContent })} />
         </Row>
       </Section>
-      <Section title="Notifications" description="Notifications from sites you allowed are listed under More, Notifications, shown or not. Held ones wait there." keywords="do not disturb dnd quiet focus alerts">
-        <Row setting="notificationQuiet" label="Hold notifications" hint="Held notifications never pop up; the site still thinks they were shown.">
-          <RowSelect aria-label="Hold notifications" value={settings.notificationQuiet} onChange={(e) => update({ notificationQuiet: e.target.value as Settings['notificationQuiet'] })}>
-            <option value="never">Never, show them</option>
-            <option value="focus">During focus sessions</option>
-            <option value="always">Always: do not disturb</option>
-          </RowSelect>
-        </Row>
-      </Section>
-      {Object.keys(settings.siteContent).length > 0 && (
-        <Section title="Site settings" description="What these sites can’t do. Change one from the padlock in the address bar." keywords="javascript scripts images pictures pop-ups drm block noscript">
-          {Object.entries(settings.siteContent)
-            .sort(([a], [b]) => a.localeCompare(b))
-            .map(([site, blocks]) => (
-              <Row key={site} label={site} hint={`Blocked: ${SITE_CONTENT_BLOCKS.filter((one) => blocks.includes(one.id)).map((one) => siteBlockWord(one.label)).join(', ')}`}>
-                <Button
-                  variant="ghost"
-                  onClick={() => {
-                    const { [site]: _old, ...rest } = settings.siteContent
-                    update({ siteContent: rest })
-                  }}
-                >
-                  Allow all
-                </Button>
-              </Row>
-            ))}
-        </Section>
-      )}
-      <Section title="Pop-ups" description="Sites can open pop-ups when you click something on them. Ones that try without a click are stopped, and the address bar offers them. These sites may open them whenever they like." keywords="popup blocker windows new tabs">
-        <SiteList sites={settings.popupsAllowed} empty="No sites yet. Allow one from the pop-up button in the address bar." onRemove={(site) => update({ popupsAllowed: settings.popupsAllowed.filter((other) => other !== site) })} />
-      </Section>
-      {settings.awakeSites.length > 0 && (
-        <Section title="Sites kept awake" description="Tabs on these sites never sleep, so mail and chat keep notifying. Keep a site awake from its tab’s menu." keywords="sleep memory saver always active">
-          <SiteList sites={settings.awakeSites} empty="" removeLabel="Let it sleep" onRemove={(site) => update({ awakeSites: settings.awakeSites.filter((other) => other !== site) })} />
-        </Section>
-      )}
-      {settings.mutedSites.length > 0 && (
-        <Section title="Muted sites" description="Every tab on these sites is muted. Mute or unmute a site from its tab’s menu." keywords="sound audio silence">
-          <SiteList sites={settings.mutedSites} empty="" removeLabel="Unmute" onRemove={(site) => update({ mutedSites: settings.mutedSites.filter((other) => other !== site) })} />
-        </Section>
-      )}
       <Section title="Forget when scTerra closes" description="Their cookies, site data and history are cleared each time scTerra closes." keywords="cookies clear data">
         <Searchable text={`sites cookies ${settings.forgetOnClose.join(' ')}`}>
           <ForgetOnClose settings={settings} update={update} />
         </Searchable>
       </Section>
-      <Section title="Site permissions" keywords="camera microphone location notifications allowed blocked">
-        {permissions.length === 0 && <Row label="No sites have asked for permissions yet" />}
-        {permissions.map(({ origin, permission, allowed }) => (
-          <Row
-            key={`${origin}:${permission}`}
-            label={origin}
-            hint={permission.startsWith('app:') ? `Allowed to open ${permission.slice(4)}: links` : `${allowed ? 'Allowed' : 'Blocked'} to ${PERMISSION_LABELS[permission as SitePermission]}`}
-          >
-            <Button
-              variant="ghost"
-              onClick={() => {
-                void api().invoke('permissions:revoke', origin, permission)
-                setPermissions(permissions.filter((p) => !(p.origin === origin && p.permission === permission)))
-              }}
-            >
-              Reset
-            </Button>
-          </Row>
-        ))}
+      <Section title="Forget when its last tab closes" description="Cookies and site data are cleared once no tab is left on the site, so you're signed out until you go back. History is kept." keywords="cookies clear data cookie autodelete tabs">
+        <Searchable text={`sites cookies tabs ${settings.forgetOnTabsClose.join(' ')}`}>
+          <ForgetOnClose settings={settings} update={update} when="tabs" />
+        </Searchable>
       </Section>
       <Section title="More privacy tools">
         <LinkRow label="Passwords" hint="Saved logins, two-step codes, autofill and leak checks." address="sc://passwords" keywords="vault login autofill master password addresses" />
@@ -961,6 +931,84 @@ function PrivacyPage({ settings, update }: { settings: Settings; update: Update 
           <Row key={crash.at} label={`${crash.kind}: ${crash.reason}`} hint={new Date(crash.at).toLocaleString()} />
         ))}
       </Section>
+    </>
+  )
+}
+
+/** What sites may do, each list kept where it's changed: the padlock, a tab's menu or the address bar. */
+function SitesPage({ settings, update }: { settings: Settings; update: Update }) {
+  const [permissions, setPermissions] = useState<PermissionDecision[]>([])
+  useEffect(() => void api().invoke('permissions:list').then(setPermissions), [])
+  return (
+    <>
+      <Section title="Allowed and blocked" description="Camera, microphone, location, notifications and the like, as you answered each site." keywords="site permissions camera microphone location notifications allowed blocked">
+        {permissions.length === 0 && <Row label="No sites have asked for anything yet" />}
+        {permissions.map(({ origin, permission, allowed }) => (
+          <Row
+            key={`${origin}:${permission}`}
+            label={origin}
+            hint={permission.startsWith('app:') ? `Allowed to open ${permission.slice(4)}: links` : `${allowed ? 'Allowed' : 'Blocked'} to ${PERMISSION_LABELS[permission as SitePermission]}`}
+          >
+            <Button
+              variant="ghost"
+              onClick={() => {
+                void api().invoke('permissions:revoke', origin, permission)
+                setPermissions(permissions.filter((p) => !(p.origin === origin && p.permission === permission)))
+              }}
+            >
+              Reset
+            </Button>
+          </Row>
+        ))}
+      </Section>
+      <Section title="Notifications" description="Notifications from sites you allowed are listed under More, Notifications, shown or not. Held ones wait there." keywords="do not disturb dnd quiet focus alerts">
+        <Row setting="notificationQuiet" label="Hold notifications" hint="Held notifications never pop up; the site still thinks they were shown.">
+          <RowSelect aria-label="Hold notifications" value={settings.notificationQuiet} onChange={(e) => update({ notificationQuiet: e.target.value as Settings['notificationQuiet'] })}>
+            <option value="never">Never, show them</option>
+            <option value="focus">During focus sessions</option>
+            <option value="always">Always: do not disturb</option>
+          </RowSelect>
+        </Row>
+        <Row setting="quietNotificationRequests" label="Quieter requests" hint="A site that asks to send notifications without being clicked gets a crossed bell in the address bar instead of a popup. Press the bell to answer. Once you've refused most sites, every request is quiet." keywords="permission prompt popup ask bell">
+          <RowSelect aria-label="Quieter requests" value={settings.quietNotificationRequests} onChange={(e) => update({ quietNotificationRequests: e.target.value as Settings['quietNotificationRequests'] })}>
+            <option value="auto">When a site asks unprompted</option>
+            <option value="always">For every request</option>
+            <option value="never">Never, always ask</option>
+          </RowSelect>
+        </Row>
+      </Section>
+      {Object.keys(settings.siteContent).length > 0 && (
+        <Section title="Site settings" description="What these sites can’t do. Change one from the padlock in the address bar." keywords="javascript scripts images pictures pop-ups drm block noscript">
+          {Object.entries(settings.siteContent)
+            .sort(([a], [b]) => a.localeCompare(b))
+            .map(([site, blocks]) => (
+              <Row key={site} label={site} hint={`Blocked: ${SITE_CONTENT_BLOCKS.filter((one) => blocks.includes(one.id)).map((one) => siteBlockWord(one.label)).join(', ')}`}>
+                <Button
+                  variant="ghost"
+                  onClick={() => {
+                    const { [site]: _old, ...rest } = settings.siteContent
+                    update({ siteContent: rest })
+                  }}
+                >
+                  Allow all
+                </Button>
+              </Row>
+            ))}
+        </Section>
+      )}
+      <Section title="Pop-ups" description="Sites can open pop-ups when you click something on them. Ones that try without a click are stopped, and the address bar offers them. These sites may open them whenever they like." keywords="popup blocker windows new tabs">
+        <SiteList sites={settings.popupsAllowed} empty="No sites yet. Allow one from the pop-up button in the address bar." onRemove={(site) => update({ popupsAllowed: settings.popupsAllowed.filter((other) => other !== site) })} />
+      </Section>
+      {settings.awakeSites.length > 0 && (
+        <Section title="Sites kept awake" description="Tabs on these sites never sleep, so mail and chat keep notifying. Keep a site awake from its tab’s menu." keywords="sleep memory saver always active">
+          <SiteList sites={settings.awakeSites} empty="" removeLabel="Let it sleep" onRemove={(site) => update({ awakeSites: settings.awakeSites.filter((other) => other !== site) })} />
+        </Section>
+      )}
+      {settings.mutedSites.length > 0 && (
+        <Section title="Muted sites" description="Every tab on these sites is muted. Mute or unmute a site from its tab’s menu." keywords="sound audio silence">
+          <SiteList sites={settings.mutedSites} empty="" removeLabel="Unmute" onRemove={(site) => update({ mutedSites: settings.mutedSites.filter((other) => other !== site) })} />
+        </Section>
+      )}
     </>
   )
 }
@@ -1237,6 +1285,13 @@ function AiPage({ settings, update }: { settings: Settings; update: Update }) {
           </RowSelect>
         </Row>
       </Section>
+    </>
+  )
+}
+
+function ExtensionsPage({ settings, update }: { settings: Settings; update: Update }) {
+  return (
+    <>
       <ExtensionsSection settings={settings} update={update} />
       <InstalledApps />
       <MiniAppsSection />
@@ -1396,6 +1451,8 @@ const GROUP_PAGES: Record<SettingsGroupId, (props: { settings: Settings; update:
   privacy: PrivacyPage,
   data: DataPage,
   ai: AiPage,
+  extensions: ExtensionsPage,
+  sites: SitesPage,
   keyboard: KeyboardPage,
   about: AboutPage
 }

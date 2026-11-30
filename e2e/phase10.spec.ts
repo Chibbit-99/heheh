@@ -331,7 +331,7 @@ test.describe('addresses and menus', () => {
     await expect.poll(async () => (await opened()).length).toBe(3)
     await expect(prompt).toHaveCount(0)
 
-    await go(h, 'sc://settings/#privacy')
+    await go(h, 'sc://settings/#sites')
     const settings = await h.page('sc://settings')
     await expect(settings.getByText('Allowed to open zzscb: links')).toBeVisible()
   })
@@ -634,7 +634,7 @@ test.describe('windows and tools', () => {
       expect(spawnableExec(entry).length).toBeGreaterThan(1)
     }
 
-    await go(h, 'sc://settings/#ai')
+    await go(h, 'sc://settings/#extensions')
     const settings = await h.page('sc://settings')
     const row = settings.getByRole('region', { name: 'Installed apps' })
     await expect(row).toContainText('Alpha page')
@@ -861,7 +861,7 @@ test.describe('passwords, autofill and the rest', () => {
     const loaded = (extension: string) => h.app.evaluate(({ session }, wanted) => !!session.defaultSession.extensions.getExtension(wanted), extension)
     expect((await list())[0]).toMatchObject({ id, enabled: true })
 
-    await go(h, 'sc://settings/#ai')
+    await go(h, 'sc://settings/#extensions')
     const settings = await h.page('sc://settings')
     const toggle = settings.getByRole('switch', { name: /^Turn on/ })
     await toggle.click()

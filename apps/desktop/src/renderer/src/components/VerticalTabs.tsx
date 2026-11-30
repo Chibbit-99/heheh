@@ -1,4 +1,4 @@
-import { BrushCleaning, Layers, PanelLeftClose, PanelLeftOpen, Plus, Search } from 'lucide-react'
+import { BrushCleaning, Copy, Layers, Minus, PanelLeftClose, PanelLeftOpen, Plus, Search, Square, X } from 'lucide-react'
 import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { cx, IconButton } from '@scbrowser/ui'
 import { sidebarBackground, treeFolds } from '@scbrowser/shared'
@@ -56,6 +56,39 @@ function useAutoHide(enabled: boolean): { shown: boolean; reveal: () => void; le
   }
 }
 
+/**
+ * The window's own buttons, at the top of the sidebar while the toolbar hides (the system's would sit
+ * over the page). A Mac keeps its traffic lights, so the row only makes room for them. The row moves
+ * the window when dragged.
+ */
+function WindowButtons({ rail }: { rail: boolean }) {
+  const control = (action: 'minimize' | 'maximize' | 'close') => () => void window.scb.invoke('window:control', action)
+  const [maximized, setMaximized] = useState(false)
+  if (window.scb.platform === 'darwin') return <div aria-hidden className="sc-drag h-7 shrink-0" />
+  const button = 'sc-no-drag grid size-6 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-hover hover:text-text'
+  return (
+    <div role="group" aria-label="Window" className={cx('sc-drag flex shrink-0 items-center gap-0.5 pb-1', rail ? 'flex-col' : 'h-7 justify-end')}>
+      <button type="button" aria-label="Minimise window" className={button} onClick={control('minimize')}>
+        <Minus aria-hidden size={13} strokeWidth={1.75} />
+      </button>
+      <button
+        type="button"
+        aria-label={maximized ? 'Restore window' : 'Maximise window'}
+        className={button}
+        onClick={() => {
+          control('maximize')()
+          setMaximized(!maximized)
+        }}
+      >
+        {maximized ? <Copy aria-hidden size={11} strokeWidth={1.75} /> : <Square aria-hidden size={11} strokeWidth={1.75} />}
+      </button>
+      <button type="button" aria-label="Close window" className={cx(button, 'hover:bg-danger hover:text-on-accent')} onClick={control('close')}>
+        <X aria-hidden size={13} strokeWidth={1.75} />
+      </button>
+    </div>
+  )
+}
+
 export function VerticalTabs() {
   const tabs = useTabs((s) => s.tabs)
   const activeId = useTabs((s) => s.activeId)
@@ -80,6 +113,7 @@ export function VerticalTabs() {
   const autoHide = useApp((s) => s.settings.sidebarAutoHide)
   const color = useApp((s) => s.settings.sidebarColor)
   const peek = useAutoHide(autoHide)
+  const hidingToolbar = useApp((s) => s.settings.toolbarAutoHide)
   const background = sidebarBackground(color)
 
   // Hidden, only a thin strip is left, which brings the sidebar out when the pointer reaches it.
@@ -114,6 +148,7 @@ export function VerticalTabs() {
           onDragging={(dragging) => void window.scb.invoke('layout:resizing', dragging)}
         />
       )}
+      {hidingToolbar && <WindowButtons rail={collapsed} />}
       {sideBookmarks && <VerticalBookmarks rail={collapsed} />}
       <div
         role="tablist"
@@ -123,11 +158,11 @@ export function VerticalTabs() {
         onDoubleClick={(e) => {
           if (e.target === e.currentTarget) void window.scb.invoke('tabs:create')
         }}
-        className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-0.5 overflow-y-auto"
+        className="sc-scroll-quiet flex min-h-0 flex-1 flex-col gap-px overflow-y-auto"
       >
-        {/* Pinned tabs are icons, so with room to spare they fill rows. */}
+        {/* Pinned tabs are tiles, a grid of the sites kept open, as Arc and Zen keep theirs. */}
         {pinnedCount > 0 && (
-          <div className={cx('flex shrink-0 flex-wrap gap-0.5 border-b border-border pb-1', collapsed && 'flex-col items-center')}>
+          <div className={cx('shrink-0', collapsed ? 'flex flex-col items-center gap-0.5 border-b border-border pb-1' : 'grid grid-cols-[repeat(auto-fill,minmax(2.75rem,1fr))] gap-1.5 pb-2')}>
             {tabs.slice(0, pinnedCount).map((tab, index) => (
               <Tab
                 key={tab.id}
@@ -150,9 +185,8 @@ export function VerticalTabs() {
               ) : tab.group ? (
                 <TabGroupHeader name={tab.group} count={groupSize(tab.group)} layout="vertical" />
               ) : (
-                <div role="presentation" className="mt-2 shrink-0 truncate px-2 pb-0.5 text-2xs font-medium text-text-faint">
-                  Other
-                </div>
+                // Out of a group again: a hairline says so, without a heading to read.
+                <div role="presentation" className="mx-2 my-1.5 shrink-0 border-t border-border" />
               ))}
             {/* A folded group or branch still shows its open tab, so the page in view is never hidden. */}
             {!(tab.group && folded.includes(tab.group) && tab.id !== activeId && !collapsed) && !(folds?.hidden.has(tab.id) && tab.id !== activeId) && <Tab
@@ -164,6 +198,7 @@ export function VerticalTabs() {
               draggingId={draggingId}
               onDragState={setDraggingId}
               fold={folds?.parents.has(tab.id) ? { collapsed: !!tab.collapsed, count: folds.counts.get(tab.id) ?? 0 } : undefined}
+              grouped={!!tab.group && !collapsed}
             />}
           </Fragment>
         ))}
@@ -176,7 +211,7 @@ export function VerticalTabs() {
           <button
             type="button"
             onClick={newTab}
-            className="flex h-9 w-full shrink-0 items-center gap-2 rounded-md px-2 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
+            className="flex h-8 w-full shrink-0 items-center gap-2 rounded-md px-2 text-text-muted transition-colors hover:bg-surface-hover hover:text-text"
           >
             <span className="grid size-5 shrink-0 place-items-center">
               <Plus aria-hidden size={15} strokeWidth={1.75} />

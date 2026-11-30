@@ -40,10 +40,11 @@ function MemoryEditor() {
     setDraft('')
   }
   return (
-    <section aria-label="Memory" className="flex flex-col gap-3 rounded-lg p-3 shadow-1">
-      <div className="flex items-center justify-between gap-4">
+    <section aria-label="Memory" className="flex flex-col gap-1.5">
+      {/* The title above its box, as Settings has them. */}
+      <div className="flex items-end justify-between gap-4 px-1">
         <div className="min-w-0">
-          <h2 className="font-medium">Memory</h2>
+          <h2 className="text-sm font-medium">Memory</h2>
           <p className="text-xs text-text-faint">Notes the assistant is told with every message. Type /remember in the assistant to add one. It never keeps anything without your click.</p>
         </div>
         <Switch
@@ -55,6 +56,7 @@ function MemoryEditor() {
           }}
         />
       </div>
+      <div className="flex flex-col gap-3 rounded-lg p-3 shadow-1">
       {on && (
         <label className="flex items-center justify-between gap-4 text-sm">
           <span className="min-w-0">
@@ -95,6 +97,7 @@ function MemoryEditor() {
           ))}
         </ul>
       )}
+      </div>
     </section>
   )
 }
@@ -139,8 +142,9 @@ function AddProvider({ onSaved }: { onSaved: () => void }) {
   }
 
   return (
-    <section aria-label="Add a provider" className="flex flex-col gap-3 rounded-lg p-3 shadow-1">
-      <h2 className="font-medium">Add a provider</h2>
+    <section aria-label="Add a provider" className="flex flex-col gap-1.5">
+      <h2 className="px-1 text-sm font-medium">Add a provider</h2>
+      <div className="flex flex-col gap-3 rounded-lg p-3 shadow-1">
       {/* A form, so Enter in any field adds the provider. */}
       <form
         className="contents"
@@ -210,6 +214,7 @@ function AddProvider({ onSaved }: { onSaved: () => void }) {
         </Button>
       </div>
       </form>
+      </div>
     </section>
   )
 }
@@ -362,10 +367,10 @@ function SkillsEditor({ skills, onChange }: { skills: Skill[]; onChange: () => v
   }
 
   return (
-    <section aria-label="Skills" className="flex flex-col gap-2 rounded-lg p-3 shadow-1">
-      <div className="flex items-center justify-between gap-2">
+    <section aria-label="Skills" className="flex flex-col gap-1.5">
+      <div className="flex items-end justify-between gap-2 px-1">
         <div className="min-w-0">
-          <h2 className="font-medium">Skills</h2>
+          <h2 className="text-sm font-medium">Skills</h2>
           <p className="text-xs text-text-faint">Saved prompts. Type / in the assistant to run one.</p>
         </div>
         {!adding && (
@@ -381,10 +386,11 @@ function SkillsEditor({ skills, onChange }: { skills: Skill[]; onChange: () => v
           </div>
         )}
       </div>
+      {skills.length === 0 && !browsing && !adding && <p className="rounded-lg border border-dashed border-border px-3 py-3 text-xs text-text-faint">No skills yet. Add one of your own, or pick some from the gallery.</p>}
       {skills.length > 0 && (
-        <ul className="-mx-3 -mb-3 divide-y divide-border border-t border-border">
+        <ul className="flex flex-col divide-y divide-border rounded-lg shadow-1">
           {skills.map((skill) => (
-            <li key={skill.id} className="group flex min-h-12 items-center gap-2 px-3 py-2 last:rounded-b-lg hover:bg-surface-hover">
+            <li key={skill.id} className="group flex min-h-12 items-center gap-2 px-3 py-2 first:rounded-t-lg last:rounded-b-lg hover:bg-surface-hover">
               <div className="min-w-0 flex-1">
                 <div className="truncate">{skill.name}</div>
                 <div className="truncate text-xs text-text-faint">{skill.prompt}</div>
@@ -397,14 +403,14 @@ function SkillsEditor({ skills, onChange }: { skills: Skill[]; onChange: () => v
         </ul>
       )}
       {browsing && !adding && (
-        <div className="flex flex-col gap-1.5 border-t border-border pt-2.5">
+        <div className="flex flex-col gap-1.5 rounded-lg p-3 shadow-1">
           <p className="text-xs font-medium text-text-faint">Add from the gallery</p>
           <SkillGallery skills={skills} onAdd={(skill) => save([...skills, { id: crypto.randomUUID(), name: skill.name, prompt: skill.prompt }])} />
         </div>
       )}
       {adding && (
         <form
-          className="flex flex-col gap-2 rounded-md border border-border p-2"
+          className="flex flex-col gap-2 rounded-lg p-3 shadow-1"
           onSubmit={(e) => {
             e.preventDefault()
             if (!name.trim() || !prompt.trim()) return

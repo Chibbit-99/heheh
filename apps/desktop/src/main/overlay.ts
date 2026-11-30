@@ -15,6 +15,9 @@ import {
   type ChromeEvents,
   type CleanupPopupState,
   type ExtensionsPopupState,
+  type DownloadsPopupState,
+  type DownloadAction,
+  isDownloadAction,
   type PageRect,
   type OverlayState,
   type OverlayView,
@@ -55,6 +58,7 @@ export class Overlay {
   private previewView: WebContentsView | null = null
   private linkPreview: LinkPreviewState | null = null
   private toast: OverlayView['toast'] = null
+  private toastAction: (() => void) | null = null
   private bookmarkEditor: BookmarkEditorState | null = null
   private auth: AuthPopupState | null = null
   private passwordPrompt: PasswordPromptState | null = null
@@ -62,6 +66,8 @@ export class Overlay {
   private cleanup: CleanupPopupState | null = null
   private workspaceEditor: WorkspaceEditorState | null = null
   private siteControls: SiteControlsState | null = null
+  private downloads: DownloadsPopupState | null = null
+  private downloadsClosedAt = 0
   private toastTimer: ReturnType<typeof setTimeout> | undefined
   private destroyed = false
   private readonly channels: string[] = []
@@ -94,6 +100,10 @@ export class Overlay {
       onWorkspaceSave: (edit: WorkspaceEdit) => void
       onWorkspaceRemove: (id: string) => void
       onSiteAction: (action: SiteAction) => void
+      onDownloadsAction: (id: string, action: DownloadAction) => void
+      onDownloadsAll: () => void
+      onDownloadsDrag: (id: string) => void
+      onDownloadsClear: () => void
       onPopupClosed: () => void
       onTooltipCleared: () => void
       onPreviewAction: (action: 'open' | 'background' | 'split' | 'close' | 'summarise') => void
@@ -210,6 +220,14 @@ export class Overlay {
     })
     handle('overlay:site-close', () => this.closeSiteControls())
     handle('overlay:tooltip-clear', () => this.clearTooltip())
+    handle('overlay:toast-action', () => {
+      const run = this.toastAction
+      clearTimeout(this.toastTimer)
+      this.toast = null
+      this.toastAction = null
+      this.render()
+      run?.()
+    })
     handle('overlay:preview-action', (action) => {
       if (action !== 'open' && action !== 'background' && action !== 'split' && action !== 'close' && action !== 'summarise') throw new Error('Invalid arguments')
       this.hooks.onPreviewAction(action)
@@ -226,6 +244,19 @@ export class Overlay {
       this.hooks.onExtensionsAction(action, id, x as number, y as number)
     })
     handle('overlay:extensions-close', () => this.closeExtensionsPopup())
+    handle('overlay:downloads-action', (id, action) => {
+      if (typeof id !== 'string' || !isDownloadAction(action)) throw new Error('Invalid arguments')
+      // Opening the file or its folder is the end of it; pausing and the rest keep the panel up.
+      if (action === 'open' || action === 'show') this.closeDownloads()
+      this.hooks.onDownloadsAction(id, action)
+    })
+    handle('overlay:downloads-all', () => {
+      this.closeDownloads()
+      this.hooks.onDownloadsAll()
+    })
+    handle('overlay:downloads-close', () => this.closeDownloads())
+    handle('overlay:downloads-drag', (id) => typeof id === 'string' && this.hooks.onDownloadsDrag(id))
+    handle('overlay:downloads-clear', () => this.hooks.onDownloadsClear())
     const tabArg = (id: unknown) => {
       if (!Number.isInteger(id)) throw new Error('Invalid tab')
       return id as TabId
@@ -301,6 +332,32 @@ export class Overlay {
     this.extensionsPopup = popup
     this.render()
     this.view.webContents.focus()
+  }
+
+  /** Pressing the button again closes it; `started` only ever opens it, as a download begins. */
+  toggleDownloads(popup: DownloadsPopupState, started: boolean): void {
+    if (this.downloads && !started) return this.closeDownloads()
+    if (!started && Date.now() - this.downloadsClosedAt < 250) return
+    this.downloads = popup
+    this.render()
+    if (!started) this.view.webContents.focus()
+  }
+
+  get downloadsOpen(): boolean {
+    return this.downloads !== null
+  }
+
+  updateDownloads(items: DownloadsPopupState['items']): void {
+    if (!this.downloads) return
+    this.downloads = { ...this.downloads, items }
+    this.render()
+  }
+
+  closeDownloads(): void {
+    if (!this.downloads) return
+    this.downloads = null
+    this.downloadsClosedAt = Date.now()
+    this.render()
   }
 
   private closeExtensionsPopup(): void {
@@ -398,14 +455,17 @@ export class Overlay {
     this.render()
   }
 
-  showToast(text: string, x: number, y: number): void {
-    this.toast = { text, x, y }
+  /** A note in the corner for a few seconds, with one button when `action` is given (longer then). */
+  showToast(text: string, x: number, y: number, action?: { label: string; run: () => void }): void {
+    this.toast = { text, x, y, ...(action ? { action: action.label } : {}) }
+    this.toastAction = action?.run ?? null
     this.render()
     clearTimeout(this.toastTimer)
     this.toastTimer = setTimeout(() => {
       this.toast = null
+      this.toastAction = null
       this.render()
-    }, TOAST_MS)
+    }, action ? TOAST_MS * 2 : TOAST_MS)
   }
 
   private centred(): { x: number; y: number } {
@@ -457,7 +517,7 @@ export class Overlay {
   }
 
   private current(): OverlayView {
-    return { ...this.state, passwordPrompt: this.passwordPrompt, passwordSuggest: this.passwordSuggest, permission: this.permission, palette: this.palette, tabSearch: this.tabSearch, appLink: this.appLink, extensionsPopup: this.extensionsPopup, extensionFrame: this.extensionFrame, accent: this.hooks.accent(), performance: this.hooks.performance(), toast: this.toast, bookmarkEditor: this.bookmarkEditor, auth: this.auth, cleanup: this.cleanup, workspaceEditor: this.workspaceEditor, linkPreview: this.linkPreview, siteControls: this.siteControls }
+    return { ...this.state, passwordPrompt: this.passwordPrompt, passwordSuggest: this.passwordSuggest, permission: this.permission, palette: this.palette, tabSearch: this.tabSearch, appLink: this.appLink, extensionsPopup: this.extensionsPopup, extensionFrame: this.extensionFrame, accent: this.hooks.accent(), performance: this.hooks.performance(), toast: this.toast, bookmarkEditor: this.bookmarkEditor, auth: this.auth, cleanup: this.cleanup, workspaceEditor: this.workspaceEditor, linkPreview: this.linkPreview, siteControls: this.siteControls, downloads: this.downloads }
   }
 
   private render(): void {

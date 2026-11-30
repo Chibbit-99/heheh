@@ -6,7 +6,7 @@ import type { CoderServer } from './ai/coderServer'
 import type { CoderGithub } from './ai/coderGithub'
 import type { CoderTrust } from './ai/coderTrust'
 import { speakerNotes } from './reportNotes'
-import { bookmarksHtml, isClearKind, isClearRange, isWebAddress, localDay, MAX_BOOKMARK_FILE_BYTES, MAX_STARTUP_PAGES, parseBookmarksHtml, toReport } from '@scbrowser/shared'
+import { bookmarksHtml, chatArtifacts, isCodeChat, projectPrompt, isClearKind, isClearRange, isWebAddress, localDay, MAX_BOOKMARK_FILE_BYTES, MAX_STARTUP_PAGES, parseBookmarksHtml, toReport } from '@scbrowser/shared'
 import { readFile, stat, writeFile } from 'node:fs/promises'
 import { app, clipboard, ClipboardItem, dialog, ipcMain, nativeImage, session, shell, type BaseWindow, type IpcMainInvokeEvent, type WebContents } from 'electron'
 import { existsSync } from 'node:fs'
@@ -70,7 +70,7 @@ import { checkLinks, MAX_LINKS_CHECKED } from './linkCheck'
 import { endTask, taskList } from './tasks'
 
 const CHANNEL = 'internal:call'
-const ACTIONS: DownloadAction[] = ['pause', 'resume', 'cancel', 'open', 'show', 'remove']
+const ACTIONS: DownloadAction[] = ['pause', 'resume', 'cancel', 'open', 'show', 'remove', 'open-when-done']
 
 interface InternalServices {
   window: BaseWindow
@@ -109,7 +109,7 @@ interface InternalServices {
 
 /** Pinned and archived chats, by id. */
 const CHAT_FLAGS_KEY = 'chats:flags'
-type ChatFlags = Record<string, { pinned?: boolean; archived?: boolean; name?: string }>
+type ChatFlags = Record<string, { pinned?: boolean; archived?: boolean; name?: string; project?: string }>
 /** The longest name a chat can be given, as long as a title from its first message. */
 const MAX_CHAT_NAME = 80
 const chatFlags = (kv: KeyValueRepo): ChatFlags => {
@@ -421,18 +421,69 @@ export function registerInternalIpc(services: InternalServices): () => void {
     'chats:flag': (id, patch) => {
       const chat = text(id, 64)
       if (!patch || typeof patch !== 'object') throw new Error('Invalid flags')
-      const { pinned, archived, name } = patch as { pinned?: unknown; archived?: unknown; name?: unknown }
+      const { pinned, archived, name, project } = patch as { pinned?: unknown; archived?: unknown; name?: unknown; project?: unknown }
       if (name !== undefined && name !== null && typeof name !== 'string') throw new Error('Invalid name')
+      if (project !== undefined && project !== null && (typeof project !== 'string' || !core.projects.get(project))) throw new Error('Invalid project')
       const all = chatFlags(core.services.kv)
       // An empty name, or null, gives the chat its first message back as its title.
       const named = typeof name === 'string' ? name.replace(/\s+/g, ' ').trim().slice(0, MAX_CHAT_NAME) : undefined
-      const next = { ...all[chat], ...(typeof pinned === 'boolean' ? { pinned } : {}), ...(typeof archived === 'boolean' ? { archived } : {}), ...(name !== undefined ? { name: named ?? '' } : {}) }
+      const next = { ...all[chat], ...(typeof pinned === 'boolean' ? { pinned } : {}), ...(typeof archived === 'boolean' ? { archived } : {}), ...(name !== undefined ? { name: named ?? '' } : {}), ...(project !== undefined ? { project: project ?? '' } : {}) }
       if (!next.pinned) delete next.pinned
       if (!next.archived) delete next.archived
       if (!next.name) delete next.name
+      if (!next.project) delete next.project
       if (Object.keys(next).length) all[chat] = next
       else delete all[chat]
       core.services.kv.set(CHAT_FLAGS_KEY, all)
+    },
+    'chats:search': (query) => chats.search(text(query, 200)),
+    'projects:list': () => core.projects.list(),
+    'projects:get': (id) => core.projects.get(text(id, 64)),
+    'projects:create': (name) => core.projects.create(text(name, 200)),
+    'projects:update': (id, patch) => {
+      if (!patch || typeof patch !== 'object') throw new Error('Invalid project')
+      return core.projects.update(text(id, 64), patch as Record<string, unknown>)
+    },
+    'projects:delete': (id) => {
+      const project = text(id, 64)
+      core.projects.delete(project)
+      // Its chats stay, out of the project.
+      const all = chatFlags(core.services.kv)
+      for (const [chat, flags] of Object.entries(all)) {
+        if (flags.project !== project) continue
+        const { project: _gone, ...rest } = flags
+        if (Object.keys(rest).length) all[chat] = rest
+        else delete all[chat]
+      }
+      core.services.kv.set(CHAT_FLAGS_KEY, all)
+    },
+    'projects:add-files': async (id) => {
+      const project = text(id, 64)
+      const result = await dialog.showOpenDialog(window as Electron.BrowserWindow, {
+        title: 'Add files to the project',
+        properties: ['openFile', 'multiSelections'],
+        filters: [{ name: 'Text files', extensions: ['txt', 'md', 'markdown', 'csv', 'json', 'html', 'htm', 'xml', 'yaml', 'yml', 'log', 'tsv', 'rtf', 'js', 'ts', 'tsx', 'jsx', 'py', 'css', 'sql', 'toml', 'ini'] }, { name: 'All files', extensions: ['*'] }]
+      })
+      if (result.canceled || result.filePaths.length === 0) return { project: core.projects.get(project)!, skipped: [] }
+      return core.projects.addFiles(project, result.filePaths)
+    },
+    'projects:remove-file': (id, name) => core.projects.removeFile(text(id, 64), text(name, 300)),
+    'projects:add-text': (id, files) => {
+      if (!Array.isArray(files) || files.length > 50) throw new Error('Invalid files')
+      return core.projects.addText(text(id, 64), files.filter((file): file is { name: string; content: string } => !!file && typeof file === 'object' && typeof (file as { name?: unknown }).name === 'string' && typeof (file as { content?: unknown }).content === 'string'))
+    },
+    'artifacts:list': () => {
+      const flags = chatFlags(core.services.kv)
+      const made = chats
+        .list()
+        .filter((chat) => !isCodeChat(chat.id))
+        .flatMap((summary) => {
+          const chat = chats.get(summary.id)
+          const flag = flags[summary.id]
+          return chat ? chatArtifacts({ ...chat, title: flag?.name || chat.title }, flag?.project) : []
+        })
+      const apps = core.miniApps.list().map(({ id, name, createdAt }) => ({ id: `app:${id}`, kind: 'app' as const, title: name, preview: 'A page the assistant wrote, kept as an app. Works offline.', updatedAt: createdAt }))
+      return [...made, ...apps].sort((a, b) => b.updatedAt - a.updatedAt).slice(0, 400)
     },
     'chats:get': (id) => chats.get(text(id, 64)),
     'chats:save': (id, turns) => {
@@ -509,7 +560,14 @@ export function registerInternalIpc(services: InternalServices): () => void {
         (event) => {
           if (sender && !sender.isDestroyed()) sender.send('ai:event', event)
         },
-        { files: !!sender && sender.getURL().startsWith('sc://assistant') }
+        {
+          files: !!sender && sender.getURL().startsWith('sc://assistant'),
+          // A chat in a project carries its instructions and files.
+          project: request.projectId ? (() => {
+            const found = core.projects.get(request.projectId)
+            return found ? projectPrompt(found) : null
+          })() : null
+        }
       )
     },
     'ai:cancel': (streamId) => ai.cancel(text(streamId, 64)),
@@ -787,7 +845,7 @@ export function registerInternalIpc(services: InternalServices): () => void {
     },
     'archive:remove': (id) => void core.archive.take(text(id, 64)),
     'archive:clear': () => core.archive.clear(),
-    ...coderHandlers({ window, tabs, settings, chats, kv: core.services.kv, ai, trust: services.coderTrust, mcp: services.coderMcp, browser: services.coderBrowser, home: services.coderHome, github: services.coderGithub, cloud: services.coderCloud, server: services.coderServer, coderOnly, focus: services.focusContents }),
+    ...coderHandlers({ window, tabs, settings, chats, kv: core.services.kv, ai, trust: services.coderTrust, mcp: services.coderMcp, browser: services.coderBrowser, home: services.coderHome, github: services.coderGithub, cloud: services.coderCloud, server: services.coderServer, coderOnly, focus: services.focusContents, onAttention: (waiting) => core.broadcast('coder:attention', waiting) }),
     'groups:closed': () => core.closedGroups.list(),
     'groups:reopen': (id) => {
       const group = core.closedGroups.take(text(id, 64))

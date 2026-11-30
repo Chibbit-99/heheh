@@ -511,6 +511,7 @@ export function SettingsTab({ prefs, onPrefs, sandboxAvailable, devContainer, fo
           <SwitchRow label="Summarise long sessions" hint="Instead of forgetting earlier steps" checked={prefs.coderAutoCompact} onChange={(coderAutoCompact) => onPrefs({ coderAutoCompact })} />
           <SwitchRow label="Notify me" hint="When it finishes or needs you" checked={prefs.coderNotify} onChange={(coderNotify) => onPrefs({ coderNotify })} />
           <SwitchRow label="Push after committing" hint="Commit sends the commits to GitHub too" checked={prefs.coderShipAfterCommit} onChange={(coderShipAfterCommit) => onPrefs({ coderShipAfterCommit })} />
+          <SwitchRow label="Name new sessions" hint="The quick model gives each a short name after its first reply" checked={prefs.coderAutoName} onChange={(coderAutoName) => onPrefs({ coderAutoName })} />
           <SettingRow label="Status line" value={prefs.coderStatusLine ? 'Your command' : 'Built in'} open={open === 'statusline'} onToggle={() => toggle('statusline')}>
             <StatusLineSettings value={prefs.coderStatusLine} onChange={(coderStatusLine) => onPrefs({ coderStatusLine })} />
           </SettingRow>

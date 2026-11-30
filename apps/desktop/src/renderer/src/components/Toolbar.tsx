@@ -9,9 +9,27 @@ import { Omnibox } from './Omnibox'
 import { NowPlaying } from './NowPlaying'
 import { ToolbarTimer } from './SidebarTimer'
 
+/** A ring round the button that fills as downloads come in, or turns while their size isn't known. */
+function ProgressRing({ fraction }: { fraction: number | null }) {
+  const r = 13
+  const around = 2 * Math.PI * r
+  return (
+    <svg aria-hidden viewBox="0 0 32 32" className={cx('pointer-events-none absolute inset-0 size-full -rotate-90', fraction === null && 'sc-ring-spin')}>
+      <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2" className="stroke-surface-active" />
+      <circle cx="16" cy="16" r={r} fill="none" strokeWidth="2" strokeLinecap="round" className="stroke-accent transition-[stroke-dashoffset] duration-300" strokeDasharray={around} strokeDashoffset={around * (1 - (fraction ?? 0.28))} />
+    </svg>
+  )
+}
+
+/**
+ * Downloads, as Firefox shows them: the button appears with the first one, its arrow drops in as each
+ * begins and the panel opens under it, and a ring fills while they come in.
+ */
 function DownloadsButton() {
   const { active, fraction } = useApp((s) => s.downloads)
   const hasDownloaded = useApp((s) => s.hasDownloaded)
+  const starts = useApp((s) => s.downloadStarts)
+  const button = useRef<HTMLButtonElement>(null)
   // Counts finished bursts, so each one starts its animation afresh.
   const [bursts, setBursts] = useState(0)
   const wasActive = useRef(0)
@@ -19,25 +37,32 @@ function DownloadsButton() {
     if (wasActive.current > 0 && active === 0) setBursts((count) => count + 1)
     wasActive.current = active
   }, [active])
+  const panel = (started: boolean) => {
+    const rect = button.current?.getBoundingClientRect()
+    if (rect) void window.scb.invoke('downloads:panel', { x: rect.x, y: rect.y, width: rect.width, height: rect.height }, started)
+  }
+  // A download began: once the button is on screen, its panel opens under it.
+  useEffect(() => {
+    if (starts === 0) return
+    const frame = requestAnimationFrame(() => requestAnimationFrame(() => panel(true)))
+    return () => cancelAnimationFrame(frame)
+  }, [starts])
   if (!hasDownloaded) return null
   return (
     <IconButton
-      label={active > 0 ? `Downloads (${active} in progress)` : 'Downloads'}
+      ref={button}
+      label={active > 0 ? `Downloads (${active} in progress${fraction !== null ? `, ${Math.round(fraction * 100)}%` : ''})` : 'Downloads'}
       shortcut="Ctrl J"
       className="relative"
-      onClick={() => void window.scb.invoke('downloads:open-page')}
+      onClick={() => panel(false)}
     >
-      <Download size={15} strokeWidth={1.75} className={active > 0 ? 'text-accent' : undefined} />
+      <Download key={starts} size={15} strokeWidth={1.75} className={cx(active > 0 && 'text-accent', starts > 0 && 'sc-download-drop')} />
+      {active > 0 && <ProgressRing fraction={fraction} />}
       {bursts > 0 && (
         <span key={bursts} aria-hidden className="sc-sparkles">
           {[0, 45, 90, 135, 180, 225, 270, 315].map((turn) => (
             <i key={turn} style={{ '--turn': `${turn}deg` } as CSSProperties} />
           ))}
-        </span>
-      )}
-      {active > 0 && (
-        <span aria-hidden className="absolute inset-x-1.5 bottom-1 h-0.5 overflow-hidden rounded-full bg-surface-active">
-          <span className="block h-full rounded-full bg-accent" style={{ width: `${(fraction ?? 0.5) * 100}%` }} />
         </span>
       )}
     </IconButton>
@@ -400,6 +425,9 @@ function Slot({ slot, dragging, target, onDrag, onTarget, onDrop, children }: {
 export function Toolbar({ titleBar }: { titleBar: boolean }) {
   const tab = useActiveTab()
   const assistantOpen = useAssistant((s) => s.open)
+  // A Terra Code session waiting for an answer, from any tab.
+  const [codeWaiting, setCodeWaiting] = useState(false)
+  useEffect(() => window.scb.on('coder:attention', setCodeWaiting), [])
   const hideAssistant = useApp((s) => s.settings.hiddenToolbarItems.includes('assistant'))
   const order = useApp((s) => s.settings.toolbarOrder)
   const showProfiles = useApp((s) => s.settings.profilesButton)
@@ -494,13 +522,14 @@ export function Toolbar({ titleBar }: { titleBar: boolean }) {
       )}
       {!hideAssistant && !compact && (
         <IconButton
-          label="Assistant"
+          label={codeWaiting ? 'Assistant · Terra Code is waiting for you' : 'Assistant'}
           shortcut="Ctrl Shift A"
           aria-pressed={assistantOpen}
-          className={assistantOpen ? 'text-accent' : undefined}
+          className={cx('relative', assistantOpen && 'text-accent')}
           onClick={useAssistant.getState().toggle}
         >
           <Bot size={16} strokeWidth={1.75} />
+          {codeWaiting && <span aria-hidden className="absolute top-1.5 right-1.5 size-1.5 rounded-full bg-accent ring-2 ring-bg" />}
         </IconButton>
       )}
       <IconButton

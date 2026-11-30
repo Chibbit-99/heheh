@@ -1,18 +1,25 @@
+import { Bot, Database, Gauge, Globe, Info, Keyboard, Palette, PanelsTopLeft, Puzzle, Search, Shield, SlidersHorizontal, type LucideIcon } from 'lucide-react'
 import { useEffect, useState } from 'react'
 
-/** The pages of Settings, in order. Kept apart so the sidebar doesn't load the whole page to list them. */
+/**
+ * The pages of Settings, in order, each with a line saying what's on it. Kept apart so the sidebar
+ * doesn't load the whole page to list them. Ids are addresses (sc://settings/#privacy), so they stay
+ * put when a page's name changes.
+ */
 export const SETTINGS_GROUPS = [
-  { id: 'appearance', title: 'Appearance' },
-  { id: 'tabs', title: 'Tabs and toolbar' },
-  { id: 'search', title: 'Search' },
-  { id: 'browsing', title: 'Browsing' },
-  { id: 'performance', title: 'Performance' },
-  { id: 'privacy', title: 'Privacy and security' },
-  { id: 'data', title: 'Your data' },
-  { id: 'ai', title: 'AI and extensions' },
-  { id: 'keyboard', title: 'Keyboard shortcuts' },
-  { id: 'about', title: 'About' }
-] as const
+  { id: 'browsing', title: 'General', icon: SlidersHorizontal, description: 'How scTerra starts, how pages open, downloads and spelling.' },
+  { id: 'appearance', title: 'Appearance', icon: Palette, description: 'Theme, colours, page zoom and the new tab page.' },
+  { id: 'tabs', title: 'Tabs and bookmarks', icon: PanelsTopLeft, description: 'Where tabs sit, how they behave, the bookmarks bar and the toolbar.' },
+  { id: 'search', title: 'Search', icon: Search, description: 'The search engine, address bar suggestions and search keywords.' },
+  { id: 'privacy', title: 'Privacy and security', icon: Shield, description: 'Tracking protection, clearing your data, and what scTerra sends.' },
+  { id: 'sites', title: 'Site permissions', icon: Globe, description: 'What sites may do: notifications, pop-ups, camera, location and more.' },
+  { id: 'performance', title: 'Performance', icon: Gauge, description: 'Memory, sleeping tabs and Performance Mode.' },
+  { id: 'ai', title: 'AI', icon: Bot, description: 'The assistant, how it replies, and translation.' },
+  { id: 'extensions', title: 'Extensions and apps', icon: Puzzle, description: 'Chrome extensions, sites installed as apps, and mini apps.' },
+  { id: 'data', title: 'Your data', icon: Database, description: 'Sync, importing from another browser, profiles and backups.' },
+  { id: 'keyboard', title: 'Keyboard shortcuts', icon: Keyboard, description: 'Every shortcut, and your own for any of them.' },
+  { id: 'about', title: 'About', icon: Info, description: 'Version, updates and what’s new.' }
+] as const satisfies readonly { id: string; title: string; icon: LucideIcon; description: string }[]
 
 export type SettingsGroupId = (typeof SETTINGS_GROUPS)[number]['id']
 

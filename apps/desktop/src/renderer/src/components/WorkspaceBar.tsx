@@ -14,9 +14,24 @@ export function WorkspaceBar({ direction, showAdd }: { direction: 'row' | 'colum
   }
   if (!showAdd && workspaces.length < 2) return null
 
+  // With one workspace a letter in a box says little, so across the foot it shows the name.
+  const single = workspaces.length === 1 && direction === 'row' ? workspaces[0]! : null
   return (
     <div role="toolbar" aria-label="Workspaces" className={cx('sc-no-drag flex shrink-0 items-center gap-0.5', direction === 'column' && 'flex-col')}>
-      {workspaces.map((workspace, index) => (
+      {single && (
+        <button
+          type="button"
+          aria-pressed
+          title={`${single.name}. Right-click to rename it or set its Focus Mode`}
+          onClick={() => void window.scb.invoke('workspaces:switch', single.id)}
+          onContextMenu={(e) => edit(single.id, e.currentTarget)}
+          className="flex h-8 max-w-28 min-w-0 items-center gap-1.5 rounded-md px-2 text-xs font-medium text-text-muted transition-colors hover:bg-surface-hover hover:text-text focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring"
+        >
+          <span aria-hidden className={cx('size-1.5 shrink-0 rounded-full', single.focus ? 'bg-accent' : 'bg-text-faint')} />
+          <span className="truncate">{single.name}</span>
+        </button>
+      )}
+      {!single && workspaces.map((workspace, index) => (
         <IconButton
           key={workspace.id}
           label={workspace.name}

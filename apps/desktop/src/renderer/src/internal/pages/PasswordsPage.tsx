@@ -4,13 +4,14 @@ import { Button, IconButton, Input, Select } from '@scbrowser/ui'
 import { EMPTY_IDENTITY, formatTotp, generatePassword, IDENTITY_FIELDS, identityName, MIN_MASTER_LENGTH, PASSWORD_LOCK_CHOICES, passwordStrength, STRENGTH_LABELS, type Identity, type LeakCheck, type PasswordEntry, type PasswordState, type PasswordSummary, type TotpCode } from '@scbrowser/shared'
 import { api } from '../api'
 import { EmptyState } from '../EmptyState'
+import { Choice, ChoiceList } from '../../shared/ChoiceList'
 
 const cleanError = (error: Error) => error.message.replace(/^.*Error: /, '')
 const random = (values: Uint32Array) => void crypto.getRandomValues(values as Uint32Array<ArrayBuffer>)
 const strongPassword = (length = 20, options: { symbols?: boolean; digits?: boolean } = {}) => generatePassword(random, length, options)
 const siteName = (origin: string) => origin.replace(/^https:\/\//, '')
 
-const CARD = 'flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-1'
+const CARD = 'flex flex-col gap-3 rounded-lg border border-border bg-surface p-4'
 
 /** The first time here: with a master password, or sealed by this computer's keychain alone. */
 function CreateVault({ reload }: { reload: () => void }) {
@@ -29,25 +30,16 @@ function CreateVault({ reload }: { reload: () => void }) {
       .catch((error: Error) => setProblem(cleanError(error)))
       .finally(() => setBusy(false))
   }
-  const choice = (value: boolean, title: string, note: string) => (
-    <label className={`flex cursor-pointer items-start gap-3 rounded-md border p-3 ${useMaster === value ? 'border-border-strong bg-surface-active' : 'border-border hover:bg-surface-hover'}`}>
-      <input type="radio" name="vault-kind" className="mt-1 accent-(--sc-accent)" checked={useMaster === value} onChange={() => setUseMaster(value)} />
-      <span>
-        <span className="block font-medium">{title}</span>
-        <span className="block text-xs text-text-muted">{note}</span>
-      </span>
-    </label>
-  )
   return (
     <form aria-label="Set up passwords" onSubmit={submit} className={CARD}>
       <div>
         <h2 className="font-semibold">Set up saved passwords</h2>
         <p className="text-xs text-text-muted">Choose how your logins are sealed on this computer. You can change this later.</p>
       </div>
-      <div className="grid gap-2 sm:grid-cols-2">
-        {choice(true, 'Use a master password', "Asks for it to unlock. scTerra doesn't keep it, so if you forget it your logins can't be recovered.")}
-        {choice(false, 'No master password', "Opens by itself, sealed by this computer's keychain, like Chrome. Anyone using your account can see them.")}
-      </div>
+      <ChoiceList label="How your logins are sealed">
+        <Choice checked={useMaster} label="Use a master password" note="Asks for it to unlock. scTerra doesn't keep it, so if you forget it your logins can't be recovered." onSelect={() => setUseMaster(true)} />
+        <Choice checked={!useMaster} label="No master password" note="Opens by itself, sealed by this computer's keychain, like Chrome. Anyone using your account can see them." onSelect={() => setUseMaster(false)} />
+      </ChoiceList>
       {useMaster && (
         <>
           <FieldLabel text="Master password">
@@ -437,11 +429,11 @@ function LeakCheckCard({ count, onChecked }: { count: number; onChecked: () => v
   }
   if (count === 0) return null
   return (
-    <section aria-label="Leak check" className={CARD}>
-      <div className="flex items-start justify-between gap-3">
+    <section aria-label="Leak check" className="flex flex-col gap-1.5">
+      <div className="flex items-end justify-between gap-3 px-1">
         <div className="min-w-0">
           <h2 className="text-sm font-medium text-text">Leak check</h2>
-          <p className="mt-1 text-xs text-text-muted">
+          <p className="text-xs text-text-faint">
             Looks your passwords up in Have I Been Pwned's list of breached passwords. Your passwords never leave this computer: only the first 5 characters of a scrambled copy of each are sent, and the match is made here.
           </p>
         </div>
@@ -449,6 +441,7 @@ function LeakCheckCard({ count, onChecked }: { count: number; onChecked: () => v
           {busy ? 'Checking…' : status?.checkedAt ? 'Check again' : 'Check now'}
         </Button>
       </div>
+      <div className={CARD}>
       {status?.checkedAt && !busy && (
         <p role="status" className="flex items-center gap-1.5 text-xs">
           {status.leaked > 0 ? <ShieldAlert aria-hidden size={12} strokeWidth={1.75} className="text-danger" /> : <KeyRound aria-hidden size={12} strokeWidth={1.75} className="text-text-muted" />}
@@ -461,6 +454,7 @@ function LeakCheckCard({ count, onChecked }: { count: number; onChecked: () => v
         </p>
       )}
       {problem && <p role="alert" className="text-xs text-danger">{problem}</p>}
+      </div>
     </section>
   )
 }
@@ -501,11 +495,12 @@ function Details() {
   const load = useCallback(() => void api().invoke('autofill:list').then(setIdentities), [])
   useEffect(load, [load])
   return (
-    <section aria-label="Addresses and details" className={CARD}>
-      <div className="flex items-center justify-between gap-2">
+    <section aria-label="Addresses and details" className="flex flex-col gap-1.5">
+      <div className="flex items-end justify-between gap-2 px-1">
         <h2 className="text-sm font-medium text-text">Addresses and details</h2>
-        <Button onClick={() => setEditing({ ...EMPTY_IDENTITY })}>Add</Button>
+        <Button size="sm" onClick={() => setEditing({ ...EMPTY_IDENTITY })}>Add</Button>
       </div>
+      <div className={CARD}>
       {editing && (
         <form
           aria-label={editing.id ? 'Edit details' : 'New details'}
@@ -553,6 +548,7 @@ function Details() {
           </li>
         ))}
       </ul>
+      </div>
     </section>
   )
 }
@@ -640,8 +636,9 @@ function Options({ reload, master }: { reload: () => void; master: boolean }) {
   }, [])
   if (minutes === null) return null
   return (
-    <section aria-label="Password options" className={CARD}>
-      <h2 className="text-sm font-medium text-text">Options</h2>
+    <section aria-label="Password options" className="flex flex-col gap-1.5">
+      <h2 className="px-1 text-sm font-medium text-text">Options</h2>
+      <div className={CARD}>
       {master && <label className="flex items-center justify-between gap-3">
         Lock after
         <Select
@@ -760,6 +757,7 @@ function Options({ reload, master }: { reload: () => void; master: boolean }) {
       {changing === 'add' && <AddMaster onDone={() => { setChanging(null); setNote('Master password added.'); reload() }} />}
       {changing === 'remove' && <RemoveMaster onDone={() => { setChanging(null); setNote('Master password removed.'); reload() }} />}
       {note && <p role="status" className="text-xs text-text-muted">{note}</p>}
+      </div>
     </section>
   )
 }

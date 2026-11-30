@@ -1,4 +1,4 @@
-import { Pin, TextSearch, Volume2, VolumeX, X } from 'lucide-react'
+import { Pin, Search, TextSearch, Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@scbrowser/ui'
 import { matchTabs, MIN_TAB_TEXT_QUERY, PALETTE_POPUP, type TabSearchRow, type TabTextMatch } from '@scbrowser/shared'
@@ -74,6 +74,7 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
       className="sc-glass-strong sc-tooltip absolute flex flex-col overflow-hidden rounded-lg shadow-3"
       style={{ left: x, top: y, width: PALETTE_POPUP.width, height: PALETTE_POPUP.height }}
     >
+      <Search aria-hidden size={15} strokeWidth={1.75} className="pointer-events-none absolute top-3.5 left-3.5 text-text-faint" />
       <input
         ref={inputRef}
         role="combobox"
@@ -95,9 +96,9 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
             if (items.length > 0) setSelected((current + (e.key === 'ArrowDown' ? 1 : -1) + items.length) % items.length)
           }
         }}
-        className="h-11 shrink-0 border-b border-border bg-transparent px-3 text-md text-text outline-none placeholder:text-text-faint"
+        className="h-11 shrink-0 border-b border-border bg-transparent pr-3 pl-10 text-md text-text outline-none placeholder:text-text-faint"
       />
-      <ul ref={listRef} role="listbox" aria-label="Tabs" className="min-h-0 flex-1 overflow-y-auto p-1">
+      <ul ref={listRef} role="listbox" aria-label="Tabs" className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto p-1">
         {items.length === 0 && (
           <li className="px-2.5 py-2 text-text-muted">{query.trim().length >= MIN_TAB_TEXT_QUERY ? 'No tab has those words.' : 'No matching tabs.'}</li>
         )}
@@ -123,7 +124,7 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
                   setSelected(index)
                 }}
                 onClick={() => pick(item)}
-                className={cx('flex items-center gap-2.5 rounded-md px-2.5 py-1', index === current && 'bg-accent-soft')}
+                className={cx('group flex items-center gap-2.5 rounded-md px-2.5 py-1', index === current && 'bg-accent-soft')}
               >
                 <Favicon url={row.faviconUrl} pageUrl={row.url} isLoading={row.isLoading} />
                 <span className="min-w-0 flex-1">
@@ -154,7 +155,7 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
                       e.stopPropagation()
                       void window.scbOverlay.invoke('overlay:tab-search-remove', row.id)
                     }}
-                    className="grid size-6 shrink-0 place-items-center rounded-sm text-text-faint transition-colors hover:bg-surface-active hover:text-text"
+                    className={cx('grid size-6 shrink-0 place-items-center rounded-sm text-text-faint transition-[color,background-color,opacity] hover:bg-surface-active hover:text-text focus-visible:opacity-100', index === current ? 'opacity-100' : 'opacity-0 group-hover:opacity-100')}
                   >
                     <X aria-hidden size={13} strokeWidth={2} />
                   </button>

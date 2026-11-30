@@ -70,8 +70,11 @@ test('the padlock opens the site controls, which change things for that site at 
   await panel.getByRole('button', { name: 'Reset zoom' }).click()
   await expect(panel.getByRole('button', { name: 'Reset zoom' })).toHaveText('100%')
 
-  await panel.getByRole('switch', { name: 'Forget this site when scTerra closes' }).click()
+  await panel.getByRole('combobox', { name: 'Forget this site' }).selectOption('quit')
   await expect.poll(async () => (await settingsNow()).forgetOnClose).toEqual(['127.0.0.1'])
+  await panel.getByRole('combobox', { name: 'Forget this site' }).selectOption('tabs')
+  await expect.poll(async () => (await settingsNow()).forgetOnTabsClose).toEqual(['127.0.0.1'])
+  await expect.poll(async () => (await settingsNow()).forgetOnClose).toEqual([])
 
   await panel.getByRole('button', { name: 'Close' }).click()
   await expect(panel).toHaveCount(0)

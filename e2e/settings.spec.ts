@@ -13,11 +13,12 @@ test('settings show one page at a time, picked from the sidebar or the address',
   await go(h, 'sc://settings')
   const page = await h.page('sc://settings')
   const nav = page.getByRole('navigation')
-  await expect(page.getByRole('heading', { name: 'Appearance', level: 2 })).toBeVisible()
+  // General comes first, with how scTerra starts.
+  await expect(page.getByRole('heading', { name: 'General', level: 2 })).toBeVisible()
   await expect(page.getByRole('combobox', { name: 'Search engine' })).toHaveCount(0)
   await nav.getByRole('link', { name: 'Privacy and security' }).click()
   await expect(page.getByRole('heading', { name: 'Privacy and security', level: 2 })).toBeVisible()
-  await expect(page.getByRole('heading', { name: 'Appearance', level: 2 })).toHaveCount(0)
+  await expect(page.getByRole('heading', { name: 'General', level: 2 })).toHaveCount(0)
   await expect(nav.getByRole('link', { name: 'Privacy and security' })).toHaveAttribute('aria-current', 'page')
   expect(page.url()).toContain('#privacy')
   // A menu that opens a part of Settings goes straight to it, in the same tab.

@@ -95,8 +95,9 @@
   border-bottom-width: 2px;
   border-radius: var(--sc-radius-sm, 4px);
   font: inherit;
-  font-size: 0.95em;
-  line-height: 1.5;
+  /* One size wherever a key is shown, whatever the text around it. */
+  font-size: 11px;
+  line-height: 1.6;
   text-align: center;
   color: var(--sc-text-muted);
 }

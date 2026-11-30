@@ -348,7 +348,7 @@ export class AiService {
   }
 
   /** `files` is set by the main process, for sc://assistant only, never by what the page sends. */
-  async send(streamId: string, request: AssistantRequest, emit: (event: AssistantEvent) => void, { files = false }: { files?: boolean } = {}): Promise<void> {
+  async send(streamId: string, request: AssistantRequest, emit: (event: AssistantEvent) => void, { files = false, project = null }: { files?: boolean; /** The project's own words, added after the usual instructions. */ project?: string | null } = {}): Promise<void> {
     const controller = new AbortController()
     this.running.set(streamId, controller)
     try {
@@ -363,7 +363,7 @@ export class AiService {
 
       let stopReason: string | null = null
       const memory = this.memoryOn()
-      const system = (files ? WORKSPACE_PROMPT : SYSTEM_PROMPT) + (memory ? memoryPrompt(this.store.memory()) : '') + (memory === 'suggest' ? REMEMBER_INSTRUCTIONS : '') + replyStylePrompt(this.replyStyle())
+      const system = (files ? WORKSPACE_PROMPT : SYSTEM_PROMPT) + (memory ? memoryPrompt(this.store.memory()) : '') + (memory === 'suggest' ? REMEMBER_INSTRUCTIONS : '') + replyStylePrompt(this.replyStyle()) + (project ? `\n\n${project}` : '')
       const firstParty = !!this.store.provider(chat.providerId)?.firstParty
       const convo: ChatMessage[] = [...withContext(request.messages, pages, request.selection)]
       const key = `${chat.providerId}\n${chat.model}`

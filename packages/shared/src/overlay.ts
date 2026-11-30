@@ -1,6 +1,6 @@
 import type { WorkspaceSchedule } from './tabs'
 import type { SiteFont } from './siteFont'
-import type { BookmarkGroup, PermissionPrompt } from './library'
+import type { BookmarkGroup, DownloadAction, DownloadInfo, PermissionPrompt } from './library'
 import type { Suggestion } from './omnibox'
 import type { AccentId } from './privacy'
 import type { CleanupRow, PageRect, TabSearchRow } from './tabs'
@@ -187,6 +187,20 @@ export interface ExtensionsPopupState {
   y: number
 }
 
+/** The panel hanging from the toolbar's Downloads button, as Firefox has it: the latest downloads and how each is going. */
+export interface DownloadsPopupState {
+  items: DownloadInfo[]
+  x: number
+  y: number
+}
+
+export const DOWNLOADS_POPUP = { width: 372, row: 60, header: 44, footer: 45, maxRows: 5, empty: 96 }
+
+export const downloadsPopupHeight = (state: Pick<DownloadsPopupState, 'items'>) =>
+  DOWNLOADS_POPUP.header + DOWNLOADS_POPUP.footer + (state.items.length === 0 ? DOWNLOADS_POPUP.empty : Math.min(state.items.length, DOWNLOADS_POPUP.maxRows) * DOWNLOADS_POPUP.row + 8)
+
+export const isDownloadAction = (value: unknown): value is DownloadAction => value === 'pause' || value === 'resume' || value === 'cancel' || value === 'open' || value === 'show' || value === 'remove' || value === 'open-when-done'
+
 export interface WorkspaceEditorState {
   /** Null while creating one. */
   id: string | null
@@ -218,10 +232,16 @@ export interface SiteControlsState {
   font: SiteFont
   ai: boolean
   forgetOnClose: boolean
+  /** Its data is cleared when its last tab closes. */
+  forgetOnTabsClose: boolean
   zoom: number
   permissions: { permission: string; label: string; allowed: boolean }[]
   /** The page's address, for its QR code. */
   url: string
+  /** Who vouched for the site's connection and until when, once Chromium has checked it this run. */
+  certificate?: { issuer: string; subject: string; validFrom: number; validTo: number } | null
+  /** How many cookies the site keeps, counted after the panel opens. */
+  cookies?: number | null
   /** Shows the page's QR code in place of the controls. */
   qrOpen: boolean
   /** Every workspace, when there's more than one, and the one this site always opens in (null: wherever you are). */
@@ -234,10 +254,10 @@ export interface SiteControlsState {
   y: number
 }
 
-export type SiteAction = 'tracking' | 'ai' | 'forget-on-close' | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'forget-now' | 'settings' | 'blocked-toggle' | 'qr-toggle' | 'copy-link' | `font:${SiteFont}` | `permission:${string}` | `workspace:${string}` | 'content-toggle' | `content:${SiteContentBlock | 'autoplay'}`
+export type SiteAction = 'tracking' | 'ai' | 'forget-on-close' | `forget:${'keep' | 'quit' | 'tabs'}` | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'forget-now' | 'settings' | 'blocked-toggle' | 'qr-toggle' | 'copy-link' | `font:${SiteFont}` | `permission:${string}` | `workspace:${string}` | 'content-toggle' | `content:${SiteContentBlock | 'autoplay'}`
 
 export const isSiteAction = (value: unknown): value is SiteAction =>
-  typeof value === 'string' && (/^(tracking|ai|forget-on-close|zoom-in|zoom-out|zoom-reset|forget-now|settings|blocked-toggle|qr-toggle|copy-link|content-toggle|content:(?:scripts|images|popups|drm|autoplay)|font:(?:default|sans|serif|mono))$/.test(value) || /^permission:[\w:.-]{1,64}$/.test(value) || /^workspace:[\w-]{0,64}$/.test(value))
+  typeof value === 'string' && (/^(tracking|ai|forget-on-close|forget:(?:keep|quit|tabs)|zoom-in|zoom-out|zoom-reset|forget-now|settings|blocked-toggle|qr-toggle|copy-link|content-toggle|content:(?:scripts|images|popups|drm|autoplay)|font:(?:default|sans|serif|mono))$/.test(value) || /^permission:[\w:.-]{1,64}$/.test(value) || /^workspace:[\w-]{0,64}$/.test(value))
 
 export const SITE_POPUP = { width: 320, header: 58, row: 44, permissionRow: 36, footer: 48, blockedRow: 24, maxBlockedRows: 6, qr: 280 }
 
@@ -300,7 +320,8 @@ export interface OverlayView extends OverlayState {
   accent: AccentId
   performance: boolean
   /** Brief confirmation near the top right of the page. */
-  toast: { text: string; x: number; y: number } | null
+  /** A short note in the corner, with one button when there's something to undo. */
+  toast: { text: string; x: number; y: number; action?: string } | null
   bookmarkEditor: BookmarkEditorState | null
   auth: AuthPopupState | null
   passwordPrompt: PasswordPromptState | null
@@ -309,6 +330,7 @@ export interface OverlayView extends OverlayState {
   workspaceEditor: WorkspaceEditorState | null
   linkPreview: LinkPreviewState | null
   siteControls: SiteControlsState | null
+  downloads: DownloadsPopupState | null
 }
 
 export const EMPTY_OVERLAY: OverlayState = { omnibox: null, tooltip: null }
@@ -365,7 +387,8 @@ export function overlayRegions(state: OverlayView): PageRect[] {
     state.extensionFrame,
     state.cleanup && { ...state.cleanup, ...CLEANUP_POPUP },
     state.workspaceEditor && { ...state.workspaceEditor, ...WORKSPACE_POPUP },
-    state.siteControls && { ...state.siteControls, width: SITE_POPUP.width, height: siteControlsHeight(state.siteControls) }
+    state.siteControls && { ...state.siteControls, width: SITE_POPUP.width, height: siteControlsHeight(state.siteControls) },
+    state.downloads && { ...state.downloads, width: DOWNLOADS_POPUP.width, height: downloadsPopupHeight(state.downloads) }
   ]
   for (const popup of popups) {
     if (popup) regions.push({ x: popup.x - OVERLAY_MARGIN, y: popup.y - OVERLAY_MARGIN, width: popup.width + OVERLAY_MARGIN * 2, height: popup.height + OVERLAY_MARGIN * 2 })
@@ -409,7 +432,7 @@ export function overlayRegions(state: OverlayView): PageRect[] {
 }
 
 /** Most important first: anything that needs an answer outranks what's only passing through. */
-const OVERLAY_LAYERS: (keyof OverlayView)[] = ['linkPreview', 'auth', 'permission', 'passwordPrompt', 'appLink', 'palette', 'tabSearch', 'bookmarkEditor', 'workspaceEditor', 'cleanup', 'siteControls', 'extensionFrame', 'extensionsPopup', 'omnibox', 'passwordSuggest', 'toast', 'tooltip']
+const OVERLAY_LAYERS: (keyof OverlayView)[] = ['linkPreview', 'auth', 'permission', 'passwordPrompt', 'appLink', 'palette', 'tabSearch', 'bookmarkEditor', 'workspaceEditor', 'cleanup', 'siteControls', 'downloads', 'extensionFrame', 'extensionsPopup', 'omnibox', 'passwordSuggest', 'toast', 'tooltip']
 
 const touches = (a: PageRect, b: PageRect) => a.x < b.x + b.width && b.x < a.x + a.width && a.y < b.y + b.height && b.y < a.y + a.height
 

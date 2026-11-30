@@ -28,6 +28,39 @@ export interface SyncData {
   folders?: Record<string, string>
   /** The order of what's in each folder by name, and on the bar under '', as `orderKey`s. */
   order?: Record<string, string[]>
+  /** Each device that syncs, by its own id, to send tabs to. */
+  devices?: Record<string, SyncDevice>
+  /** Tabs on their way to another device, by a random id. The device they're for opens them, then takes them out. */
+  sent?: Record<string, SentTab>
+}
+
+export interface SyncDevice {
+  name: string
+  /** When it last synced. */
+  seen: number
+}
+
+export interface SentTab {
+  /** The device id it's for, and the name of the one it came from. */
+  to: string
+  from: string
+  url: string
+  title: string
+  at: number
+}
+
+/** A tab sent and never opened (that device gone quiet) is dropped after this long. */
+export const SENT_TAB_DAYS = 30
+export const MAX_SENT_TABS = 100
+/** Devices not seen for this long aren't offered under Send to. */
+export const DEVICE_STALE_DAYS = 90
+
+/** Other devices to send a tab to, most recently seen first. */
+export function sendTargets(devices: Record<string, SyncDevice> | undefined, self: string, now = Date.now()): { id: string; name: string }[] {
+  return Object.entries(devices ?? {})
+    .filter(([id, device]) => id !== self && now - device.seen < DEVICE_STALE_DAYS * 86_400_000)
+    .sort((a, b) => b[1].seen - a[1].seen)
+    .map(([id, { name }]) => ({ id, name }))
 }
 
 /** How a bookmark or folder is named in a synced order: by address and by name, as ids differ between devices. */
@@ -105,6 +138,18 @@ export function mergeSync(base: SyncData, local: SyncData, remote: SyncData): Sy
     order,
     bookmarks: mergeEntries(base.bookmarks, local.bookmarks, remote.bookmarks),
     history: recent(mergeEntries(base.history, local.history, remote.history, newestVisit)),
-    settings: mergeEntries(base.settings, local.settings, remote.settings) as Partial<Settings>
+    settings: mergeEntries(base.settings, local.settings, remote.settings) as Partial<Settings>,
+    devices: mergeEntries(base.devices ?? {}, local.devices ?? {}, remote.devices ?? {}, (a, b) => (a.seen >= b.seen ? a : b)),
+    sent: freshSent(mergeEntries(base.sent ?? {}, local.sent ?? {}, remote.sent ?? {}))
   }
+}
+
+/** Tabs still on their way: not too old, and not too many. */
+function freshSent(sent: Record<string, SentTab>, now = Date.now()): Record<string, SentTab> {
+  return Object.fromEntries(
+    Object.entries(sent)
+      .filter(([, tab]) => now - tab.at < SENT_TAB_DAYS * 86_400_000)
+      .sort((a, b) => b[1].at - a[1].at)
+      .slice(0, MAX_SENT_TABS)
+  )
 }

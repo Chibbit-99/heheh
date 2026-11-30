@@ -100,6 +100,7 @@ export const isAssistantRequest = (value: unknown): value is AssistantRequest =>
     value.extraTabIds.every(isId) &&
     typeof value.includePage === 'boolean' &&
     (value.webSearch === undefined || typeof value.webSearch === 'boolean') &&
+    (value.projectId === undefined || isShortString(value.projectId, 64)) &&
     (value.selection === null || isShortString(value.selection, MAX_CONVERSATION_CHARS))
   )
 }
@@ -212,6 +213,8 @@ const validators: Validators = {
   'flags:get': noArgs,
   'passwords:menu': (args): args is [number, number] => args.length === 2 && typeof args[0] === 'number' && typeof args[1] === 'number',
   'layout:resizing': (args): args is [boolean] => args.length === 1 && typeof args[0] === 'boolean',
+  'window:controls': (args): args is [boolean] => args.length === 1 && typeof args[0] === 'boolean',
+  'window:control': (args): args is ['minimize' | 'maximize' | 'close'] => args.length === 1 && (args[0] === 'minimize' || args[0] === 'maximize' || args[0] === 'close'),
   'extensions:summary': noArgs,
   'extensions:menu': (args): args is [number, number] => args.length === 2 && Number.isFinite(args[0]) && Number.isFinite(args[1]),
   'extensions:anchor': (args): args is [PageRect] => args.length === 1 && isRect(args[0]),
@@ -266,6 +269,10 @@ const validators: Validators = {
   'report:save': isReportSave,
   'privacy:toggle-site': (args): args is [string] => args.length === 1 && isShortString(args[0], 512),
   'reader:toggle': noArgs,
+  'coder:open-github': noArgs,
+  'downloads:panel': (args): args is [{ x: number; y: number; width: number; height: number }, boolean] =>
+    args.length === 2 && typeof args[1] === 'boolean' && !!args[0] && typeof args[0] === 'object' && ['x', 'y', 'width', 'height'].every((key) => Number.isFinite((args[0] as Record<string, unknown>)[key])),
+  'permissions:show-quiet': (args): args is [number] => args.length === 1 && isId(args[0]),
   'tabs:cleanup': noArgs,
   'workspaces:switch': (args): args is [string] => args.length === 1 && isShortString(args[0], 64),
   'site:controls': (args): args is [number, number] => args.length === 2 && Number.isFinite(args[0]) && Number.isFinite(args[1]),
@@ -345,7 +352,11 @@ export function registerIpc(chromeUi: WebContents, services: IpcServices): () =>
 
   const handlers: Handlers = {
     'tabs:create': (url) => tabs.create(url),
-    'tabs:close': (id) => tabs.close(id),
+    'tabs:close': (id) => {
+      const closing = tabs.snapshot().tabs.find((tab) => tab.id === id)
+      tabs.close(id)
+      if (closing) actions.closedWithMouse(closing.title)
+    },
     'tabs:activate': (id) => tabs.activate(id),
     'tabs:navigate': (id, input) => actions.openAddress(id, input),
     'tabs:back': (id) => tabs.back(id),
@@ -470,6 +481,12 @@ export function registerIpc(chromeUi: WebContents, services: IpcServices): () =>
     'passwords:summary': () => passwords.state(),
     'flags:get': () => readFlags(),
     'passwords:menu': (x, y) => openPasswordMenu(x, y),
+    'window:controls': (shown) => actions.setWindowControls(shown),
+    'window:control': (action) => {
+      if (action === 'minimize') window.minimize()
+      else if (action === 'maximize') (window.isMaximized() ? window.unmaximize() : window.maximize())
+      else window.close()
+    },
     'layout:resizing': (resizing) => {
       tabs.setResizing(resizing)
       extensions.setPanelHidden(resizing, window)
@@ -564,6 +581,9 @@ export function registerIpc(chromeUi: WebContents, services: IpcServices): () =>
       if (tabs.active) tabs.reload(tabs.active.id)
     },
     'reader:toggle': () => actions.toggleReader(),
+    'coder:open-github': () => actions.openGithubInCode(),
+    'downloads:panel': (anchor, started) => actions.downloadsPanel(anchor, started),
+    'permissions:show-quiet': (requestId) => actions.showQuietPermission(requestId),
     'tabs:cleanup': () => actions.cleanupTabs(),
     'workspaces:switch': (id) => tabs.switchWorkspace(id),
     'workspaces:edit': (id, x, y) => editWorkspace(id, x, y),

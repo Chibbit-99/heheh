@@ -1,7 +1,7 @@
-import { ArrowUp, AtSign, BookmarkPlus, ChevronDown, FileText, Globe, ImagePlus, Keyboard, Plus, Shield, Square, SquareTerminal, X, type LucideIcon } from 'lucide-react'
+import { ArrowUp, AtSign, BookmarkPlus, ChevronDown, FileText, Globe, ImagePlus, Keyboard, Pin, Plus, Shield, Square, SquareTerminal, X, type LucideIcon } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { cx, IconButton, Menu, MenuItem, MenuLabel, MenuPanel, MenuSeparator, type MenuTriggerProps } from '@scbrowser/ui'
-import { CODER_BUILTIN_COMMANDS, CODER_EFFORTS, CODER_MAX_IMAGES, type CoderEffort, type CoderExtension, type CoderMention, type CoderMode, type CoderModelChoice } from '@scbrowser/shared'
+import { CODER_BUILTIN_COMMANDS, CODER_EFFORTS, CODER_MAX_IMAGES, CODER_MAX_MENTIONS, type CoderEffort, type CoderExtension, type CoderMention, type CoderMode, type CoderModelChoice } from '@scbrowser/shared'
 import { api } from '../api'
 import { shortTokens, type ContextUse } from './codeState'
 
@@ -22,7 +22,20 @@ export interface SendPayload {
   text: string
   images: string[]
   mentions: CoderMention[]
+  /** What the conversation shows instead of `text`, such as the message without text files dropped in. */
+  shown?: string
 }
+
+/** A text file dropped into the box from the desktop, sent as part of the message. */
+interface DroppedText {
+  name: string
+  content: string
+}
+
+/** Text files this big or smaller go in whole; anything bigger is better attached from the project. */
+const MAX_TEXT_BYTES = 200 * 1024
+const TEXT_EXTENSIONS = /\.(txt|md|markdown|json|ya?ml|toml|csv|tsv|log|xml|html?|css|scss|less|js|jsx|mjs|cjs|ts|tsx|py|rb|go|rs|java|kt|swift|c|h|cc|cpp|hpp|cs|php|sh|bash|zsh|sql|ini|env|conf|cfg|gradle|lua|r|dart|vue|svelte)$/i
+const isText = (file: File) => file.size <= MAX_TEXT_BYTES && (file.type.startsWith('text/') || /json|xml|javascript|typescript|yaml|toml/.test(file.type) || TEXT_EXTENSIONS.test(file.name))
 
 interface MenuRow {
   key: string
@@ -46,6 +59,7 @@ const KEYS: [string, string][] = [
   ['@', 'Attach a file or tab'],
   ['!', 'Run a command yourself'],
   ['#', 'Add a line to TERRA.md'],
+  ['Ctrl Shift P', 'Command palette: every action, mode and session'],
   ['?', 'These keys']
 ]
 
@@ -157,6 +171,11 @@ export interface ComposerProps {
   aside?: ReactNode
   /** A file to attach, sent from the Files tab. Changes when it should. */
   attach?: { path: string; at: number } | null
+  /** Files sent with every message, shown as pinned chips; × unpins. */
+  pins?: string[]
+  onPins?: (pins: string[]) => void
+  /** Opens the keys sheet when it changes, from the palette. */
+  keysRequest?: number
   onSend: (payload: SendPayload) => void
   onStop: () => void
 }
@@ -166,7 +185,7 @@ export interface ComposerProps {
  * @tabs and pictures, a + for what can go with it and Send inside, and the mode, model and thinking
  * as quiet menus on a line under it.
  */
-export function Composer({ enabled, ready, working, placeholder, mode, onMode, commands, defaultModel, model, effort, onModel, onEffort, history, modelMenuRequest, context, seed, aside, attach, onSend, onStop }: ComposerProps) {
+export function Composer({ enabled, ready, working, placeholder, mode, onMode, commands, defaultModel, model, effort, onModel, onEffort, history, modelMenuRequest, context, seed, aside, attach, pins = [], onPins, keysRequest = 0, onSend, onStop }: ComposerProps) {
   const [draft, setDraft] = useState('')
   const [images, setImages] = useState<string[]>([])
   const [mentions, setMentions] = useState<{ token: string; mention: CoderMention }[]>([])
@@ -192,6 +211,20 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
     if (modelMenuRequest > 0) setModelOpen(true)
   }, [modelMenuRequest])
   const [keysOpen, setKeysOpen] = useState(false)
+  const [texts, setTexts] = useState<DroppedText[]>([])
+  useEffect(() => {
+    if (keysRequest > 0) {
+      setKeysOpen(true)
+      box.current?.focus()
+    }
+  }, [keysRequest])
+  /** Reads text files dropped in, whole, to send with the message. */
+  const addTexts = async (list: File[]) => {
+    const read = await Promise.all(list.filter(isText).map(async (file) => ({ name: file.name, content: await file.text().catch(() => '') })))
+    const kept = read.filter((file) => file.content)
+    if (kept.length < list.length) setWarning('Only text files up to 200 KB can be dropped in. Attach bigger ones from the project with @.')
+    if (kept.length) setTexts((current) => [...current.filter((one) => !kept.some((file) => file.name === one.name)), ...kept].slice(0, 6))
+  }
   // A file from the Files tab goes in as if it had been picked with @.
   useEffect(() => {
     if (!attach) return
@@ -306,11 +339,18 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
   }
 
   const send = () => {
-    const text = draft.trim()
-    if ((!text && images.length === 0) || !enabled || !ready) return
-    onSend({ text, images, mentions: mentions.filter((entry) => text.includes(entry.token)).map((entry) => entry.mention) })
+    const typed = draft.trim()
+    if ((!typed && images.length === 0 && texts.length === 0) || !enabled || !ready) return
+    // Dropped text files go along in full; the conversation shows only their names.
+    const text = texts.length ? `${typed || 'Look at these files.'}\n\n${texts.map((file) => `<file name="${file.name.replace(/"/g, '')}">\n${file.content}\n</file>`).join('\n\n')}` : typed
+    const shown = texts.length ? `${typed || 'Look at these files.'}\n(with ${texts.map((file) => file.name).join(', ')})` : undefined
+    // Pinned files go with every message, as if attached with @.
+    const picked = mentions.filter((entry) => typed.includes(entry.token)).map((entry) => entry.mention)
+    const pinned = pins.filter((path) => !picked.some((mention) => mention.kind === 'file' && mention.path === path)).map((path): CoderMention => ({ kind: 'file', path }))
+    onSend({ text, images, mentions: [...picked, ...pinned].slice(0, CODER_MAX_MENTIONS), ...(shown ? { shown } : {}) })
     setDraft('')
     setImages([])
+    setTexts([])
     setMentions([])
     setWarning(null)
     setBack(0)
@@ -337,7 +377,7 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
   }
 
   const modeInfo = MODES.find((candidate) => candidate.id === mode) ?? MODES[1]!
-  const canSend = (!!draft.trim() || images.length > 0) && enabled && ready
+  const canSend = (!!draft.trim() || images.length > 0 || texts.length > 0) && enabled && ready
   // `!` runs a command yourself and `# ` adds a line to TERRA.md, as in Claude Code.
   const special = draft.startsWith('!') ? 'shell' : draft.startsWith('# ') ? 'memory' : null
   const modelLabel = model?.model ?? defaultModel ?? 'Model'
@@ -381,8 +421,30 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
             ))}
           </div>
         )}
-        {attached.length > 0 && (
+        {(attached.length > 0 || pins.length > 0 || texts.length > 0) && (
           <ul aria-label="Attached" className="flex flex-wrap gap-1 px-3 pt-3">
+            {pins.map((path) => (
+              <li key={`pin:${path}`} className="flex h-6 max-w-60 min-w-0 items-center gap-1 rounded-md border border-border-strong bg-surface-active pr-0.5 pl-1.5 text-2xs text-text-muted">
+                <Pin aria-hidden size={11} strokeWidth={1.75} className="shrink-0" />
+                <span title={`${path}\nPinned: sent with every message`} className="min-w-0 truncate font-mono text-text">
+                  {path.split('/').at(-1)}
+                </span>
+                <button type="button" aria-label={`Unpin ${path}`} onClick={() => onPins?.(pins.filter((one) => one !== path))} className="grid size-4 shrink-0 place-items-center rounded-sm text-text-faint hover:bg-surface-hover hover:text-text">
+                  <X size={10} strokeWidth={2} />
+                </button>
+              </li>
+            ))}
+            {texts.map((file) => (
+              <li key={`text:${file.name}`} className="flex h-6 max-w-60 min-w-0 items-center gap-1 rounded-md border border-border bg-surface pr-0.5 pl-1.5 text-2xs text-text-muted">
+                <FileText aria-hidden size={11} strokeWidth={1.75} className="shrink-0" />
+                <span title={`${file.name}\nSent in full with the message`} className="min-w-0 truncate font-mono text-text">
+                  {file.name}
+                </span>
+                <button type="button" aria-label={`Remove ${file.name}`} onClick={() => setTexts((current) => current.filter((one) => one.name !== file.name))} className="grid size-4 shrink-0 place-items-center rounded-sm text-text-faint hover:bg-surface-hover hover:text-text">
+                  <X size={10} strokeWidth={2} />
+                </button>
+              </li>
+            ))}
             {attached.map((entry) => (
               <li key={entry.token} className="flex h-6 max-w-60 min-w-0 items-center gap-1 rounded-md border border-border bg-surface pr-0.5 pl-1.5 text-2xs text-text-muted">
                 {entry.mention.kind === 'tab' ? <Globe aria-hidden size={11} strokeWidth={1.75} className="shrink-0" /> : <FileText aria-hidden size={11} strokeWidth={1.75} className="shrink-0" />}
@@ -445,13 +507,16 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
             void addImages(pictures)
           }}
           onDragOver={(e) => {
-            if ([...e.dataTransfer.items].some((item) => item.type.startsWith('image/'))) e.preventDefault()
+            if ([...e.dataTransfer.items].some((item) => item.kind === 'file')) e.preventDefault()
           }}
           onDrop={(e) => {
-            const pictures = [...e.dataTransfer.files].filter((file) => file.type.startsWith('image/'))
-            if (pictures.length === 0) return
+            const files = [...e.dataTransfer.files]
+            if (files.length === 0) return
             e.preventDefault()
-            void addImages(pictures)
+            const pictures = files.filter((file) => file.type.startsWith('image/'))
+            if (pictures.length) void addImages(pictures)
+            const others = files.filter((file) => !file.type.startsWith('image/'))
+            if (others.length) void addTexts(others)
           }}
           onBlur={() => setKeysOpen(false)}
           onKeyDown={(e) => {

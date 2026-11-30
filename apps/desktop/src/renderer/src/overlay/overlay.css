@@ -35,3 +35,17 @@
     translate: 0 -2px;
   }
 }
+
+/* A progress bar whose end isn't known: a piece of it slides across. */
+.sc-indeterminate {
+  animation: sc-indeterminate 1.2s ease-in-out infinite;
+}
+
+@keyframes sc-indeterminate {
+  from {
+    translate: -100% 0;
+  }
+  to {
+    translate: 300% 0;
+  }
+}

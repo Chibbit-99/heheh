@@ -1,9 +1,9 @@
-import { createCipheriv, createDecipheriv, randomBytes, scrypt } from 'node:crypto'
+import { createCipheriv, createDecipheriv, randomBytes, randomUUID, scrypt } from 'node:crypto'
 import { existsSync, readFileSync, rmSync, writeFileSync } from 'node:fs'
 import { readFile, rename, writeFile } from 'node:fs/promises'
 import { join } from 'node:path'
 import { gunzipSync, gzipSync } from 'node:zlib'
-import { EMPTY_SYNC, folderItems, inSyncedOrder, LOCAL_SETTINGS, orderKey, MAX_SYNCED_HISTORY, mergeSync, sanitizeSettings, type Settings, type SyncData, type SyncStatus } from '@scbrowser/shared'
+import { EMPTY_SYNC, folderItems, inSyncedOrder, LOCAL_SETTINGS, orderKey, MAX_SYNCED_HISTORY, mergeSync, sanitizeSettings, sendTargets, type SentTab, type Settings, type SyncData, type SyncDevice, type SyncStatus } from '@scbrowser/shared'
 import type { SettingsStore } from './settings'
 import type { BookmarksRepo } from './storage/bookmarks'
 import type { HistoryRepo } from './storage/history'
@@ -78,7 +78,15 @@ interface SyncDeps {
   /** Holds how things looked after the last sync. */
   basePath: string
   onBookmarksChanged: () => void
+  /** This computer's name, as other devices list it under Send to. */
+  deviceName: () => string
+  /** Tabs another device sent here, to open. */
+  openSent: (tabs: SentTab[]) => void
 }
+
+const DEVICE_KEY = 'sync:device'
+const OUTBOX_KEY = 'sync:outbox'
+const DEVICES_KEY = 'sync:devices'
 
 /**
  * End-to-end encrypted sync through a folder the person already syncs, such as Syncthing or
@@ -98,6 +106,33 @@ export class SyncService {
   status(): SyncStatus {
     const config = this.config
     return { folder: config?.folder ?? null, lastSync: config?.lastSync ?? null, error: this.error, running: this.running }
+  }
+
+  /** This device's id among the synced ones, made the first time it's asked for. */
+  private get self(): string {
+    const saved = this.deps.kv.get(DEVICE_KEY)
+    if (typeof saved === 'string') return saved
+    const id = randomUUID()
+    this.deps.kv.set(DEVICE_KEY, id)
+    return id
+  }
+
+  private get outbox(): Record<string, SentTab> {
+    const saved = this.deps.kv.get(OUTBOX_KEY)
+    return saved && typeof saved === 'object' ? (saved as Record<string, SentTab>) : {}
+  }
+
+  /** The other devices syncing through the folder, as of the last sync. */
+  devices(): { id: string; name: string }[] {
+    if (!this.config) return []
+    return sendTargets(this.deps.kv.get(DEVICES_KEY) as Record<string, SyncDevice> | undefined, this.self)
+  }
+
+  /** Puts a tab on its way to another device, and syncs now so it goes straight away. */
+  sendTab(to: string, url: string, title: string): void {
+    if (!this.config) throw new Error('Turn on sync first.')
+    this.deps.kv.set(OUTBOX_KEY, { ...this.outbox, [randomUUID()]: { to, from: this.deps.deviceName(), url, title, at: Date.now() } })
+    void this.run()
   }
 
   async enable(folder: string, passphrase: string): Promise<SyncStatus> {
@@ -153,11 +188,20 @@ export class SyncService {
       // A device joining takes the settings already in use, rather than pushing its defaults.
       const joining = Object.keys(base.settings).length === 0 && Object.keys(remote.settings).length > 0
       const merged = mergeSync(base, joining ? { ...local, settings: remote.settings } : local, remote)
+      // Tabs sent here open now, and leave the folder so no other device opens them.
+      const self = this.self
+      const arrived = Object.entries(merged.sent ?? {}).filter(([, tab]) => tab.to === self)
+      for (const [id] of arrived) delete merged.sent![id]
+      if (arrived.length > 0) this.deps.openSent(arrived.map(([, tab]) => tab))
       this.apply(local, merged)
       const temporary = `${path}.${process.pid}.tmp`
       await writeFile(temporary, seal(merged, key, Buffer.from(config.salt, 'base64')))
       await rename(temporary, path)
       writeFileSync(this.deps.basePath, JSON.stringify(merged))
+      // What was waiting to go is in the folder now.
+      const sentNow = new Set(Object.keys(local.sent ?? {}))
+      this.deps.kv.set(OUTBOX_KEY, Object.fromEntries(Object.entries(this.outbox).filter(([id]) => !sentNow.has(id))))
+      this.deps.kv.set(DEVICES_KEY, merged.devices ?? {})
       if (!this.stopped) this.deps.kv.set(CONFIG_KEY, { ...config, lastSync: Date.now() })
       this.error = null
     } catch (error) {
@@ -200,7 +244,9 @@ export class SyncService {
       bookmarks: Object.fromEntries(bookmarks.list().map(({ url, title }) => [url, title])),
       // With history switched off, leave what's in the folder as it is.
       history: current.syncHistory ? visits : base.history,
-      settings: synced
+      settings: synced,
+      devices: { ...base.devices, [this.self]: { name: this.deps.deviceName(), seen: Date.now() } },
+      sent: { ...base.sent, ...this.outbox }
     }
   }
 

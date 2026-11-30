@@ -25,6 +25,17 @@ export interface BrowserActions {
   /** The sidebar timer's menu at this point of the window. */
   studyMenu: (x: number, y: number) => void
   openCode: () => void
+  /** The GitHub page in the active tab, in Terra Code: its clone found or made, with the issue or pull request as the task. */
+  openGithubInCode: () => void
+  /** The crossed bell in the address bar was pressed: its held request becomes the usual popup. */
+  showQuietPermission: (requestId: number) => void
+  /** Shows or hides the window's own buttons, which go while the toolbar is hidden. */
+  setWindowControls: (shown: boolean) => void
+  /** Opens or closes the downloads panel under the toolbar's button. */
+  downloadsPanel: (anchor: { x: number; y: number; width: number; height: number }, started: boolean) => void
+  /** Other devices syncing through the same folder, to send a tab to. */
+  sendTargets: () => { id: string; name: string }[]
+  sendTabTo: (id: number, device: string) => void
   toggleAssistant: () => void
   passwordMenu: () => void
   toggleReader: () => void
@@ -130,6 +141,10 @@ export interface BrowserActions {
   toggleSiteMute: (id: number) => void
   /** Whether a tab's site is muted everywhere. */
   siteMuted: (url: string) => boolean
+  /** Opens Terra Code in a new tab with this task waiting in it. */
+  sendToCode: (task: string) => void
+  /** A tab was closed from the tab strip, so a note offers it back. */
+  closedWithMouse: (title: string) => void
   /** Whether a site's tabs never sleep, and turning that on or off from a tab's menu. */
   siteAwake: (url: string) => boolean
   toggleSiteAwake: (id: number) => void
