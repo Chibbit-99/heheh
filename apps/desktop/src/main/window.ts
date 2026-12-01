@@ -2,16 +2,16 @@ import { studySession } from './focusTimer'
 import { trackPageErrors } from './pageErrors'
 import { certificateOf } from './certificates'
 import { extractContext } from './ai/pageText'
-import { DOWNLOADS_POPUP, githubTarget, githubTask, remoteIsRepo, readingMinutes, SKILL_COMMAND, snoozeHost, MAX_MENTIONED_TABS, AI_COMMAND, isSiteFont, localDay, siteFontOf, snoozeUntil, withSiteFont, VPN_PALETTE_IDS, ASK_COMMAND, MEDIA_SPEEDS, REPLY_STYLES } from '@scbrowser/shared'
+import { type Settings, siteDarkened, withSiteDark, pairSplitRatio, withPairSplitRatio, isPictureFile, type DownloadInfo, MAX_PROJECT_FILE_CHARS, paletteFavourites, paletteUsage, recordPaletteUse, type PutAwayTab, DOWNLOADS_POPUP, githubTarget, githubTask, remoteIsRepo, readingMinutes, SKILL_COMMAND, snoozeHost, MAX_MENTIONED_TABS, AI_COMMAND, isSiteFont, localDay, siteFontOf, snoozeUntil, withSiteFont, VPN_PALETTE_IDS, ASK_COMMAND, MEDIA_SPEEDS, REPLY_STYLES } from '@scbrowser/shared'
 import { pictureAt, pictureOfRegion } from './imageAsk'
 import { tabTextMatches } from './tabText'
 import { randomFillSync } from 'node:crypto'
 import { reloadAfterCrash } from './crashReload'
-import { existsSync } from 'node:fs'
+import { existsSync, statSync } from 'node:fs'
 import { join } from 'node:path'
 import { pathToFileURL } from 'node:url'
 import { readFile, writeFile } from 'node:fs/promises'
-import { READ_ALOUD, READ_ALOUD_WORLD } from './readAloud'
+import { READ_ALOUD, READ_ALOUD_CSS, READ_ALOUD_WORLD } from './readAloud'
 import { app, BrowserWindow, clipboard, ClipboardItem, dialog, Menu, nativeImage, nativeTheme, Notification, safeStorage, screen, shell, type Rectangle } from 'electron'
 import { NATIVE_THEME } from '@scbrowser/ui/native-theme'
 import iconPath from '../../build/icon.png?asset'
@@ -98,12 +98,12 @@ import { showJsonViewer } from './jsonViewer'
 import { fetchIcon } from './siteIcons'
 import { isPrivate, openPrivateWindow } from './private'
 import { readFlags } from './flags'
-import { darkenPage } from './forceDark'
+import { darkenPage, recheckDark } from './forceDark'
 import { rejectCookieBanner, watchConsentFrames } from './cookieBanners'
 import { applySiteTweaks, pickElement } from './siteTweaks'
 import { LinkPreview } from './linkPreview'
 import { SidebarSites } from './sidebarSites'
-import { copySecret, fillDetails, fillLogin, fillNewPassword, hasLoginForm, nextLoginField, watchForSignIn, type LoginFieldFocus } from './passwordFill'
+import { copySecret, fillDetails, fillLogin, fillLoginInFrame, fillNewPassword, hasLoginForm, loginFrames, nextLoginField, watchForSignIn, type LoginFieldFocus } from './passwordFill'
 import { pagesUnloaded, TabManager } from './tabs/TabManager'
 import { notificationLabel } from './siteNotifications'
 import { pluginServers } from './ai/coderPlugins'
@@ -113,8 +113,12 @@ const TABSTRIP_HEIGHT = 40 // keep in sync with --sc-tabstrip-height
 const SLEEP_CHECK_MS = Number(process.env.SCB_E2E && process.env.SCB_SLEEP_CHECK_MS) || 60_000
 const VPN_MENU_ROWS = 15
 const WINDOW_KEY = 'window'
-/** The palette's most recent commands, newest first. */
+/** The palette's most recent commands, newest first, from before usage was counted; read once to start the counts. */
 const PALETTE_RECENT_KEY = 'palette:recent'
+/** Where split view's divider was left, by pair of sites (`withPairSplitRatio`). */
+const SPLIT_PAIRS_KEY = 'split:pairs'
+/** How often and how lately each palette command ran (`PaletteUse`), kept on this computer. */
+const PALETTE_USAGE_KEY = 'palette:usage'
 const ZOOM_KEY = 'site-zoom'
 const WELCOME_KEY = 'welcome:done'
 const WELCOME_URL = 'sc://welcome'
@@ -160,6 +164,23 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
         handle.tabs.searchRows().map((row) => ({ ...row, workspaceName: [`Window ${index + 2}`, row.workspaceName].filter(Boolean).join(' · ') }))
       )
     ]
+  }
+  /** Palette usage, started from the old list of recent commands if there's no count yet. */
+  function readPaletteUsage() {
+    const usage = paletteUsage(kv.get(PALETTE_USAGE_KEY))
+    if (Object.keys(usage).length > 0) return usage
+    const recent = kv.get(PALETTE_RECENT_KEY)
+    const now = Date.now()
+    return Array.isArray(recent) ? Object.fromEntries(recent.filter((id): id is string => typeof id === 'string').map((id, index) => [id, { count: 1, last: now - index }])) : {}
+  }
+  /** Closed, archived and snoozed tabs for tab search, to bring back from it. Private windows keep only what they closed. */
+  function putAwayRows(): PutAwayTab[] {
+    const web = (url: string) => /^(https?|file):/i.test(url)
+    const closed = tabs.recentlyClosed(25).flatMap(({ title, url }, index) => (web(url) ? [{ key: `closed:${index}`, kind: 'closed' as const, title: title || url, url }] : []))
+    if (isPrivate) return closed
+    const archived = core.archive.list().map((tab) => ({ key: `archived:${tab.id}`, kind: 'archived' as const, title: tab.title || tab.url, url: tab.url }))
+    const snoozed = (core.snoozed?.list() ?? []).map((tab) => ({ key: `snoozed:${tab.id}`, kind: 'snoozed' as const, title: tab.title || tab.url, url: tab.url }))
+    return [...closed, ...snoozed, ...archived]
   }
   const ownerOf = (id: TabId) => core.windows.find((handle) => handle.tabs.searchRows().some((row) => row.id === id)) ?? { tabs, window }
   const { privacy, downloads, blocker, vpn, sync, passwords, updates, extensions, permissionService } = core
@@ -289,6 +310,18 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     },
     onSplit: () => core.onboarding.mark('split'),
     keepSplitPairs: () => settings.get().splitPairs,
+    // Kept by site, so docs beside an app come back the same however the pages change; not in private windows.
+    pairRatio: (left, right) => {
+      const [a, b] = [siteOf(left), siteOf(right)]
+      const saved = kv.get(SPLIT_PAIRS_KEY)
+      return a && b && saved && typeof saved === 'object' ? pairSplitRatio(saved as Record<string, number>, a, b) : undefined
+    },
+    onPairRatio: (left, right, ratio) => {
+      const [a, b] = [siteOf(left), siteOf(right)]
+      if (!a || !b || isPrivate) return
+      const saved = kv.get(SPLIT_PAIRS_KEY)
+      kv.set(SPLIT_PAIRS_KEY, withPairSplitRatio(saved && typeof saved === 'object' ? (saved as Record<string, number>) : {}, a, b, ratio))
+    },
     siteWorkspace: (url) => settings.get().siteWorkspaces[siteOf(url) ?? ''] ?? null,
     onActivate: (tab) => {
       // A preview belongs to the page it was opened from.
@@ -313,7 +346,8 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     onPageLoaded: (contents) => void privacy.applyCosmetics(contents),
     onDomReady: (contents) => {
       // A page can finish loading while scTerra quits, after the database has closed.
-      if (forceDark) void darkenPage(contents).catch(() => undefined)
+      // Every page, as a site can be darkened from the padlock with Force dark pages off; the rest is cheap.
+      void darkenPage(contents, () => siteDarkened(settings.get().siteDark, contents.getURL(), forceDark)).catch(() => undefined)
       void applySiteTweaks(contents, settings.get()).catch(() => undefined)
       void core.highlights?.paint(contents).catch(() => undefined)
       if (rejectsBanners(contents.getURL())) rejectCookieBanner(contents)
@@ -430,7 +464,8 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       // A download starting in a window behind others doesn't throw a panel over what's in front.
       if (started && !window.isFocused()) return
       const x = Math.max(8, anchor.x + anchor.width - DOWNLOADS_POPUP.width)
-      overlay.toggleDownloads({ items: latestDownloads(), x, y: anchor.y + anchor.height + 6 }, started)
+      const items = latestDownloads()
+      overlay.toggleDownloads({ items, previews: previewsFor(items), x, y: anchor.y + anchor.height + 6 }, started)
     },
     showQuietPermission: (requestId) => core.permissionService.unquiet(requestId),
     setWindowControls: (shown) => {
@@ -483,6 +518,8 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     readAloud: () => {
       const contents = tabs.active && tabs.contentsFor(tabs.active.id)
       if (!contents) return
+      // The mark for the sentence being read; insertCSS isn't held back by the page's own rules.
+      void contents.insertCSS(READ_ALOUD_CSS).catch(() => undefined)
       void contents.executeJavaScriptInIsolatedWorld(READ_ALOUD_WORLD, [{ code: READ_ALOUD }], true).then((result: unknown) => {
         if (result === 'no-voices') notify('No text-to-speech voices are installed on this computer')
       }, () => notify('This page can’t be read aloud'))
@@ -505,11 +542,10 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
         .catch(() => notify("Reader view can't open this page"))
     },
     togglePalette: () => {
-      const recent = kv.get(PALETTE_RECENT_KEY)
-      overlay.togglePalette({ recent: Array.isArray(recent) ? recent.filter((id): id is string => typeof id === 'string') : [], skills: isPrivate ? [] : aiStore.skills().map(({ id, name }) => ({ id, name })), hidden: settings.get().vpnInstalled ? [] : VPN_PALETTE_IDS, keys: Object.fromEntries(Object.entries(PALETTE_SHORTCUTS).map(([command, shortcut]) => [command, shortcutKeysNow(shortcut)[0] ?? ''])) })
+      overlay.togglePalette({ recent: paletteFavourites(readPaletteUsage()), skills: isPrivate ? [] : aiStore.skills().map(({ id, name }) => ({ id, name })), hidden: settings.get().vpnInstalled ? [] : VPN_PALETTE_IDS, keys: Object.fromEntries(Object.entries(PALETTE_SHORTCUTS).map(([command, shortcut]) => [command, shortcutKeysNow(shortcut)[0] ?? ''])) })
       core.onboarding.mark('palette')
     },
-    searchTabs: () => overlay.toggleTabSearch(searchRowsEverywhere()),
+    searchTabs: () => overlay.toggleTabSearch(searchRowsEverywhere(), putAwayRows()),
     notify: (text) => notify(text),
     focusFor: (minutes) => {
       settings.set({ focusMode: true, focusUntil: Date.now() + minutes * 60_000 })
@@ -677,7 +713,31 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     },
     closeDuplicates: () => {
       const closed = tabs.closeDuplicates()
-      notify(closed === 0 ? 'No duplicate tabs' : closed === 1 ? 'Closed 1 duplicate tab' : `Closed ${closed} duplicate tabs`)
+      if (closed === 0) return notify('No duplicate tabs')
+      const text = closed === 1 ? 'Closed 1 duplicate tab' : `Closed ${closed} duplicate tabs`
+      notify(text, settings.get().undoCloseToast ? { label: 'Reopen', run: () => tabs.reopenClosedMany(closed) } : undefined)
+    },
+    projectTargets: () => (isPrivate || isApp ? [] : core.projects.list().slice(0, 15).map(({ id, name }) => ({ id, name }))),
+    addTabToProject: (id, projectId) => {
+      const state = tabs.snapshot().tabs.find((tab) => tab.id === id)
+      const contents = tabs.contentsFor(id)
+      if (!state || !contents) return notify('Open the tab first, so its page can be read')
+      void extractContext(contents)
+        .then((page) => {
+          const text = page?.text.trim()
+          if (!text) return notify('This page has no text to add')
+          const title = (state.title || 'Page').replace(/[\\/:*?"<>|]+/g, ' ').replace(/\s+/g, ' ').trim().slice(0, 80) || 'Page'
+          const body = `# ${state.title || title}\n\n${effectiveUrl(state.url)}\n\n${text}`.slice(0, MAX_PROJECT_FILE_CHARS)
+          const { project, skipped } = core.projects.addText(projectId, [{ name: `${title}.md`, content: body }])
+          const quoted = `“${project.name.length > 28 ? `${project.name.slice(0, 27)}…` : project.name}”`
+          notify(skipped.length > 0 ? `${quoted} is full: remove a file to add this one` : `Added to ${quoted}`, { label: 'Open', run: () => tabs.create(`sc://assistant/?project=${encodeURIComponent(projectId)}`) })
+        })
+        .catch(() => notify("This page couldn't be read"))
+    },
+    closedMany: (closed, remembered) => {
+      if (closed === 0 || !settings.get().undoCloseToast) return
+      const text = closed === 1 ? 'Closed 1 tab' : `Closed ${closed} tabs`
+      notify(text, remembered > 0 ? { label: 'Reopen', run: () => tabs.reopenClosedMany(remembered) } : undefined)
     },
     siteMuted: (url) => {
       const host = siteOf(url)
@@ -851,9 +911,25 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
           .catch(() => undefined)
     },
     closeGroup: (name, keep) => {
+      const mark = tabs.rememberedCount
       const saved = tabs.closeGroup(name)
-      if (!keep || isPrivate || isApp) return
-      if (core.closedGroups.add(name, saved)) notify(`Closed “${name}”. Reopen it from the tab menu`)
+      const remembered = tabs.rememberedCount - mark
+      const quoted = `“${name.length > 28 ? `${name.slice(0, 27)}…` : name}”`
+      if (!keep || isPrivate || isApp) {
+        // Deleted for good, but the tabs are still among the recently closed for a moment.
+        if (remembered > 0 && settings.get().undoCloseToast) notify(`Deleted ${quoted}`, { label: 'Reopen', run: () => tabs.reopenClosedMany(remembered) })
+        return
+      }
+      const kept = core.closedGroups.add(name, saved)
+      if (kept) {
+        notify(`Closed ${quoted}`, {
+          label: 'Reopen',
+          run: () => {
+            const group = core.closedGroups.take(kept.id)
+            if (group) tabs.openGroup(group.name, group.tabs)
+          }
+        })
+      }
     },
     closedGroups: () => (isPrivate ? [] : core.closedGroups.list()),
     reopenGroup: (id) => {
@@ -1071,13 +1147,51 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
 
   /** The newest downloads, for the panel under the toolbar's button. */
   const latestDownloads = () => [...core.downloads.list()].sort((a, b) => b.startedAt - a.startedAt).slice(0, DOWNLOADS_POPUP.maxRows)
+  /**
+   * Small pictures for finished downloads: the image itself, scaled down, or the system's icon for
+   * the kind of file. Made once per file and kept; the panel is told again once a new one is ready.
+   */
+  const downloadPreviews = new Map<string, string | null>()
+  const previewsFor = (items: DownloadInfo[]): Record<string, string> => {
+    const ready: Record<string, string> = {}
+    for (const item of items) {
+      if (item.state !== 'completed') continue
+      const key = `${item.id}:${item.path}`
+      const known = downloadPreviews.get(key)
+      if (known) ready[item.id] = known
+      if (known !== undefined) continue
+      downloadPreviews.set(key, null)
+      void (async () => {
+        if (!existsSync(item.path)) return null
+        if (isPictureFile(item.path) && statSync(item.path).size <= 15_000_000) {
+          const picture = nativeImage.createFromPath(item.path)
+          if (!picture.isEmpty()) return picture.resize({ height: 64, quality: 'good' }).toDataURL()
+        }
+        const icon = await app.getFileIcon(item.path, { size: 'normal' })
+        return icon.isEmpty() ? null : icon.toDataURL()
+      })()
+        .catch(() => null)
+        .then((made) => {
+          if (!made) return
+          downloadPreviews.set(key, made)
+          if (!window.isDestroyed() && overlay.downloadsOpen) {
+            const latest = latestDownloads()
+            overlay.updateDownloads(latest, previewsFor(latest))
+          }
+        })
+    }
+    return ready
+  }
   // The panel follows its downloads at most a few times a second, which is plenty for a progress bar.
   let downloadsRefresh: ReturnType<typeof setTimeout> | null = null
   const refreshDownloads = () => {
     if (!overlay.downloadsOpen || downloadsRefresh) return
     downloadsRefresh = setTimeout(() => {
       downloadsRefresh = null
-      if (!window.isDestroyed()) overlay.updateDownloads(latestDownloads())
+      if (!window.isDestroyed()) {
+        const latest = latestDownloads()
+        overlay.updateDownloads(latest, previewsFor(latest))
+      }
     }, 300)
   }
   // A quiet request is a crossed bell in the address bar; the popup waits until it's pressed.
@@ -1106,14 +1220,13 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
           const skill = aiStore.skills().find((candidate) => candidate.id === id.slice(SKILL_COMMAND.length))
           return skill ? send('ui:assistant-prompt', { text: skill.prompt, selection: null, includePage: true }) : undefined
         }
-        if (!isPrivate) {
-          const saved = kv.get(PALETTE_RECENT_KEY)
-          kv.set(PALETTE_RECENT_KEY, [id, ...(Array.isArray(saved) ? saved.filter((other) => other !== id) : [])].slice(0, 6))
-        }
+        if (!isPrivate) kv.set(PALETTE_USAGE_KEY, recordPaletteUse(readPaletteUsage(), id))
         const patch = settingCommandPatch(id, settings.get())
         if (!patch) return paletteActions[id]?.()
+        // What it was, so the note can put it back.
+        const before = Object.fromEntries(Object.keys(patch).map((key) => [key, settings.get()[key as keyof Settings]]))
         settings.set(patch)
-        notify(`${SETTING_COMMANDS.find((command) => command.id === id)!.label.replace(/^(\w)/, (c) => c.toUpperCase())}`)
+        notify(`${SETTING_COMMANDS.find((command) => command.id === id)!.label.replace(/^(\w)/, (c) => c.toUpperCase())}`, { label: 'Undo', run: () => settings.set(before) })
       },
       onPaletteClose: () => tabs.focusActive(),
       onAppLinkAnswer: (choice) => appLinks.answer(choice),
@@ -1133,6 +1246,12 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
         )
       },
       onTabSearchRemove: (id) => ownerOf(id).tabs.close(id),
+      onTabSearchReopen: (key) => {
+        const [kind, id] = [key.slice(0, key.indexOf(':')), key.slice(key.indexOf(':') + 1)]
+        if (kind === 'closed') return tabs.reopenClosed(Number(id))
+        const found = kind === 'archived' ? core.archive.take(id) : core.snoozed?.take(id)
+        if (found && /^(https?|file):/i.test(found.url)) tabs.create(found.url, { container: found.container })
+      },
       accent: () => settings.get().accent,
       performance: () => settings.get().performanceMode,
       onBookmarkSave: ({ id, title, url, groupId }) => {
@@ -1166,8 +1285,20 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       onWorkspaceSave: saveWorkspace,
       onSiteAction: (action) => siteAction(action),
       onDownloadsAction: (id, action) => {
+        if (action === 'copy-image') {
+          const info = core.downloads.list().find((download) => download.id === id)
+          const picture = info?.state === 'completed' && isPictureFile(info.path) && existsSync(info.path) ? nativeImage.createFromPath(info.path) : null
+          if (!picture || picture.isEmpty()) return notify("That picture can't be copied")
+          // As the screenshot does: a PNG on the system clipboard, with a limit in case it's busy.
+          void Promise.race([
+            clipboard.write([new ClipboardItem({ 'image/png': new Blob([new Uint8Array(picture.toPNG())], { type: 'image/png' }) })]).then(() => true, () => false),
+            new Promise<boolean>((resolve) => setTimeout(() => resolve(false), CLIPBOARD_WAIT_MS))
+          ]).then((copied) => notify(copied ? 'Picture copied' : "The picture couldn't be copied"))
+          return
+        }
         core.downloads.act(id, action)
-        overlay.updateDownloads(latestDownloads())
+        const latest = latestDownloads()
+        overlay.updateDownloads(latest, previewsFor(latest))
       },
       onDownloadsAll: () => tabs.openInternal('sc://downloads'),
       onDownloadsDrag: (id) => {
@@ -1179,7 +1310,8 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       },
       onDownloadsClear: () => {
         core.downloads.clearFinished()
-        overlay.updateDownloads(latestDownloads())
+        const latest = latestDownloads()
+        overlay.updateDownloads(latest, previewsFor(latest))
       },
       onWorkspaceRemove: (id) => {
         core.removeWorkspace(id)
@@ -1342,7 +1474,9 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
           return { id, label, blocked: isBlocked, locked, hint: locked ? 'Off everywhere, in Settings' : isBlocked ? blocked : allowed }
         }),
         // Autoplay can go either way from Settings' switch, so it's a choice of the site's own rather than a block.
-        ...[autoplayBlocked(current.siteAutoplay, url, current.blockAutoplay)].map((held) => ({ id: 'autoplay' as const, label: 'Autoplay', blocked: held, locked: false, hint: held ? 'Sound and video wait for a press' : 'Can play by itself' }))
+        ...[autoplayBlocked(current.siteAutoplay, url, current.blockAutoplay)].map((held) => ({ id: 'autoplay' as const, label: 'Autoplay', blocked: held, locked: false, hint: held ? 'Sound and video wait for a press' : 'Can play by itself' })),
+        // A choice too, not a block: a site that's dark already is better left alone.
+        ...[siteDarkened(current.siteDark, url, forceDark)].map((darkened) => ({ id: 'dark' as const, label: 'Dark page', blocked: !darkened, locked: false, hint: darkened ? 'Darkened when it has no dark theme' : 'In its own colours' }))
       ],
       contentOpen: siteContentOpen,
       permissions: core.services.permissions
@@ -1423,6 +1557,14 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
       siteContentOpen = !siteContentOpen
       const bounds = overlay.siteControlsAt()
       if (bounds) return openSiteControls(bounds.x, bounds.y, siteQrOpen)
+    }
+    else if (action === 'content:dark') {
+      const row = state.content.find((one) => one.id === 'dark')
+      if (row) {
+        settings.set({ siteDark: withSiteDark(settings.get().siteDark, state.site, row.blocked, forceDark) })
+        // At once, on every tab of the site, with no reload.
+        for (const contents of tabs.allContents()) if (siteOf(contents.getURL()) && belongsToSite(siteOf(contents.getURL())!, state.site)) void recheckDark(contents).catch(() => undefined)
+      }
     }
     else if (action === 'content:autoplay') {
       const row = state.content.find((one) => one.id === 'autoplay')
@@ -1772,18 +1914,38 @@ export function createBrowserWindow(core: BrowserCore, options: WindowOptions = 
     const url = contents?.getURL() ?? ''
     const origin = /^https?:/.test(url) ? originOf(url) : null
     const logins = origin ? passwords.matches(origin) : []
+    // Sign-in forms in frames: logins saved for the frame's own site, which may not be the page's.
+    const framed = contents && origin
+      ? loginFrames(contents)
+          .filter((one, index, all) => one.origin !== origin && all.findIndex((other) => other.origin === one.origin) === index)
+          .flatMap(({ frame, origin: frameOrigin }) => passwords.matches(frameOrigin).map((login) => ({ login, frame, frameOrigin })))
+      : []
     const fill = (id: string) => {
       // Checked again now, as the page may have moved on while the menu was open.
       const current = tabs.active && tabs.contentsFor(tabs.active.id)
       if (!current || !origin || originOf(current.getURL()) !== origin) return notify('This page has changed, so nothing was filled')
       const { username, password } = passwords.find(id)
-      void fillLogin(current, username, password).then((filled) => {
+      void fillLogin(current, username, password).then(async (filled) => {
+        // Not in the page itself: a frame from the same site, such as a sign-in box.
+        for (const { frame, origin: frameOrigin } of filled ? [] : loginFrames(current).filter((one) => one.origin === origin)) {
+          if (await fillLoginInFrame(frame, frameOrigin, username, password)) return
+        }
         if (!filled) notify('No sign-in form on this page')
       })
     }
+    const fillFrame = (id: string, frame: Electron.WebFrameMain, frameOrigin: string) => {
+      const current = tabs.active && tabs.contentsFor(tabs.active.id)
+      if (!current || current !== contents || !origin || originOf(current.getURL()) !== origin) return notify('This page has changed, so nothing was filled')
+      if (!passwords.matches(frameOrigin).some((login) => login.id === id)) return
+      const { username, password } = passwords.find(id)
+      void fillLoginInFrame(frame, frameOrigin, username, password).then((filled) => {
+        if (!filled) notify('That frame has changed, so nothing was filled')
+      })
+    }
     Menu.buildFromTemplate([
-      ...(logins.length === 0 ? [{ label: origin ? 'No saved logins for this site' : 'Nothing to fill on this page', enabled: false }] : []),
+      ...(logins.length === 0 && framed.length === 0 ? [{ label: origin ? 'No saved logins for this site' : 'Nothing to fill on this page', enabled: false }] : []),
       ...logins.map((login) => ({ label: login.username || 'No username', click: () => fill(login.id) })),
+      ...framed.map(({ login, frame, frameOrigin }) => ({ label: `${login.username || 'No username'} · in a frame from ${new URL(frameOrigin).host}`, click: () => fillFrame(login.id, frame, frameOrigin) })),
       ...logins
         .filter((login) => login.totp)
         .map((login) => ({

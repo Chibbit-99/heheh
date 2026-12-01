@@ -202,6 +202,23 @@ export const SPLIT_RATIO = { min: 0.2, max: 0.8, standard: 0.5 }
 
 export const clampSplitRatio = (ratio: number) => Math.min(SPLIT_RATIO.max, Math.max(SPLIT_RATIO.min, ratio))
 
+/** How many pairs of sites keep the divider where it was last left. */
+export const SPLIT_PAIRS_KEPT = 60
+
+/** The divider's place for a pair of sites, left then right, from those saved; the other way round mirrors it. */
+export function pairSplitRatio(saved: Record<string, number>, left: string, right: string): number | undefined {
+  const same = saved[`${left} ${right}`]
+  if (Number.isFinite(same)) return clampSplitRatio(same!)
+  const mirrored = saved[`${right} ${left}`]
+  return Number.isFinite(mirrored) ? clampSplitRatio(1 - mirrored!) : undefined
+}
+
+/** Keeps the divider's place for a pair of sites, newest last, dropping the oldest past the limit. */
+export function withPairSplitRatio(saved: Record<string, number>, left: string, right: string, ratio: number): Record<string, number> {
+  const { [`${left} ${right}`]: _same, [`${right} ${left}`]: _mirrored, ...others } = saved
+  return Object.fromEntries([...Object.entries(others), [`${left} ${right}`, clampSplitRatio(ratio)] as const].slice(-SPLIT_PAIRS_KEPT))
+}
+
 /** How wide split view's left tab is, inside a page area this wide. */
 export const splitLeftWidth = (width: number, ratio: number) => Math.floor((width - SPLIT_GAP) * ratio)
 
@@ -264,6 +281,31 @@ export const MIN_TAB_TEXT_QUERY = 3
 export const MAX_TAB_TEXT_QUERY = 200
 
 /** Tabs holding every word of the query, most recently used first when there's nothing to go on. */
+/** Quiet colours a tab group can take, shown as a dot by its name and on the line down its tabs. Never the accent. */
+export const TAB_GROUP_COLOURS = ['blue', 'green', 'yellow', 'red', 'purple', 'grey'] as const
+export type TabGroupColour = (typeof TAB_GROUP_COLOURS)[number]
+export const TAB_GROUP_COLOUR_NAMES: Record<TabGroupColour, string> = { blue: 'Blue', green: 'Green', yellow: 'Yellow', red: 'Red', purple: 'Purple', grey: 'Grey' }
+export const isTabGroupColour = (v: unknown): v is TabGroupColour => typeof v === 'string' && (TAB_GROUP_COLOURS as readonly string[]).includes(v)
+
+/** A tab that isn't open any more but can come back from tab search: closed, archived or snoozed. */
+export interface PutAwayTab {
+  /** `closed:<n>` (n back from the newest closed), `archived:<id>` or `snoozed:<id>`. */
+  key: string
+  kind: 'closed' | 'archived' | 'snoozed'
+  title: string
+  url: string
+}
+
+/** How many closed, archived and snoozed tabs tab search lists under the open ones. */
+export const PUT_AWAY_LIMIT = 6
+
+/** Closed, archived and snoozed tabs with every typed word in their title or address; none until something is typed. */
+export function matchPutAway(query: string, rows: readonly PutAwayTab[]): PutAwayTab[] {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean)
+  if (words.length === 0) return []
+  return rows.filter((row) => words.every((word) => `${row.title} ${row.url}`.toLowerCase().includes(word))).slice(0, PUT_AWAY_LIMIT)
+}
+
 export function matchTabs(query: string, rows: TabSearchRow[]): TabSearchRow[] {
   const words = query.toLowerCase().split(/\s+/).filter(Boolean)
   const found = rows.filter((row) => {

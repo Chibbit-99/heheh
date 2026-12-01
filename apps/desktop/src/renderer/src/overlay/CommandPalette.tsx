@@ -1,5 +1,5 @@
 import { Search } from 'lucide-react'
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { Fragment, useEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@scbrowser/ui'
 import { comboLabel, matchPalette, PALETTE_POPUP, shortcutLabel } from '@scbrowser/shared'
 
@@ -26,8 +26,10 @@ export function CommandPalette({ x, y, recent, skills, hidden, keys }: { x: numb
 
   // Only the keyboard scrolls the list: following the pointer would move rows out from under it.
   useEffect(() => {
-    if (byKeyboard.current) listRef.current?.children[selected]?.scrollIntoView({ block: 'nearest' })
+    if (byKeyboard.current) listRef.current?.querySelector(`[data-item="${selected}"]`)?.scrollIntoView({ block: 'nearest' })
   }, [selected])
+  // With the box empty, the commands used most lead, under their own heading.
+  const favourites = query.trim() ? 0 : commands.filter((command) => recent.includes(command.id)).length
 
   return (
     <div
@@ -65,9 +67,15 @@ export function CommandPalette({ x, y, recent, skills, hidden, keys }: { x: numb
       <ul ref={listRef} role="listbox" aria-label="Commands" className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto p-1">
         {commands.length === 0 && <li className="px-2.5 py-2 text-text-muted">No matching commands.</li>}
         {commands.map((command, index) => (
+          <Fragment key={command.id}>
+          {favourites > 0 && (index === 0 || index === favourites) && (
+            <li role="presentation" className={cx('px-2.5 pb-1 text-2xs font-medium text-text-faint', index === 0 ? 'pt-1.5' : 'pt-2.5')}>
+              {index === 0 ? 'Used often' : 'All commands'}
+            </li>
+          )}
           <li
-            key={command.id}
             role="option"
+            data-item={index}
             aria-selected={index === selected}
             style={{ height: ROW_HEIGHT }}
             // Rows sliding under a still pointer fire mouse events too; only real movement counts.
@@ -89,6 +97,7 @@ export function CommandPalette({ x, y, recent, skills, hidden, keys }: { x: numb
             {command.setting && <span className="text-2xs text-text-faint">Setting</span>}
             {command.ai && <span className="text-2xs text-text-faint">AI</span>}
           </li>
+          </Fragment>
         ))}
       </ul>
     </div>

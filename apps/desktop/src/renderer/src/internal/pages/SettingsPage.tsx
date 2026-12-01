@@ -37,7 +37,7 @@ import { api, applyPerformance, applyTint } from '../api'
 import { ConfirmButton } from '../ConfirmButton'
 import { VPN_INSTALLED_EVENT } from '../VpnInstall'
 import { announceSearching, openSettingsGroup, SETTINGS_GROUPS, useSettingsGroup, type SettingsGroupId } from '../settingsGroups'
-import { ChipToggles, Group, JUMP_TO_SETTING, Row, RowSelect, Searchable, SearchProvider, searchWords, Section, type SettingJump } from '../settingsParts'
+import { ChangedLately, ChipToggles, Group, JUMP_TO_SETTING, Row, RowSelect, Searchable, SearchProvider, searchWords, Section, type SettingJump } from '../settingsParts'
 import { ForgetOnClose, MiniAppsSection, PageTweaks } from './SiteSettings'
 import { ClearDataPanel, GestureList, HomePageRow, KeyboardPage, SiteList, StartupPages } from './SettingsExtras'
 
@@ -293,6 +293,7 @@ export function SettingsPage() {
       </header>
       <SearchProvider words={words} values={{ values: settings, changedOnly, reset }}>
         <div ref={results} data-settings-searching={filtering ? '' : undefined} className="flex flex-col gap-10">
+          {changedOnly && words.length === 0 && settings && <ChangedLately values={settings} reset={reset} />}
           {SETTINGS_GROUPS.filter(({ id }) => shows(id)).map(({ id, title }) => {
             const Page = GROUP_PAGES[id]
             return (

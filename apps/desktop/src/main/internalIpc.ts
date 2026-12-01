@@ -236,6 +236,7 @@ export function registerInternalIpc(services: InternalServices): () => void {
       // The picture stays on disk only while it's in use.
       if (previous.imageVersion > 0 && settings.get().newTab.imageVersion === 0) void removeBackground()
     },
+    'settings:changed-at': () => settings.changedAt(),
     'settings:pick-download-dir': async () => {
       const result = await dialog.showOpenDialog(window as Electron.BrowserWindow, { properties: ['openDirectory', 'createDirectory'] })
       return result.canceled ? null : (result.filePaths[0] ?? null)
@@ -906,10 +907,15 @@ export function registerInternalIpc(services: InternalServices): () => void {
       ai.setPendingPrompt(highlightsReportPrompt(chosen))
       tabs.navigate(tab, 'sc://assistant')
     },
-    'highlights:export': async () => {
-      const highlights = core.highlights?.list() ?? []
+    'highlights:export': async (ids) => {
+      const all = core.highlights?.list() ?? []
+      const wanted = Array.isArray(ids) ? new Set(ids.filter((id): id is string => typeof id === 'string').slice(0, MAX_HIGHLIGHTS)) : null
+      const highlights = wanted ? all.filter((highlight) => wanted.has(highlight.id)) : all
       if (highlights.length === 0) return false
-      const result = await dialog.showSaveDialog(window as Electron.BrowserWindow, { defaultPath: 'Highlights.md', filters: [{ name: 'Markdown', extensions: ['md'] }] })
+      // One page's highlights are named after it.
+      const pages = new Set(highlights.map((highlight) => highlight.url))
+      const name = pages.size === 1 ? `${(highlights[0]!.title || 'Highlights').replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 80) || 'Highlights'}.md` : 'Highlights.md'
+      const result = await dialog.showSaveDialog(window as Electron.BrowserWindow, { defaultPath: name, filters: [{ name: 'Markdown', extensions: ['md'] }] })
       if (result.canceled || !result.filePath) return false
       await writeFile(result.filePath, highlightsMarkdown(highlights))
       return true

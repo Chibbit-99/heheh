@@ -127,7 +127,7 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
         <Line label="AI on this site" hint={state.ai ? 'Pages can be sent when you ask' : 'Never sent to AI'}>
           <Switch label="Allow AI on this site" checked={state.ai} onChange={() => act('ai')} />
         </Line>
-        <Line label="Forget this site" hint={state.forgetOnTabsClose ? 'Signs you out when its last tab closes' : state.forgetOnClose ? 'Signs you out each time scTerra closes' : 'Its cookies and data are kept'}>
+        <Line label="Forget this site" hint={state.forgetOnTabsClose ? 'Signs you out when its last tab closes' : state.forgetOnClose ? 'Signs you out each time scTerra closes' : 'Stays signed in'}>
           <Select aria-label="Forget this site" className="h-7 w-36 text-xs" value={state.forgetOnTabsClose ? 'tabs' : state.forgetOnClose ? 'quit' : 'keep'} onChange={(e) => act(`forget:${e.target.value as 'keep' | 'quit' | 'tabs'}`)}>
             <option value="keep">Never</option>
             <option value="quit">When scTerra closes</option>
@@ -179,8 +179,8 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
           <span className="min-w-0 truncate">
             Site settings
             {/* Held autoplay is a preference that breaks nothing, so it isn't called out as a block. */}
-            {!state.contentOpen && state.content.some((row) => row.blocked && !row.locked && row.id !== 'autoplay') && (
-              <span className="text-text-faint"> · {state.content.filter((row) => row.blocked && !row.locked && row.id !== 'autoplay').map((row) => siteBlockWord(row.label)).join(', ')} blocked</span>
+            {!state.contentOpen && state.content.some((row) => row.blocked && !row.locked && row.id !== 'autoplay' && row.id !== 'dark') && (
+              <span className="text-text-faint"> · {state.content.filter((row) => row.blocked && !row.locked && row.id !== 'autoplay' && row.id !== 'dark').map((row) => siteBlockWord(row.label)).join(', ')} blocked</span>
             )}
           </span>
           <ChevronRight aria-hidden size={13} strokeWidth={2} className={state.contentOpen ? 'shrink-0 rotate-90 text-text-faint' : 'shrink-0 text-text-faint'} />
@@ -188,10 +188,11 @@ export function SiteControls({ state, x, y }: { state: SiteControlsState; x: num
         {state.contentOpen && (
           <div className="flex flex-col pb-1">
             {state.content.map((row) => (
-              <div key={row.id} className="flex items-center justify-between gap-3 px-3" style={{ height: SITE_POPUP.permissionRow }}>
+              // Two lines each (what it is, and how it stands), so a little taller than a permission's one.
+              <div key={row.id} className="flex items-center justify-between gap-3 px-3" style={{ height: SITE_POPUP.contentRow }}>
                 <div className="min-w-0">
                   <div className="truncate text-sm">{row.label}</div>
-                  <div className={row.blocked && !row.locked && row.id !== 'autoplay' ? 'truncate text-2xs text-danger' : 'truncate text-2xs text-text-faint'}>{row.hint}</div>
+                  <div className={row.blocked && !row.locked && row.id !== 'autoplay' && row.id !== 'dark' ? 'truncate text-2xs text-danger' : 'truncate text-2xs text-text-faint'}>{row.hint}</div>
                 </div>
                 {!row.locked && <Switch label={`${row.label} on ${state.site}`} checked={!row.blocked} onChange={() => act(`content:${row.id}`)} />}
               </div>

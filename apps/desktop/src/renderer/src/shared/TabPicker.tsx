@@ -21,9 +21,12 @@ export function TabPicker({ load, picked, onChange, onClose }: { load: () => Pro
     <div role="dialog" aria-label="Pick tabs to research" className="flex max-h-80 flex-col overflow-hidden rounded-lg border border-border bg-surface shadow-2">
       <header className="flex h-10 shrink-0 items-center gap-2 border-b border-border pr-1 pl-3">
         <span className="min-w-0 flex-1 truncate font-medium">Research across tabs</span>
-        <span className="text-xs text-text-faint tabular-nums">
-          {picked.length} of {MAX_MENTIONED_TABS}
-        </span>
+        {/* How many can go, once there are some to pick. */}
+        {tabs && tabs.length > 0 && (
+          <span className="text-xs text-text-faint tabular-nums">
+            {picked.length} of {Math.min(MAX_MENTIONED_TABS, tabs.length)}
+          </span>
+        )}
         <IconButton size="sm" label="Done" onClick={onClose}>
           <X size={14} strokeWidth={1.75} />
         </IconButton>

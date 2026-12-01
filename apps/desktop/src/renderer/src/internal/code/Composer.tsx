@@ -170,7 +170,7 @@ export interface ComposerProps {
   /** At the end of the line under the box, such as the status line. */
   aside?: ReactNode
   /** A file to attach, sent from the Files tab. Changes when it should. */
-  attach?: { path: string; at: number } | null
+  attach?: { path: string; line?: number; at: number } | null
   /** Files sent with every message, shown as pinned chips; × unpins. */
   pins?: string[]
   onPins?: (pins: string[]) => void
@@ -230,7 +230,9 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
     if (!attach) return
     const token = `@${attach.path}`
     setMentions((current) => [...current.filter((entry) => entry.token !== token), { token, mention: { kind: 'file', path: attach.path } }])
-    setDraft((current) => (current.includes(token) ? current : `${current}${current && !current.endsWith(' ') ? ' ' : ''}${token} `))
+    // From a terminal link, the line it pointed at goes after it in words.
+    const at = attach.line ? `(line ${attach.line}) ` : ''
+    setDraft((current) => (current.includes(token) && !at ? current : `${current}${current && !current.endsWith(' ') ? ' ' : ''}${token} ${at}`))
     requestAnimationFrame(() => {
       const end = box.current?.value.length ?? 0
       box.current?.focus()
@@ -467,7 +469,7 @@ export function Composer({ enabled, ready, working, placeholder, mode, onMode, c
                   <div key={what} className="contents">
                     <dt className="flex gap-1">
                       {keys.split(' ').map((key) => (
-                        <kbd key={key} className="sc-kbd">
+                        <kbd key={key} className="sc-kbd" data-mark={/^[^\w\s]$/.test(key) || undefined}>
                           {key}
                         </kbd>
                       ))}

@@ -3,7 +3,7 @@ import type { SiteFont } from './siteFont'
 import type { BookmarkGroup, DownloadAction, DownloadInfo, PermissionPrompt } from './library'
 import type { Suggestion } from './omnibox'
 import type { AccentId } from './privacy'
-import type { CleanupRow, PageRect, TabSearchRow } from './tabs'
+import type { CleanupRow, PageRect, PutAwayTab, TabSearchRow } from './tabs'
 import type { SiteContentBlock } from './siteContent'
 
 /**
@@ -156,6 +156,8 @@ export interface CleanupPopupState {
 
 export interface TabSearchState {
   rows: TabSearchRow[]
+  /** Recently closed, archived and snoozed tabs, listed under the open ones once something is typed. */
+  putAway: PutAwayTab[]
   x: number
   y: number
 }
@@ -190,6 +192,8 @@ export interface ExtensionsPopupState {
 /** The panel hanging from the toolbar's Downloads button, as Firefox has it: the latest downloads and how each is going. */
 export interface DownloadsPopupState {
   items: DownloadInfo[]
+  /** Finished files by download id: a small picture of an image, or the system's icon for the kind of file, as data addresses. */
+  previews?: Record<string, string>
   x: number
   y: number
 }
@@ -199,7 +203,7 @@ export const DOWNLOADS_POPUP = { width: 372, row: 60, header: 44, footer: 45, ma
 export const downloadsPopupHeight = (state: Pick<DownloadsPopupState, 'items'>) =>
   DOWNLOADS_POPUP.header + DOWNLOADS_POPUP.footer + (state.items.length === 0 ? DOWNLOADS_POPUP.empty : Math.min(state.items.length, DOWNLOADS_POPUP.maxRows) * DOWNLOADS_POPUP.row + 8)
 
-export const isDownloadAction = (value: unknown): value is DownloadAction => value === 'pause' || value === 'resume' || value === 'cancel' || value === 'open' || value === 'show' || value === 'remove' || value === 'open-when-done'
+export const isDownloadAction = (value: unknown): value is DownloadAction => value === 'pause' || value === 'resume' || value === 'cancel' || value === 'open' || value === 'show' || value === 'remove' || value === 'open-when-done' || value === 'copy-image'
 
 export interface WorkspaceEditorState {
   /** Null while creating one. */
@@ -248,25 +252,25 @@ export interface SiteControlsState {
   workspaces: { id: string; name: string }[]
   workspace: string | null
   /** What the site may do (scripts, images, pop-ups, protected content), folded under "Site settings". */
-  content: { id: SiteContentBlock | 'autoplay'; label: string; hint: string; blocked: boolean; locked: boolean }[]
+  content: { id: SiteContentBlock | 'autoplay' | 'dark'; label: string; hint: string; blocked: boolean; locked: boolean }[]
   contentOpen: boolean
   x: number
   y: number
 }
 
-export type SiteAction = 'tracking' | 'ai' | 'forget-on-close' | `forget:${'keep' | 'quit' | 'tabs'}` | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'forget-now' | 'settings' | 'blocked-toggle' | 'qr-toggle' | 'copy-link' | `font:${SiteFont}` | `permission:${string}` | `workspace:${string}` | 'content-toggle' | `content:${SiteContentBlock | 'autoplay'}`
+export type SiteAction = 'tracking' | 'ai' | 'forget-on-close' | `forget:${'keep' | 'quit' | 'tabs'}` | 'zoom-in' | 'zoom-out' | 'zoom-reset' | 'forget-now' | 'settings' | 'blocked-toggle' | 'qr-toggle' | 'copy-link' | `font:${SiteFont}` | `permission:${string}` | `workspace:${string}` | 'content-toggle' | `content:${SiteContentBlock | 'autoplay' | 'dark'}`
 
 export const isSiteAction = (value: unknown): value is SiteAction =>
-  typeof value === 'string' && (/^(tracking|ai|forget-on-close|forget:(?:keep|quit|tabs)|zoom-in|zoom-out|zoom-reset|forget-now|settings|blocked-toggle|qr-toggle|copy-link|content-toggle|content:(?:scripts|images|popups|drm|autoplay)|font:(?:default|sans|serif|mono))$/.test(value) || /^permission:[\w:.-]{1,64}$/.test(value) || /^workspace:[\w-]{0,64}$/.test(value))
+  typeof value === 'string' && (/^(tracking|ai|forget-on-close|forget:(?:keep|quit|tabs)|zoom-in|zoom-out|zoom-reset|forget-now|settings|blocked-toggle|qr-toggle|copy-link|content-toggle|content:(?:scripts|images|popups|drm|autoplay|dark)|font:(?:default|sans|serif|mono))$/.test(value) || /^permission:[\w:.-]{1,64}$/.test(value) || /^workspace:[\w-]{0,64}$/.test(value))
 
-export const SITE_POPUP = { width: 320, header: 58, row: 44, permissionRow: 36, footer: 48, blockedRow: 24, maxBlockedRows: 6, qr: 280 }
+export const SITE_POPUP = { width: 320, header: 58, row: 44, permissionRow: 36, contentRow: 42, footer: 48, blockedRow: 24, maxBlockedRows: 6, qr: 280 }
 
 export function siteControlsHeight(state: Pick<SiteControlsState, 'permissions'> & Partial<Pick<SiteControlsState, 'blockedOpen' | 'blockedHosts' | 'qrOpen' | 'workspaces' | 'content' | 'contentOpen'>>): number {
   if (state.qrOpen) return SITE_POPUP.header + SITE_POPUP.qr + SITE_POPUP.footer
   const permissions = state.permissions.length > 0 ? 28 + state.permissions.length * SITE_POPUP.permissionRow : 0
   const blocked = state.blockedOpen ? Math.min(state.blockedHosts?.length ?? 0, SITE_POPUP.maxBlockedRows) * SITE_POPUP.blockedRow + 8 : 0
   const rows = 5 + ((state.workspaces?.length ?? 0) > 1 ? 1 : 0)
-  const content = state.content ? SITE_POPUP.permissionRow + (state.contentOpen ? state.content.length * SITE_POPUP.permissionRow + 4 : 0) : 0
+  const content = state.content ? SITE_POPUP.permissionRow + (state.contentOpen ? state.content.length * SITE_POPUP.contentRow + 4 : 0) : 0
   return SITE_POPUP.header + rows * SITE_POPUP.row + blocked + content + permissions + SITE_POPUP.footer + 10
 }
 

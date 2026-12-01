@@ -4,6 +4,7 @@ import { Terminal } from '@xterm/xterm'
 import { FitAddon } from '@xterm/addon-fit'
 import '@xterm/xterm/css/xterm.css'
 import { cx, IconButton } from '@scbrowser/ui'
+import { terminalFileRefs } from '@scbrowser/shared'
 import { api } from '../api'
 
 const MIN_HEIGHT = 140
@@ -36,11 +37,15 @@ function themeColours() {
  * A shell in the project folder, under the conversation, for watching a dev server or poking around
  * by hand (`!` runs one command; this stays). "Send to Terra Code" puts what it last printed in the box.
  */
-export function TerminalDrawer({ onClose, onSend }: { onClose: () => void; onSend: (text: string) => void }) {
+export function TerminalDrawer({ onClose, onSend, onFileLink }: { onClose: () => void; onSend: (text: string) => void; onFileLink?: (path: string, line: number) => void }) {
   const holder = useRef<HTMLDivElement>(null)
   const term = useRef<Terminal | null>(null)
   const fit = useRef<FitAddon | null>(null)
   const session = useRef<string | null>(null)
+  // Read by the link provider, which is set up once.
+  const folderRef = useRef<string | null>(null)
+  const fileLink = useRef(onFileLink)
+  fileLink.current = onFileLink
   const [height, setHeight] = useState(savedHeight)
   const [info, setInfo] = useState<{ kind: 'pty' | 'script' | 'pipes'; folder: string } | null>(null)
   const [ended, setEnded] = useState<number | null | false>(false)
@@ -56,6 +61,7 @@ export function TerminalDrawer({ onClose, onSend }: { onClose: () => void; onSen
       .then(
         (started) => {
           session.current = started.id
+          folderRef.current = started.folder
           setInfo({ kind: started.kind, folder: started.folder })
           terminal.focus()
         },
@@ -71,6 +77,22 @@ export function TerminalDrawer({ onClose, onSend }: { onClose: () => void; onSen
     fitter.fit()
     term.current = terminal
     fit.current = fitter
+    // `src/app.ts:12` and the like in what it prints are links that attach that file to the box.
+    const links = terminal.registerLinkProvider({
+      provideLinks: (y, callback) => {
+        const text = terminal.buffer.active.getLine(y - 1)?.translateToString(true) ?? ''
+        const found = folderRef.current ? terminalFileRefs(text, folderRef.current) : []
+        callback(
+          found.length === 0
+            ? undefined
+            : found.map((ref) => ({
+                range: { start: { x: ref.start + 1, y }, end: { x: ref.end, y } },
+                text: text.slice(ref.start, ref.end),
+                activate: () => fileLink.current?.(ref.path, ref.line)
+              }))
+        )
+      }
+    })
     const typed = terminal.onData((data) => session.current && void api().invoke('coder:terminal-write', session.current, data))
     const sized = terminal.onResize(({ cols, rows }) => session.current && void api().invoke('coder:terminal-resize', session.current, cols, rows))
     const off = api().onTerminal((event) => {
@@ -88,6 +110,7 @@ export function TerminalDrawer({ onClose, onSend }: { onClose: () => void; onSen
     resize.observe(holder.current!)
     start()
     return () => {
+      links.dispose()
       typed.dispose()
       sized.dispose()
       off()

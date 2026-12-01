@@ -13,7 +13,8 @@ import { ARCHIVE_CHOICES } from './archive'
 import { isShortcutOverrides } from './shortcuts'
 import { DEFAULT_READER_STYLE, isReaderStyle, type ReaderStyle } from './reader'
 import { isDownloadRules, type DownloadRule } from './downloadRules'
-import { isSiteAutoplay, isSiteContent, type NotificationQuiet, type SiteAutoplay, type SiteContentBlock } from './siteContent'
+import { isTabGroupColour, type TabGroupColour } from './tabs'
+import { isSiteAutoplay, isSiteContent, isSiteDark, type NotificationQuiet, type SiteAutoplay, type SiteContentBlock, type SiteDark } from './siteContent'
 
 /** Zoom levels offered for every site, in percent. */
 export const ZOOM_CHOICES = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175, 200] as const
@@ -125,6 +126,8 @@ export interface Settings {
   blockAutoplay: boolean
   /** Sites that differ from `blockAutoplay`, from the padlock's Site settings. */
   siteAutoplay: Record<string, SiteAutoplay>
+  /** Sites darkened, or left in their own colours, from the padlock; others follow Force dark pages in Flags. */
+  siteDark: Record<string, SiteDark>
   /** Plays protected video and music (Netflix, Spotify) with Widevine. Sites can still be blocked one by one. */
   protectedContent: boolean
   /** What each site is stopped from doing, from the padlock: scripts, images, every pop-up, protected content. */
@@ -213,6 +216,8 @@ export interface Settings {
   splitPairs: boolean
   /** Tab groups folded down to their name. */
   collapsedTabGroups: string[]
+  /** Tab groups given a colour from their menu, by name. Groups not listed are plain. */
+  tabGroupColours: Record<string, TabGroupColour>
   spellCheck: boolean
   /** A language code, or empty to follow the system. */
   spellLanguage: string
@@ -399,6 +404,7 @@ export const DEFAULT_SETTINGS: Settings = {
   popupsAllowed: [],
   blockAutoplay: false,
   siteAutoplay: {},
+  siteDark: {},
   protectedContent: true,
   siteContent: {},
   notificationQuiet: 'focus',
@@ -446,6 +452,7 @@ export const DEFAULT_SETTINGS: Settings = {
   autoPictureInPicture: false,
   splitPairs: true,
   collapsedTabGroups: [],
+  tabGroupColours: {},
   spellCheck: true,
   spellLanguage: '',
   newTab: DEFAULT_NEW_TAB,
@@ -554,6 +561,7 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   popupsAllowed: (v) => Array.isArray(v) && v.length <= 500 && v.every(isSiteHost),
   blockAutoplay: (v) => typeof v === 'boolean',
   siteAutoplay: isSiteAutoplay,
+  siteDark: isSiteDark,
   protectedContent: (v) => typeof v === 'boolean',
   siteContent: isSiteContent,
   notificationQuiet: (v) => v === 'never' || v === 'focus' || v === 'always',
@@ -599,6 +607,8 @@ const validators: { [K in keyof Settings]: (value: unknown) => boolean } = {
   autoPictureInPicture: (v) => typeof v === 'boolean',
   splitPairs: (v) => typeof v === 'boolean',
   collapsedTabGroups: (v) => Array.isArray(v) && v.length <= 200 && v.every((name) => typeof name === 'string' && name.length <= 60),
+  tabGroupColours: (v) =>
+    typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= 200 && Object.entries(v).every(([name, colour]) => name.length > 0 && name.length <= 60 && isTabGroupColour(colour)),
   spellCheck: (v) => typeof v === 'boolean',
   spellLanguage: (v) => typeof v === 'string' && /^([a-zA-Z-]{2,16})?$/.test(v),
   hiddenToolbarItems: (v) => Array.isArray(v) && v.every((id) => TOOLBAR_ITEMS.some((item) => item.id === id)),

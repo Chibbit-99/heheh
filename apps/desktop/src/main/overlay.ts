@@ -24,6 +24,7 @@ import {
   type PermissionPopupState,
   type TabId,
   type TabSearchRow,
+  type PutAwayTab,
   type TabTextMatch,
   MAX_TAB_TEXT_QUERY,
   type TabSearchState,
@@ -86,6 +87,7 @@ export class Overlay {
       onTabSearchPick: (id: TabId, find: string | null) => void
       onTabSearchText: (query: string) => Promise<TabTextMatch[]>
       onTabSearchRemove: (id: TabId) => void
+      onTabSearchReopen: (key: string) => void
       accent: () => AccentId
       performance: () => boolean
       onBookmarkSave: (edit: BookmarkEdit) => string | null
@@ -273,6 +275,12 @@ export class Overlay {
       return this.hooks.onTabSearchText(query)
     })
     handle('overlay:tab-search-remove', (id) => this.hooks.onTabSearchRemove(tabArg(id)))
+    handle('overlay:tab-search-reopen', (key) => {
+      if (typeof key !== 'string' || !/^(closed|archived|snoozed):[\w-]{1,64}$/.test(key)) throw new Error('Invalid arguments')
+      this.tabSearch = null
+      this.render()
+      this.hooks.onTabSearchReopen(key)
+    })
     handle('overlay:tab-search-close', () => this.closeTabSearch())
     // A crashed overlay shouldn't take popups down for the rest of the session.
     reloadAfterCrash(contents)
@@ -347,9 +355,9 @@ export class Overlay {
     return this.downloads !== null
   }
 
-  updateDownloads(items: DownloadsPopupState['items']): void {
+  updateDownloads(items: DownloadsPopupState['items'], previews?: DownloadsPopupState['previews']): void {
     if (!this.downloads) return
-    this.downloads = { ...this.downloads, items }
+    this.downloads = { ...this.downloads, items, ...(previews ? { previews } : {}) }
     this.render()
   }
 
@@ -484,13 +492,13 @@ export class Overlay {
     this.view.webContents.focus()
   }
 
-  toggleTabSearch(rows: TabSearchRow[]): void {
+  toggleTabSearch(rows: TabSearchRow[], putAway: PutAwayTab[] = []): void {
     if (this.tabSearch) {
       this.closeTabSearch()
       return
     }
     this.palette = null
-    this.tabSearch = { rows, ...this.centred() }
+    this.tabSearch = { rows, putAway, ...this.centred() }
     this.render()
     this.view.webContents.focus()
   }

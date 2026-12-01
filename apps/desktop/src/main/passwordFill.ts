@@ -1,4 +1,4 @@
-import { clipboard, type WebContents } from 'electron'
+import { clipboard, type WebContents, type WebFrameMain } from 'electron'
 import type { Identity } from '@scbrowser/shared'
 
 /** Its own isolated world, so the page's scripts can't see what's done here. */
@@ -153,6 +153,31 @@ const WATCH = `new Promise((resolve) => {
   addEventListener('click', onClick, true)
   addEventListener('keydown', onKey, true)
 })`
+
+/** Encrypted, or this computer: the only frames a saved login is ever filled into. */
+const fillableOrigin = (origin: string) => /^https:\/\//.test(origin) || /^http:\/\/(localhost|127\.0\.0\.1|\[::1\])(:\d+)?$/.test(origin)
+
+/**
+ * Frames below the top one, with their origins, for sign-in forms that sit in a frame (some banks,
+ * single sign-on). Only encrypted ones; a frame's origin is read again just before it's filled.
+ */
+export function loginFrames(contents: WebContents): { frame: WebFrameMain; origin: string }[] {
+  return contents.mainFrame.framesInSubtree.flatMap((frame) => {
+    if (frame === contents.mainFrame || frame.isDestroyed() || frame.detached) return []
+    const origin = frame.origin
+    return origin && origin !== 'null' && fillableOrigin(origin) ? [{ frame, origin }] : []
+  })
+}
+
+/**
+ * Fills a login into a frame, only by request and only while the frame is still on `origin`, the
+ * site the login is saved for. Frames have no isolated world to borrow, so it runs in the frame's
+ * own, which can only see what the form it fills would send that same site anyway.
+ */
+export function fillLoginInFrame(frame: WebFrameMain, origin: string, username: string, password: string): Promise<boolean> {
+  if (frame.isDestroyed() || frame.detached || frame.origin !== origin) return Promise.resolve(false)
+  return frame.executeJavaScript(fillCode(username, password), true).then((filled) => filled === true).catch(() => false)
+}
 
 export function fillLogin(contents: WebContents, username: string, password: string, onlyEmpty = false): Promise<boolean> {
   return contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: fillCode(username, password, onlyEmpty) }], true).then((filled) => filled === true).catch(() => false)

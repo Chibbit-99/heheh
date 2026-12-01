@@ -1,6 +1,6 @@
 import { clipboard, Menu, type BaseWindow, type WebContents } from 'electron'
 import { tweakSite } from './ai/siteTweak'
-import { MAX_TWEAK_REQUEST, READER_CHOICES, SNOOZE_CHOICES, SNOOZE_LABELS, snoozeUntil, type ReaderStyle } from '@scbrowser/shared'
+import { TAB_GROUP_COLOURS, TAB_GROUP_COLOUR_NAMES, type TabGroupColour, MAX_TWEAK_REQUEST, READER_CHOICES, SNOOZE_CHOICES, SNOOZE_LABELS, snoozeUntil, type ReaderStyle } from '@scbrowser/shared'
 import { keyFor } from './shortcuts'
 import {
   engineById,
@@ -429,8 +429,15 @@ export function registerIpc(chromeUi: WebContents, services: IpcServices): () =>
     'tabs:rename-group': (from, to) => {
       tabs.renameGroup(from, to)
       // Keeps it folded if it was.
-      const { collapsedTabGroups } = settings.get()
-      if (collapsedTabGroups.includes(from)) settings.set({ collapsedTabGroups: collapsedTabGroups.map((name) => (name === from ? to.trim().slice(0, 60) : name)) })
+      const { collapsedTabGroups, tabGroupColours } = settings.get()
+      const renamed = to.trim().slice(0, 60)
+      if (collapsedTabGroups.includes(from)) settings.set({ collapsedTabGroups: collapsedTabGroups.map((name) => (name === from ? renamed : name)) })
+      // And keeps its colour.
+      const colour = tabGroupColours[from]
+      if (colour) {
+        const { [from]: _old, ...others } = tabGroupColours
+        settings.set({ tabGroupColours: { ...others, [renamed]: colour } })
+      }
     },
     'tabs:group-menu': (name) =>
       new Promise<'rename' | null>((resolve) => {
@@ -440,9 +447,20 @@ export function registerIpc(chromeUi: WebContents, services: IpcServices): () =>
           const others = settings.get().collapsedTabGroups.filter((other) => other !== name)
           settings.set({ collapsedTabGroups: on ? [...others, name] : others })
         }
+        const colourGroup = (colour: TabGroupColour | null) => {
+          const { [name]: _old, ...others } = settings.get().tabGroupColours
+          settings.set({ tabGroupColours: colour ? { ...others, [name]: colour } : others })
+        }
         Menu.buildFromTemplate([
           { label: 'Rename group', click: () => (picked = 'rename') },
           { label: collapsed ? 'Expand group' : 'Collapse group', click: () => fold(!collapsed) },
+          {
+            label: 'Colour',
+            submenu: [
+              { label: 'None', type: 'radio' as const, checked: !settings.get().tabGroupColours[name], click: () => colourGroup(null) },
+              ...TAB_GROUP_COLOURS.map((colour) => ({ label: TAB_GROUP_COLOUR_NAMES[colour], type: 'radio' as const, checked: settings.get().tabGroupColours[name] === colour, click: () => colourGroup(colour) }))
+            ]
+          },
           {
             label: 'New tab in group',
             click: () => {

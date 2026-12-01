@@ -120,7 +120,7 @@ export function CodePalette({ entries, onClose, searchMessages, onOpenMessage }:
                   {entry.keys && (
                     <span className="flex shrink-0 gap-1">
                       {entry.keys.split(' ').map((key) => (
-                        <kbd key={key} className="sc-kbd">
+                        <kbd key={key} className="sc-kbd" data-mark={/^[^\w\s]$/.test(key) || undefined}>
                           {key}
                         </kbd>
                       ))}

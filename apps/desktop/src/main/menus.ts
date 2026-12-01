@@ -304,6 +304,9 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
         ...actions.otherWindows().map((other) => ({ label: other.title.length > 50 ? `${other.title.slice(0, 49)}…` : other.title, click: () => actions.moveTabToWindow(id, other.index) }))
       ]
     },
+    ...(web && actions.projectTargets().length > 0
+      ? [{ label: 'Add to project', submenu: actions.projectTargets().map((project) => ({ label: project.name.length > 50 ? `${project.name.slice(0, 49)}…` : project.name, click: () => actions.addTabToProject(id, project.id) })) }]
+      : []),
     // Through the sync folder: it opens on the other computer the next time that one syncs.
     ...(web && actions.sendTargets().length > 0
       ? [{ label: 'Send to device', submenu: actions.sendTargets().map((device) => ({ label: device.name, click: () => actions.sendTabTo(id, device.id) })) }]
@@ -326,11 +329,10 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
     { label: 'Archive tab', enabled: open.length > 1 && !tab?.pinned, click: () => actions.archiveTab(id) },
     { type: 'separator' },
     { label: 'Add to new group', enabled: !tab?.pinned, click: () => tabs.setGroup([id], tabs.freshGroupName()) },
-    {
-      label: 'Add to group',
-      enabled: !tab?.pinned && tabs.groupNames().some((name) => name !== tab?.group),
-      submenu: tabs.groupNames().filter((name) => name !== tab?.group).map((name) => ({ label: name, click: () => tabs.setGroup([id], name) }))
-    },
+    // Only once there's another group to go to, rather than a greyed row with an empty list.
+    ...(!tab?.pinned && tabs.groupNames().some((name) => name !== tab?.group)
+      ? [{ label: 'Add to group', submenu: tabs.groupNames().filter((name) => name !== tab?.group).map((name) => ({ label: name, click: () => tabs.setGroup([id], name) })) }]
+      : []),
     ...(tab?.group ? [{ label: 'Remove from group', click: () => tabs.setGroup([id], null) }] : []),
     ...(tabs.groupNames().length > 0 ? [{ label: 'Remove all tab groups', click: () => tabs.clearGroups() }] : []),
     { type: 'separator' },
@@ -348,8 +350,14 @@ export function popupTabMenu(id: TabId, actions: BrowserActions, window: BaseWin
     { type: 'separator' },
     { label: 'Close', accelerator: keyFor('close-tab'), registerAccelerator: false, click: () => tabs.close(id) },
     // Pinned tabs stay when the others close, so only unpinned ones count.
-    { label: 'Close other tabs', enabled: open.some((other) => other.id !== id && !other.pinned), click: () => tabs.closeOthers(id) },
-    { label: actions.verticalTabs() ? 'Close tabs below' : 'Close tabs to the right', enabled: open.slice(open.findIndex((other) => other.id === id) + 1).some((other) => !other.pinned), click: () => tabs.closeAfter(id) },
+    { label: 'Close other tabs', enabled: open.some((other) => other.id !== id && !other.pinned), click: () => {
+        const mark = tabs.rememberedCount
+        actions.closedMany(tabs.closeOthers(id), tabs.rememberedCount - mark)
+      } },
+    { label: actions.verticalTabs() ? 'Close tabs below' : 'Close tabs to the right', enabled: open.slice(open.findIndex((other) => other.id === id) + 1).some((other) => !other.pinned), click: () => {
+        const mark = tabs.rememberedCount
+        actions.closedMany(tabs.closeAfter(id), tabs.rememberedCount - mark)
+      } },
     { label: 'Close duplicate tabs', click: actions.closeDuplicates },
     { label: 'Copy links of all tabs', click: () => actions.copyTabLinks() },
     { label: 'Bookmark all tabs…', accelerator: keyFor('bookmark-all-tabs'), click: actions.bookmarkAllTabs },

@@ -34,9 +34,11 @@ interface FaviconProps {
   /** The tab's address, which picks an icon for scTerra's own pages. */
   pageUrl: string
   isLoading: boolean
+  /** Smaller, 12 px, as in a folded group's row of icons. */
+  small?: boolean
 }
 
-export function Favicon({ url, pageUrl, isLoading }: FaviconProps) {
+export function Favicon({ url, pageUrl, isLoading, small = false }: FaviconProps) {
   const [failedUrl, setFailedUrl] = useState<string | null>(null)
 
   if (isLoading) {
@@ -51,9 +53,9 @@ export function Favicon({ url, pageUrl, isLoading }: FaviconProps) {
   const Icon = Internal ? INTERNAL_ICONS[Internal] : undefined
   // Anything of scTerra's own always has something to show, and source views have no icon of their own.
   const Own = Icon ?? (Internal ? AppWindow : pageUrl.startsWith('view-source:') ? CodeXml : undefined)
-  if (Own) return <Own aria-hidden size={14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
+  if (Own) return <Own aria-hidden size={small ? 12 : 14} strokeWidth={1.75} className="shrink-0 text-text-muted" />
   if (!url || failedUrl === url) {
-    return <Globe aria-hidden size={14} strokeWidth={1.5} className="shrink-0 text-text-faint" />
+    return <Globe aria-hidden size={small ? 12 : 14} strokeWidth={1.5} className="shrink-0 text-text-faint" />
   }
   return (
     <img
@@ -61,7 +63,7 @@ export function Favicon({ url, pageUrl, isLoading }: FaviconProps) {
       alt=""
       draggable={false}
       onError={() => setFailedUrl(url)}
-      className={cx('size-4 shrink-0 rounded-sm object-contain')}
+      className={cx('shrink-0 rounded-sm object-contain', small ? 'size-3' : 'size-4')}
     />
   )
 }

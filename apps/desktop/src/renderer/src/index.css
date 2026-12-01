@@ -58,7 +58,8 @@
   top: -1px;
   bottom: -1px;
   width: 1px;
-  background: var(--sc-border);
+  /* A group with a colour shows it down its tabs, set on the tab as --sc-group-line. */
+  background: var(--sc-group-line, var(--sc-border));
   pointer-events: none;
 }
 

@@ -1,5 +1,5 @@
 import { ChevronDown, ChevronRight, Moon, Volume2, VolumeX, X } from 'lucide-react'
-import { useCallback, useEffect, useRef } from 'react'
+import { type CSSProperties, useCallback, useEffect, useRef } from 'react'
 import { cx } from '@scbrowser/ui'
 import { CONTAINERS, isNewTabUrl, type TabState } from '@scbrowser/shared'
 import { useApp } from '../state/app'
@@ -159,6 +159,7 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
   const container = CONTAINERS.find((c) => c.id === tab.container)
   const sleepButton = useApp((s) => s.settings.tabSleepButton) && !iconOnly && !tab.isSleeping
   // The tab tree: branches step in under the tab they were opened from. Only where there's room for it.
+  const groupColour = useApp((s) => (tab.group ? s.settings.tabGroupColours[tab.group] : undefined))
   const depth = useApp((s) => s.settings.tabTree) && layout === 'vertical' && !tab.pinned ? (tab.depth ?? 0) : 0
   const inset = depth * 12 + (grouped && layout === 'vertical' && !tab.pinned ? 14 : 0)
   // Side tabs get a hover card; across the top, the title is already most of what's there, unless it brings a picture of the page.
@@ -226,7 +227,10 @@ export function Tab({ tab, active, split, layout, index, draggingId, onDragState
       data-active={active || undefined}
       data-depth={depth || undefined}
       data-grouped={(grouped && layout === 'vertical' && !tab.pinned) || undefined}
-      style={inset > 0 ? { marginLeft: inset, width: `calc(100% - ${inset}px)` } : undefined}
+      style={{
+        ...(inset > 0 ? { marginLeft: inset, width: `calc(100% - ${inset}px)` } : {}),
+        ...(groupColour ? ({ '--sc-group-line': `var(--sc-group-${groupColour})` } as CSSProperties) : {})
+      }}
       className={cx(
         'sc-no-drag group @container relative flex items-center',
         'transition-[background-color,color,box-shadow] duration-(--sc-duration-fast)',

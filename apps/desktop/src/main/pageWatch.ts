@@ -145,10 +145,8 @@ export class PageWatcher {
   private notify(watch: PageWatch, added: string[]): void {
     if (!Notification.isSupported()) return
     const note = new Notification({ title: `${watch.title || new URL(watch.url).host} changed`, body: added[0]?.slice(0, 140) ?? 'Some of its text was removed.', silent: false })
-    note.on('click', () => {
-      this.markSeen(watch.id)
-      this.host.openTab(watch.url)
-    })
+    // Opens on what changed, with the page a click away there.
+    note.on('click', () => this.host.openTab(`sc://watching/?watch=${encodeURIComponent(watch.id)}`))
     note.show()
   }
 

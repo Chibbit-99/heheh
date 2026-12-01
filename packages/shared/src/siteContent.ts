@@ -64,6 +64,27 @@ export type SiteAutoplay = 'allow' | 'block'
 export const isSiteAutoplay = (v: unknown): v is Record<string, SiteAutoplay> =>
   typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= MAX_SITE_CONTENT && Object.entries(v).every(([site, choice]) => isSiteHost(site) && (choice === 'allow' || choice === 'block'))
 
+/** A site's own choice about dark pages: darkened when it has no dark theme, or left in its own colours. */
+export type SiteDark = 'darken' | 'own'
+
+export const isSiteDark = (v: unknown): v is Record<string, SiteDark> =>
+  typeof v === 'object' && v !== null && !Array.isArray(v) && Object.keys(v).length <= MAX_SITE_CONTENT && Object.entries(v).every(([site, choice]) => isSiteHost(site) && (choice === 'darken' || choice === 'own'))
+
+/** Whether this page is darkened: its site's own choice (the closest site wins), else Force dark pages in Flags. */
+export function siteDarkened(rules: Record<string, SiteDark>, url: string, everywhere: boolean): boolean {
+  const site = siteOf(url)
+  if (!site) return everywhere
+  let closest: [string, SiteDark] | null = null
+  for (const [base, choice] of Object.entries(rules)) if (belongsToSite(site, base) && (!closest || base.length > closest[0].length)) closest = [base, choice]
+  return closest ? closest[1] === 'darken' : everywhere
+}
+
+/** The rules with a site's dark choice set; a site that matches the default needs no rule of its own. */
+export function withSiteDark(rules: Record<string, SiteDark>, site: string, darken: boolean, everywhere: boolean): Record<string, SiteDark> {
+  const { [site]: _old, ...rest } = rules
+  return darken === everywhere ? rest : { ...rest, [site]: darken ? 'darken' : 'own' }
+}
+
 /** Whether sound and video on this page wait for a press: its site's own choice, else the switch in Settings. */
 export function autoplayBlocked(rules: Record<string, SiteAutoplay>, url: string, everywhere: boolean): boolean {
   const site = siteOf(url)

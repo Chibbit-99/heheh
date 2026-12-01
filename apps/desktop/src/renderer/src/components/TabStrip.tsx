@@ -47,7 +47,7 @@ export function TabStrip() {
       >
         {tabs.map((tab, index) => (
           <Fragment key={tab.id}>
-            {tab.group && tab.group !== tabs[index - 1]?.group && <TabGroupHeader name={tab.group} count={tabs.filter((other) => other.group === tab.group).length} layout="horizontal" />}
+            {tab.group && tab.group !== tabs[index - 1]?.group && <TabGroupHeader name={tab.group} tabs={tabs.filter((other) => other.group === tab.group)} layout="horizontal" />}
             {!(tab.group && folded.includes(tab.group) && tab.id !== activeId) && (
               <Tab
                 tab={tab}

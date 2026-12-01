@@ -77,7 +77,7 @@ export function OverlayApp() {
         </div>
       )}
       {palette && <CommandPalette x={palette.x - origin.x} y={palette.y - origin.y} recent={palette.recent ?? []} skills={palette.skills ?? []} hidden={palette.hidden ?? []} keys={palette.keys ?? {}} />}
-      {tabSearch && <TabSearch rows={tabSearch.rows} x={tabSearch.x - origin.x} y={tabSearch.y - origin.y} />}
+      {tabSearch && <TabSearch rows={tabSearch.rows} putAway={tabSearch.putAway} x={tabSearch.x - origin.x} y={tabSearch.y - origin.y} />}
       {toast && (
         <div
           role="status"

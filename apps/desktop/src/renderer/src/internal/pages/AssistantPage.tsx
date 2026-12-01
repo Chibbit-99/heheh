@@ -9,6 +9,7 @@ import { CodePane, type PreviewFile, type SaveFile } from '../../shared/CodePane
 import { PresetChip, PresetGallery } from '../../shared/PresetGallery'
 import { PickedTabs, TabPicker, type PickableTab } from '../../shared/TabPicker'
 import { newestFile } from '../../state/files'
+import { markFound } from '../../shared/markFound'
 import { api } from '../api'
 import { CodeWorkspace } from '../code/CodeWorkspace'
 import { CodeSessions } from '../code/CodeSessions'
@@ -362,6 +363,16 @@ export function AssistantPage() {
             const newest = conversationFiles(chat.turns).files
             // From Artifacts: the report or file asked for, rather than the newest.
             const params = new URLSearchParams(location.search)
+            // From Search chats: the message that matched, once it's drawn and the log has settled at the end.
+            const find = params.get('find')
+            if (find) {
+              setTimeout(() => {
+                if (logRef.current) markFound(logRef.current.querySelectorAll('[data-turn]'), find.split(/\s+/))
+                const url = new URL(location.href)
+                url.searchParams.delete('find')
+                history.replaceState(null, '', url)
+              }, 200)
+            }
             const wanted = params.get('open')
             if (wanted && params.get('kind') === 'file' && newest.get(wanted)) return showFile(newest.get(wanted)!.at(-1)!)
             const named = wanted && params.get('kind') === 'report' ? chat.turns.flatMap((turn) => (turn.role === 'assistant' ? repliesReports(turn.content) : [])).filter((found) => found.title === wanted).at(-1) : undefined
@@ -712,7 +723,7 @@ export function AssistantPage() {
                   const newest = index === thread.length - 1
                   const streaming = streamId !== null && newest
                   return turn.role === 'user' ? (
-                    <div key={index} className="group/ask ml-16 flex flex-col items-end gap-0.5 self-end">
+                    <div key={index} data-turn={index} className="group/ask ml-16 flex flex-col items-end gap-0.5 self-end">
                       <div className="rounded-lg bg-surface-hover px-3.5 py-2.5 whitespace-pre-wrap [overflow-wrap:anywhere]">{shownMessage(turn.content)}</div>
                       {!streamId && (
                         <div className="flex h-6 opacity-0 transition-opacity group-focus-within/ask:opacity-100 group-hover/ask:opacity-100">
@@ -723,7 +734,7 @@ export function AssistantPage() {
                       )}
                     </div>
                   ) : (
-                    <div key={index} className="group/reply flex flex-col gap-1.5">
+                    <div key={index} data-turn={index} className="group/reply flex flex-col gap-1.5">
                       {turn.steps && turn.steps.length > 0 && <ToolSteps steps={turn.steps} working={streaming && !turn.content} />}
                       {turn.content && (
                         <ReplyContent

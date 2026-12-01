@@ -21,3 +21,20 @@ Built from this list in 1.0.3: open a download when it's done, drag a finished d
 185. **The toolbar hides itself in more places.** Per workspace, or always while a video plays full width, as an option of Hide the toolbar (`App.tsx` `HidingToolbar`).
 
 Everything from the earlier lists has been built: 62 (hide the toolbar) and 151 (a terminal) were the last, in 1.0.3.
+
+## Refinements of what's already built (brainstormed 1 December 2026)
+
+All sixteen (186 to 201) were built in 1.0.4; CONTEXT.md says how.
+
+## New ideas (brainstormed 1 December 2026)
+
+203 (tabs opened from a page sitting under it) was taken out: the tab tree (`tabTree`) already does it.
+
+202. **A note on a tab.** One line of your own on any tab ("reply by Friday"), shown in its hover card and found by tab search, kept through sleep, archive and restart (`Tab.tsx`'s hover card, `TabManager` snapshot).
+204. **Group tabs by site, without AI.** "Group by site" in the tab menu puts every site with three or more tabs into a group named after it, all on this computer, next to the AI's Organise tabs into groups (`menus.ts`, `tabs.setGroup`).
+205. **Ask about a group.** "Ask about these tabs" in a group's menu opens the side assistant with the group's tabs already attached as chips (`tabs:group-menu`, `AssistantPanel.tsx`).
+206. **Let a site keep its own shortcuts.** In the padlock: "Let this site use its own keys", so Ctrl K in Slack or GitHub reaches the page instead of scTerra's palette; Ctrl T, Ctrl W and Ctrl L always stay scTerra's (`shortcuts.ts`, `before-input-event`, a per-site setting).
+207. **A volume for each tab.** Now playing gets a slider per tab, set on the page's players the way its own controls would and kept for the site (`media.ts`, `NowPlaying.tsx`).
+208. **Copy a session's changes as a patch.** Review's ⋯ copies or saves the changes as a `git diff` patch, to paste into a chat or apply elsewhere (`coder:export` with a `patch` format, `CodeWorkspace.tsx`).
+209. **Terra Code on a schedule.** Like Briefs, but for a project: "every morning, run the tests and tell me what broke", starting a session that waits under Needs you with its findings and never changes files without asking (`briefs.ts`'s scheduler, `SessionsBoard.tsx`).
+210. **The reading list keeps a copy.** Saving to the reading list also keeps a readable copy, so it opens on a train or after the page changes, with "Open the live page" at the top (`readingList.ts`, `savePage.ts`, `ReadingPage.tsx`).

@@ -134,4 +134,47 @@ export function diffWatchText(before: string, after: string): { added: string[];
   return { added, removed }
 }
 
+/** A run of words in a changed line: kept, newly there, or gone. */
+export interface WordChange {
+  text: string
+  kind: 'same' | 'added' | 'removed'
+}
+/** Longer lines than this compare as whole lines, as word by word grows with the square of their length. */
+const MAX_DIFF_WORDS = 300
+
+/**
+ * What changed inside one line, word by word (spaces kept with the word before them), or null
+ * when the two have too little in common for that to help: then they read better as two lines.
+ */
+export function wordChanges(before: string, after: string): WordChange[] | null {
+  const a = before.match(/\S+\s*/g) ?? []
+  const b = after.match(/\S+\s*/g) ?? []
+  if (a.length === 0 || b.length === 0 || a.length > MAX_DIFF_WORDS || b.length > MAX_DIFF_WORDS) return null
+  const key = (word: string) => word.trim()
+  // The longest common run of words, by the usual table, then read back from the start.
+  const table = Array.from({ length: a.length + 1 }, () => new Array<number>(b.length + 1).fill(0))
+  for (let i = a.length - 1; i >= 0; i--) for (let j = b.length - 1; j >= 0; j--) table[i]![j] = key(a[i]!) === key(b[j]!) ? table[i + 1]![j + 1]! + 1 : Math.max(table[i + 1]![j]!, table[i]![j + 1]!)
+  const kept = table[0]![0]!
+  if (kept / Math.max(a.length, b.length) < 0.4) return null
+  const out: WordChange[] = []
+  const push = (text: string, kind: WordChange['kind']) => {
+    const last = out.at(-1)
+    if (last?.kind === kind) last.text += text
+    else out.push({ text, kind })
+  }
+  let i = 0
+  let j = 0
+  while (i < a.length && j < b.length) {
+    if (key(a[i]!) === key(b[j]!)) {
+      push(b[j]!, 'same')
+      i++
+      j++
+    } else if (table[i + 1]![j]! >= table[i]![j + 1]!) push(a[i++]!, 'removed')
+    else push(b[j++]!, 'added')
+  }
+  while (i < a.length) push(a[i++]!, 'removed')
+  while (j < b.length) push(b[j++]!, 'added')
+  return out
+}
+
 export const isWatchInterval = (value: unknown): value is WatchInterval => (WATCH_INTERVALS as readonly unknown[]).includes(value)

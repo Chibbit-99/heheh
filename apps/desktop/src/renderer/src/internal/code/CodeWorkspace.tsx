@@ -1250,7 +1250,7 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
   /** Files sent with every message, per project, kept between sessions. */
   const [pins, setPinsState] = useState<string[]>([])
   /** A file the Files tab asked to attach to the message. */
-  const [attachRequest, setAttachRequest] = useState<{ path: string; at: number } | null>(null)
+  const [attachRequest, setAttachRequest] = useState<{ path: string; line?: number; at: number } | null>(null)
   const [renaming, setRenaming] = useState(false)
   const [status, setStatus] = useState<CoderStatus | null>(null)
   const [statusError, setStatusError] = useState<string | null>(null)
@@ -2275,12 +2275,17 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
               <MenuItem icon={menuIcon(Command)} label="Command palette" hint="Every action, mode and session · Ctrl Shift P" onClick={() => (close(), setPaletteOpen(true))} />
               {onShowBoard && <MenuItem icon={menuIcon(LayoutGrid)} label="All sessions" hint="A board of what’s working and what needs you" onClick={() => (close(), onShowBoard())} />}
               <MenuSeparator />
-              <MenuItem icon={menuIcon(PenLine)} label="Rename" disabled={!title} onClick={() => (close(), setRenaming(true))} />
-              <MenuItem icon={menuIcon(GitBranch)} label="New session in a separate copy" hint="Its own git worktree, so sessions can run side by side" disabled={!status.git || !!worktree} onClick={() => (close(), separateCopy())} />
-              <MenuItem icon={menuIcon(Copy)} label="Carry on in a copy" hint="This conversation, as a new chat" disabled={items.length === 0 || working} onClick={() => (close(), fork())} />
-              <MenuSeparator />
-              <MenuItem icon={menuIcon(Download)} label="Save as Markdown" disabled={items.length === 0} onClick={() => (close(), exportSession('md'))} />
-              <MenuItem icon={menuIcon(FileCode)} label="Save as a page" hint="To send someone, or attach to a pull request" disabled={items.length === 0} onClick={() => (close(), exportSession('html'))} />
+              {/* What only a session has waits for one, rather than sitting greyed out before it starts. */}
+              {(title || items.length > 0) && <MenuItem icon={menuIcon(PenLine)} label="Rename" disabled={!title} onClick={() => (close(), setRenaming(true))} />}
+              {status.git && !worktree && <MenuItem icon={menuIcon(GitBranch)} label="New session in a separate copy" hint="Its own git worktree, so sessions can run side by side" onClick={() => (close(), separateCopy())} />}
+              {items.length > 0 && (
+                <>
+                  <MenuItem icon={menuIcon(Copy)} label="Carry on in a copy" hint="This conversation, as a new chat" disabled={working} onClick={() => (close(), fork())} />
+                  <MenuSeparator />
+                  <MenuItem icon={menuIcon(Download)} label="Save as Markdown" onClick={() => (close(), exportSession('md'))} />
+                  <MenuItem icon={menuIcon(FileCode)} label="Save as a page" hint="To send someone, or attach to a pull request" onClick={() => (close(), exportSession('html'))} />
+                </>
+              )}
               {status.folder && <MenuItem icon={menuIcon(FolderTree)} label="Show the folder" onClick={() => (close(), void api().invoke('coder:open-folder'))} />}
             </>
           )}
@@ -2656,7 +2661,22 @@ export function CodeWorkspace({ chat = null, onChat, initialTask = null, onIniti
               }
             />
           </div>
-          {terminalOpen && status.folder && <TerminalDrawer key={status.folder} onClose={() => setTerminalOpen(false)} onSend={(text) => setSeed({ text, at: Date.now() })} />}
+          {terminalOpen && status.folder && <TerminalDrawer
+              key={status.folder}
+              onClose={() => setTerminalOpen(false)}
+              onSend={(text) => setSeed({ text, at: Date.now() })}
+              onFileLink={(path, line) => {
+                // Only a file that's really there in the project; anything else the terminal printed is left alone.
+                const dir = path.includes('/') ? path.slice(0, path.lastIndexOf('/')) : '.'
+                void api()
+                  .invoke('coder:list-dir', session.current, dir)
+                  .then((entries) => {
+                    if (entries.some((entry) => !entry.dir && entry.path === path)) setAttachRequest({ path, line, at: Date.now() })
+                    else note(`${path} isn't in this project`, true)
+                  })
+                  .catch(() => undefined)
+              }}
+            />}
         </div>
 
         {panelBeside && <div className="w-76 shrink-0 border-l border-border">{panel}</div>}

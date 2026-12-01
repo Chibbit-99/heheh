@@ -137,6 +137,12 @@ export interface BrowserActions {
   /** Copies these tabs' links (or every tab's here) as a Markdown list. */
   copyTabLinks: (ids?: number[]) => void
   closeDuplicates: () => void
+  /** Projects a tab's page can be added to, newest first; none in private windows. */
+  projectTargets: () => { id: string; name: string }[]
+  /** Saves a tab's readable text as a file in a project. */
+  addTabToProject: (id: number, projectId: string) => void
+  /** After several tabs closed at once: a note with Reopen that brings back the `remembered` of them (new tab pages aren't). */
+  closedMany: (closed: number, remembered: number) => void
   /** Mutes a tab's site in every tab, now and later, or unmutes it. */
   toggleSiteMute: (id: number) => void
   /** Whether a tab's site is muted everywhere. */

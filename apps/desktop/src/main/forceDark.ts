@@ -60,9 +60,11 @@ export const ALREADY_DARK = `(() => {
 
 const keys = new WeakMap<WebContents, string>()
 const watched = new WeakSet<WebContents>()
+/** Whether each page should be darkened at all, asked again on every look, as the person can change it per site. */
+const wanted = new WeakMap<WebContents, () => boolean>()
 
 async function check(contents: WebContents): Promise<void> {
-  if (contents.isDestroyed() || !/^(https?|file):/.test(contents.getURL())) return clear(contents)
+  if (contents.isDestroyed() || !/^(https?|file):/.test(contents.getURL()) || !(wanted.get(contents)?.() ?? true)) return clear(contents)
   const dark = await contents.executeJavaScriptInIsolatedWorld(WORLD, [{ code: ALREADY_DARK }]).catch(() => true)
   if (contents.isDestroyed()) return
   const applied = keys.has(contents)
@@ -87,7 +89,8 @@ async function clear(contents: WebContents): Promise<void> {
  * late stylesheet, so it looks again once the page has loaded and once more shortly after, and takes
  * the darkening back off if the page turned dark by itself.
  */
-export async function darkenPage(contents: WebContents): Promise<void> {
+export async function darkenPage(contents: WebContents, wants: () => boolean = () => true): Promise<void> {
+  wanted.set(contents, wants)
   await clear(contents)
   await check(contents)
   if (watched.has(contents)) return
@@ -103,4 +106,9 @@ export async function darkenPage(contents: WebContents): Promise<void> {
   })
   contents.on('did-navigate-in-page', later)
   contents.once('destroyed', () => clearTimeout(timer))
+}
+
+/** Looks again at a page already watched, after its site was set to be darkened or left alone. */
+export function recheckDark(contents: WebContents): Promise<void> {
+  return watched.has(contents) && !contents.isDestroyed() ? check(contents) : Promise.resolve()
 }

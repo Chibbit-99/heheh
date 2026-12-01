@@ -67,7 +67,10 @@ export interface DownloadInfo {
   openWhenDone?: boolean
 }
 
-export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'open-when-done'
+export type DownloadAction = 'pause' | 'resume' | 'cancel' | 'open' | 'show' | 'remove' | 'open-when-done' | 'copy-image'
+
+/** Finished pictures, which the downloads panel shows small and can copy. */
+export const isPictureFile = (name: string) => /\.(png|jpe?g|gif|webp|bmp|avif)$/i.test(name)
 
 export type SitePermission = 'camera' | 'microphone' | 'notifications' | 'location' | 'clipboard' | 'midi'
 /** Leave for a site to open a kind of app link without asking each time. */

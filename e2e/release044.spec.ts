@@ -198,8 +198,11 @@ test.describe('browsing', () => {
     await go(h, 'sc://watching')
     const page = await h.page('sc://watching')
     await expect(page.getByLabel('Changed', { exact: true })).toBeVisible()
-    await expect(page.getByLabel('What changed')).toContainText('Price: $8')
-    await expect(page.getByLabel('What changed')).toContainText('Price: $10')
+    // An edited line shows once, the old words struck through and the new ones marked.
+    const changed = page.getByLabel('What changed')
+    await expect(changed.locator('del')).toHaveText('$10')
+    await expect(changed.locator('ins')).toHaveText('$8')
+    await expect(changed).not.toContainText('In stock')
   })
 
   test('unused tabs go to the archive, and come back from it', async () => {

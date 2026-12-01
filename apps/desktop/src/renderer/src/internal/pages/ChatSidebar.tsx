@@ -77,7 +77,7 @@ function NavRow({ icon: Icon, label, active, onClick, trailing }: { icon: Lucide
   )
 }
 
-function ChatRow({ chat, current, projects, onDelete, onChanged }: { chat: ChatSummary; current: boolean; projects: ProjectSummary[]; onDelete: (id: string) => void; onChanged: () => void }) {
+function ChatRow({ chat, current, projects, find, onDelete, onChanged }: { chat: ChatSummary; current: boolean; projects: ProjectSummary[]; find?: string; onDelete: (id: string) => void; onChanged: () => void }) {
   const [renaming, setRenaming] = useState(false)
   const [menu, setMenu] = useState<HTMLElement | null>(null)
   const flag = (patch: { pinned?: boolean; archived?: boolean; name?: string | null; project?: string | null }) => void api().invoke('chats:flag', chat.id, patch).then(onChanged)
@@ -97,7 +97,8 @@ function ChatRow({ chat, current, projects, onDelete, onChanged }: { chat: ChatS
   return (
     <li className={cx('group relative flex items-center rounded-md transition-colors', current ? 'bg-surface-active' : 'hover:bg-surface-hover', menu && !current && 'bg-surface-hover')}>
       <a
-        href={`sc://assistant/?chat=${encodeURIComponent(chat.id)}`}
+        // Found by what was said, it opens on the message that matched (`find`).
+        href={`sc://assistant/?chat=${encodeURIComponent(chat.id)}${find ? `&find=${encodeURIComponent(find)}` : ''}`}
         aria-current={current ? 'page' : undefined}
         title={project ? `${chat.title} · ${project.name}` : isCodeChat(chat.id) ? `Terra Code: ${chat.title}` : chat.title}
         className={cx('flex h-8 min-w-0 flex-1 items-center gap-2 px-2 group-hover:pr-8 group-focus-within:pr-8', menu && 'pr-8', current ? 'font-medium text-text' : 'text-text-muted group-hover:text-text')}
@@ -236,7 +237,7 @@ export function ChatSidebar({
   const starred = shown.filter((chat) => chat.pinned)
   const rest = shown.filter((chat) => !chat.pinned)
   const days = Map.groupBy(rest, (chat) => dayLabel(chat.updatedAt))
-  const row = (chat: ChatSummary) => <ChatRow key={chat.id} chat={chat} current={chat.id === current} projects={projects} onDelete={onDelete} onChanged={onChanged} />
+  const row = (chat: ChatSummary) => <ChatRow key={chat.id} chat={chat} current={chat.id === current} projects={projects} find={inside.includes(chat.id) && !isCodeChat(chat.id) ? query.trim() : undefined} onDelete={onDelete} onChanged={onChanged} />
 
   return (
     <div className="flex w-64 shrink-0 flex-col border-r border-border bg-bg text-sm">

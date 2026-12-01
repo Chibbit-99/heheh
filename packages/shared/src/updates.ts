@@ -42,6 +42,27 @@ export interface ReleaseNotes {
  */
 export const WHATS_NEW: ReleaseNotes[] = [
   {
+    version: '1.0.4',
+    date: '2026-12-01',
+    items: [
+      'Tab groups: the number beside a group’s name is gone. A folded group shows its first tabs’ icons instead, and a group can take a quiet colour from its menu, shown as a dot by its name and down its tabs.',
+      'Closing a group, other tabs, the tabs below or duplicates now says so with Reopen, which brings them all back in their place.',
+      'Tab search also finds tabs you closed, archived or snoozed, under the open ones, and opens them again.',
+      'The command palette lists the commands you use most first. A setting changed from it can be undone from the note it shows.',
+      'Search chats opens a chat on the message that matched, with the words marked.',
+      'Add a page to a project from the tab menu, and copy or save a page’s highlights as Markdown or add them to a project.',
+      'Watched pages show what changed inside a line, word by word, and the notification opens on it.',
+      'Read aloud marks the sentence it’s reading and keeps it in view; click a sentence to read from there.',
+      'Sign-in forms inside a frame (some banks, single sign-on) can be filled from the key menu with the login saved for the frame’s own site.',
+      'The downloads panel shows a small picture of images and the icon of other files, and a picture can be copied from it.',
+      'In Terra Code’s terminal, a file and line it prints (src/app.ts:12) is a link that attaches the file to the box.',
+      'Split view puts the divider back where you left it for the same two sites.',
+      'Dark pages per site from the padlock’s Site settings, at once and without a restart, so a site that’s dark already can be left alone.',
+      'Settings’ Changed only starts with the settings you changed lately, newest first, each with Reset.',
+      'A polish pass from screenshots of every menu: a leaner Terra Code More menu before a session starts, roomier rows in the padlock’s Site settings, clearer keys such as Ctrl `, and no empty or greyed rows where there’s nothing to do yet.'
+    ]
+  },
+  {
     version: '1.0.3',
     date: '2026-12-01',
     items: [

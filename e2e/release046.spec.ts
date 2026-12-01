@@ -105,7 +105,8 @@ test('settings list what changed, reset one at a time, and go to and from a file
     await expect(page.getByRole('combobox', { name: 'Theme' })).toBeVisible()
     await expect(page.getByRole('switch', { name: 'Accent tint' })).toBeVisible()
     await expect(page.getByRole('switch', { name: 'Memory saver' })).toHaveCount(0)
-    await page.getByRole('button', { name: 'Reset Accent tint to default' }).click()
+    // From Changed lately, which leads the list; the row's own Reset does the same.
+    await page.getByRole('region', { name: 'Changed lately' }).getByRole('button', { name: 'Reset Accent tint to default' }).click()
     await expect(page.getByRole('switch', { name: 'Accent tint' })).toHaveCount(0)
     expect((await settingsNow()).accentTint).toBe(false)
 

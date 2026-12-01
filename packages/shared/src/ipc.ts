@@ -287,6 +287,8 @@ export interface OverlayCommands {
   /** Tabs whose pages hold these words, read on this computer. */
   'overlay:tab-search-text': (query: string) => TabTextMatch[]
   'overlay:tab-search-remove': (id: TabId) => void
+  /** Brings back a closed, archived or snoozed tab by its `PutAwayTab.key`. */
+  'overlay:tab-search-reopen': (key: string) => void
   'overlay:tab-search-close': () => void
   /** Returns what's wrong, or null once saved. */
   'overlay:bookmark-save': (edit: BookmarkEdit) => string | null
@@ -490,7 +492,7 @@ export const EVENT_CHANNELS = [
   'overlay:clear-tooltip'
 ] as const satisfies readonly EventChannel[]
 
-export const OVERLAY_COMMAND_CHANNELS = ['overlay:downloads-action', 'overlay:downloads-all', 'overlay:downloads-drag', 'overlay:downloads-clear', 'overlay:downloads-close', 'overlay:pick', 'overlay:toast-action', 'overlay:permission', 'overlay:palette-run', 'overlay:palette-close', 'overlay:app-link-answer', 'overlay:extensions-action', 'overlay:extensions-close', 'overlay:tab-search-pick', 'overlay:tab-search-text', 'overlay:tab-search-remove', 'overlay:tab-search-close', 'overlay:bookmark-save', 'overlay:bookmark-remove', 'overlay:bookmark-close', 'overlay:answer-action', 'overlay:answer-link', 'overlay:password-answer', 'overlay:password-suggest', 'overlay:auth', 'overlay:cleanup', 'overlay:workspace-save', 'overlay:workspace-remove', 'overlay:workspace-close', 'overlay:site-action', 'overlay:site-close', 'overlay:tooltip-clear', 'overlay:preview-action'] as const satisfies readonly (keyof OverlayCommands)[]
+export const OVERLAY_COMMAND_CHANNELS = ['overlay:downloads-action', 'overlay:downloads-all', 'overlay:downloads-drag', 'overlay:downloads-clear', 'overlay:downloads-close', 'overlay:pick', 'overlay:toast-action', 'overlay:permission', 'overlay:palette-run', 'overlay:palette-close', 'overlay:app-link-answer', 'overlay:extensions-action', 'overlay:extensions-close', 'overlay:tab-search-pick', 'overlay:tab-search-text', 'overlay:tab-search-remove', 'overlay:tab-search-reopen', 'overlay:tab-search-close', 'overlay:bookmark-save', 'overlay:bookmark-remove', 'overlay:bookmark-close', 'overlay:answer-action', 'overlay:answer-link', 'overlay:password-answer', 'overlay:password-suggest', 'overlay:auth', 'overlay:cleanup', 'overlay:workspace-save', 'overlay:workspace-remove', 'overlay:workspace-close', 'overlay:site-action', 'overlay:site-close', 'overlay:tooltip-clear', 'overlay:preview-action'] as const satisfies readonly (keyof OverlayCommands)[]
 export const OVERLAY_EVENT_CHANNELS = ['overlay:state'] as const satisfies readonly (keyof OverlayEvents)[]
 
 /** A typed `invoke`/`on` pair over a set of command and event channels. */
@@ -507,6 +509,8 @@ export interface Bridge<Commands extends { [K in keyof Commands]: (...args: neve
 export interface InternalCommands {
   'settings:get': () => Settings
   'settings:set': (patch: Partial<Settings>) => void
+  /** When each setting was last changed, by key, for Changed lately. */
+  'settings:changed-at': () => Record<string, number>
   'settings:pick-download-dir': () => string | null
   /** Saves the settings to a file the person picks. False if they cancel. */
   'settings:export': () => boolean
@@ -960,7 +964,8 @@ export interface InternalCommands {
   /** Hands the unread list's titles and summaries to sc://assistant for a digest. */
   'reading:digest': () => void
   /** Saves highlights as a Markdown file. False if cancelled. */
-  'highlights:export': () => boolean
+  /** Saves these highlights (or all) as a Markdown file, asking where. */
+  'highlights:export': (ids?: string[]) => boolean
   /** Adds these highlights to the new tab's notes. Returns what to say. */
   'highlights:to-notes': (ids: string[]) => string
   /** Sets up a weekly brief on what's new about these highlights. */
@@ -1028,6 +1033,7 @@ export interface InternalCommands {
 export const INTERNAL_COMMAND_CHANNELS = [
   'settings:get',
   'settings:set',
+  'settings:changed-at',
   'settings:pick-download-dir',
   'settings:export',
   'settings:import',

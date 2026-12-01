@@ -375,15 +375,20 @@ export function AssistantPanel() {
               </button>
             )}
           </div>
-          <IconButton size="sm" label="New chat" disabled={turns.length === 0} onClick={reset}>
-            <SquarePen size={14} strokeWidth={1.75} />
-          </IconButton>
-          <IconButton size="sm" label="Saved chats" aria-pressed={!!chats} onClick={toggleChats}>
-            <History size={14} strokeWidth={1.75} />
-          </IconButton>
-          <IconButton size="sm" label="Save chat as Markdown" disabled={saved.length === 0 || !!streamId} onClick={() => void window.scb.invoke('chats:export', saved)}>
-            <Download size={14} strokeWidth={1.75} />
-          </IconButton>
+          {/* Chat tools wait for a model to chat with; Open in a tab still leads to projects and saved chats. */}
+          {status.ready && (
+            <>
+              <IconButton size="sm" label="New chat" disabled={turns.length === 0} onClick={reset}>
+                <SquarePen size={14} strokeWidth={1.75} />
+              </IconButton>
+              <IconButton size="sm" label="Saved chats" aria-pressed={!!chats} onClick={toggleChats}>
+                <History size={14} strokeWidth={1.75} />
+              </IconButton>
+              <IconButton size="sm" label="Save chat as Markdown" disabled={saved.length === 0 || !!streamId} onClick={() => void window.scb.invoke('chats:export', saved)}>
+                <Download size={14} strokeWidth={1.75} />
+              </IconButton>
+            </>
+          )}
           {/* The whole assistant page has room for reports, projects and the chat list. */}
           <IconButton size="sm" label="Open in a tab" onClick={() => void window.scb.invoke('tabs:create', chatId && saved.length > 0 ? `sc://assistant/?chat=${encodeURIComponent(chatId)}` : 'sc://assistant/')}>
             <Maximize2 size={13} strokeWidth={1.75} />

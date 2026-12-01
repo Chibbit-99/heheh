@@ -1,14 +1,14 @@
-import { ArrowDownToLine, File, FolderOpen, Pause, Play, SquareArrowOutUpRight, X } from 'lucide-react'
+import { ArrowDownToLine, Copy, File, FolderOpen, Pause, Play, SquareArrowOutUpRight, X } from 'lucide-react'
 import { useEffect } from 'react'
 import { cx } from '@scbrowser/ui'
-import { DOWNLOADS_POPUP, downloadLine, downloadsPopupHeight, type DownloadAction, type DownloadInfo, type DownloadsPopupState } from '@scbrowser/shared'
+import { DOWNLOADS_POPUP, downloadLine, downloadsPopupHeight, isPictureFile, type DownloadAction, type DownloadInfo, type DownloadsPopupState } from '@scbrowser/shared'
 
 const act = (id: string, action: DownloadAction) => void window.scbOverlay.invoke('overlay:downloads-action', id, action)
 const close = () => void window.scbOverlay.invoke('overlay:downloads-close')
 
 const SMALL = 'grid size-7 shrink-0 place-items-center rounded-md text-text-muted transition-colors hover:bg-surface-active hover:text-text'
 
-function Row({ download }: { download: DownloadInfo }) {
+function Row({ download, preview }: { download: DownloadInfo; preview?: string }) {
   const running = download.state === 'progressing' || download.state === 'paused'
   const done = download.state === 'completed'
   const fraction = download.totalBytes > 0 ? Math.min(1, download.receivedBytes / download.totalBytes) : null
@@ -30,8 +30,14 @@ function Row({ download }: { download: DownloadInfo }) {
         title={done ? `Open ${download.filename}` : undefined}
         className="flex min-w-0 flex-1 items-center gap-3 text-left disabled:cursor-default"
       >
-        <span aria-hidden className={cx('grid size-8 shrink-0 place-items-center rounded-md border border-border', running ? 'bg-surface text-accent' : 'bg-bg text-text-muted')}>
-          {running ? <ArrowDownToLine size={15} strokeWidth={1.75} /> : <File size={15} strokeWidth={1.75} />}
+        <span aria-hidden className={cx('grid size-8 shrink-0 place-items-center overflow-hidden rounded-md border border-border', running ? 'bg-surface text-accent' : 'bg-bg text-text-muted')}>
+          {running ? (
+            <ArrowDownToLine size={15} strokeWidth={1.75} />
+          ) : preview ? (
+            <img src={preview} alt="" draggable={false} data-testid="download-preview" className={isPictureFile(download.filename) ? 'size-full object-cover' : 'size-5 object-contain'} />
+          ) : (
+            <File size={15} strokeWidth={1.75} />
+          )}
         </span>
         <span className="flex min-w-0 flex-1 flex-col gap-1">
           <span className={cx('truncate text-sm', download.state === 'cancelled' || download.state === 'interrupted' ? 'text-text-muted line-through decoration-text-faint' : 'text-text')}>{download.filename}</span>
@@ -69,6 +75,11 @@ function Row({ download }: { download: DownloadInfo }) {
         {running && (
           <button type="button" aria-label={`Cancel ${download.filename}`} onClick={() => act(download.id, 'cancel')} className={SMALL}>
             <X size={14} strokeWidth={2} />
+          </button>
+        )}
+        {done && isPictureFile(download.filename) && (
+          <button type="button" aria-label={`Copy ${download.filename}`} title="Copy picture" onClick={() => act(download.id, 'copy-image')} className={cx(SMALL, 'opacity-0 group-hover:opacity-100 focus-visible:opacity-100')}>
+            <Copy size={14} strokeWidth={1.75} />
           </button>
         )}
         {done && (
@@ -122,7 +133,7 @@ export function DownloadsPanel({ popup, x, y }: { popup: DownloadsPopupState; x:
       ) : (
         <ul aria-label="Recent downloads" className="sc-scroll-quiet min-h-0 flex-1 overflow-y-auto p-1">
           {popup.items.map((download) => (
-            <Row key={download.id} download={download} />
+            <Row key={download.id} download={download} preview={popup.previews?.[download.id]} />
           ))}
         </ul>
       )}

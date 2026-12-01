@@ -21,6 +21,9 @@ const GroupScope = createContext<{ id: string; register: (key: keyof Settings, o
  */
 const SearchScope = createContext<{ words: string[]; around: string }>({ words: [], around: '' })
 
+/** Each setting's row name and page, noted as rows appear, so Changed lately can name them. */
+export const SETTING_LABELS = new Map<keyof Settings, { label: string; group: string }>()
+
 export const searchWords = (query: string) => query.toLowerCase().split(/\s+/).filter(Boolean)
 
 const holds = (words: string[], text: string) => {
@@ -110,6 +113,9 @@ export function Row({ label, hint, keywords = '', tone, setting, children }: { l
     register(setting, true)
     return () => register(setting, false)
   }, [setting, register])
+  useEffect(() => {
+    if (setting && scope && !SETTING_LABELS.has(setting)) SETTING_LABELS.set(setting, { label, group: scope.id })
+  }, [setting, scope, label])
   const changed = !!setting && !!values && isChangedSetting(setting, values[setting])
   if (!shown || (changedOnly && !changed)) return null
   // In search results the name leads to the setting on its own page.
@@ -182,5 +188,58 @@ export function ChipToggles<T extends string>({ label, options, isOn, onToggle }
         )
       })}
     </div>
+  )
+}
+
+const ago = (at: number) => {
+  const minutes = Math.round((Date.now() - at) / 60_000)
+  if (minutes < 1) return 'Just now'
+  if (minutes < 60) return `${minutes} min ago`
+  const hours = Math.round(minutes / 60)
+  if (hours < 24) return `${hours} h ago`
+  const days = Math.round(hours / 24)
+  return days === 1 ? 'Yesterday' : days < 30 ? `${days} days ago` : new Date(at).toLocaleDateString(undefined, { day: 'numeric', month: 'short' })
+}
+
+/**
+ * With Changed only on, the few settings changed most lately, newest first, each with when, a link
+ * to it on its page and Reset, above the full list by page.
+ */
+export function ChangedLately({ values, reset }: { values: Settings; reset: (key: keyof Settings) => void }) {
+  const [times, setTimes] = useState<Record<string, number>>({})
+  // Rows name themselves as they appear, just after this does, so it looks again a moment later.
+  const [, setNamed] = useState(0)
+  useEffect(() => {
+    void window.scbInternal.invoke('settings:changed-at').then(setTimes, () => undefined)
+    const timer = setTimeout(() => setNamed((n) => n + 1), 0)
+    return () => clearTimeout(timer)
+  }, [values])
+  const recent = Object.entries(times)
+    .filter(([key]) => SETTING_LABELS.has(key as keyof Settings) && isChangedSetting(key as keyof Settings, values[key as keyof Settings]))
+    .sort((a, b) => b[1] - a[1])
+    .slice(0, 5)
+  if (recent.length === 0) return null
+  return (
+    <section aria-label="Changed lately" className="flex flex-col gap-1.5">
+      <div className="px-1 pb-0.5">
+        <h3 className="text-sm font-medium">Changed lately</h3>
+      </div>
+      <ul className="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">
+        {recent.map(([key, at]) => {
+          const { label, group } = SETTING_LABELS.get(key as keyof Settings)!
+          return (
+            <li key={key} className="flex min-h-11 items-center gap-3 px-3 py-1.5">
+              <button type="button" title="Show it on its page" className="min-w-0 flex-1 truncate text-left decoration-text-faint underline-offset-2 hover:underline" onClick={() => dispatchEvent(new CustomEvent<SettingJump>(JUMP_TO_SETTING, { detail: { group, label } }))}>
+                {label}
+              </button>
+              <span className="shrink-0 text-xs text-text-faint tabular-nums">{ago(at)}</span>
+              <IconButton size="sm" label={`Reset ${label} to default`} className="text-text-faint" onClick={() => reset(key as keyof Settings)}>
+                <RotateCcw aria-hidden size={12} strokeWidth={2} />
+              </IconButton>
+            </li>
+          )
+        })}
+      </ul>
+    </section>
   )
 }

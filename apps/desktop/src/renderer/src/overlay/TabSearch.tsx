@@ -1,14 +1,17 @@
-import { Pin, Search, TextSearch, Volume2, VolumeX, X } from 'lucide-react'
+import { Archive, AlarmClock, History, Pin, Search, TextSearch, Volume2, VolumeX, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { cx } from '@scbrowser/ui'
-import { matchTabs, MIN_TAB_TEXT_QUERY, PALETTE_POPUP, type TabSearchRow, type TabTextMatch } from '@scbrowser/shared'
+import { matchPutAway, matchTabs, MIN_TAB_TEXT_QUERY, PALETTE_POPUP, type PutAwayTab, type TabSearchRow, type TabTextMatch } from '@scbrowser/shared'
 import { Favicon } from '../components/Favicon'
 
 const ROW_HEIGHT = 44
 /** Pages are read after a short pause in typing, not on every key. */
 const TEXT_DELAY_MS = 220
 
-type Item = { kind: 'tab'; row: TabSearchRow } | { kind: 'text'; row: TabSearchRow; match: TabTextMatch }
+type Item = { kind: 'tab'; row: TabSearchRow } | { kind: 'text'; row: TabSearchRow; match: TabTextMatch } | { kind: 'away'; away: PutAwayTab }
+
+const AWAY_WORDS = { closed: 'Closed', archived: 'Archived', snoozed: 'Snoozed' } as const
+const AWAY_ICONS = { closed: History, archived: Archive, snoozed: AlarmClock } as const
 
 /** Matches inside pages for the typed words, read in the main process; stale answers are dropped. */
 function useTextMatches(query: string): TabTextMatch[] {
@@ -28,7 +31,7 @@ function useTextMatches(query: string): TabTextMatch[] {
   return matches
 }
 
-export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: number }) {
+export function TabSearch({ rows, putAway, x, y }: { rows: TabSearchRow[]; putAway: PutAwayTab[]; x: number; y: number }) {
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
   const inputRef = useRef<HTMLInputElement>(null)
@@ -43,16 +46,19 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
       const row = byId.get(match.id)
       return row ? [{ kind: 'text' as const, row, match }] : []
     })
-    return [...found.map((row) => ({ kind: 'tab' as const, row })), ...inPages.toSorted((a, b) => b.row.lastActiveAt - a.row.lastActiveAt)]
-  }, [found, textMatches, rows])
+    const away = matchPutAway(query, putAway).map((one) => ({ kind: 'away' as const, away: one }))
+    return [...found.map((row) => ({ kind: 'tab' as const, row })), ...inPages.toSorted((a, b) => b.row.lastActiveAt - a.row.lastActiveAt), ...away]
+  }, [found, textMatches, rows, putAway, query])
   // Closing a row can leave the selection past the end.
   const current = Math.min(selected, Math.max(0, items.length - 1))
   const firstText = items.findIndex((item) => item.kind === 'text')
+  const firstAway = items.findIndex((item) => item.kind === 'away')
 
   const close = () => void window.scbOverlay.invoke('overlay:tab-search-close')
   const pick = (item: Item | undefined) => {
     if (!item) return
-    if (item.kind === 'text') void window.scbOverlay.invoke('overlay:tab-search-pick', item.row.id, query.trim())
+    if (item.kind === 'away') void window.scbOverlay.invoke('overlay:tab-search-reopen', item.away.key)
+    else if (item.kind === 'text') void window.scbOverlay.invoke('overlay:tab-search-pick', item.row.id, query.trim())
     else void window.scbOverlay.invoke('overlay:tab-search-pick', item.row.id)
   }
 
@@ -103,6 +109,42 @@ export function TabSearch({ rows, x, y }: { rows: TabSearchRow[]; x: number; y: 
           <li className="px-2.5 py-2 text-text-muted">{query.trim().length >= MIN_TAB_TEXT_QUERY ? 'No tab has those words.' : 'No matching tabs.'}</li>
         )}
         {items.map((item, index) => {
+          if (item.kind === 'away') {
+            const { away } = item
+            const Icon = AWAY_ICONS[away.kind]
+            return (
+              <li key={away.key} role="presentation" className="contents">
+                {index === firstAway && (
+                  <div role="presentation" className="px-2.5 pt-2.5 pb-1 text-2xs font-medium text-text-faint">
+                    Closed and put away
+                  </div>
+                )}
+                <div
+                  role="option"
+                  data-item={index}
+                  aria-selected={index === current}
+                  aria-label={`${away.title}, ${AWAY_WORDS[away.kind].toLowerCase()}`}
+                  style={{ minHeight: ROW_HEIGHT }}
+                  onMouseMove={(e) => {
+                    if (e.movementX === 0 && e.movementY === 0) return
+                    byKeyboard.current = false
+                    setSelected(index)
+                  }}
+                  onClick={() => pick(item)}
+                  className={cx('flex items-center gap-2.5 rounded-md px-2.5 py-1', index === current && 'bg-accent-soft')}
+                >
+                  <span className="grid size-4 shrink-0 place-items-center text-text-faint">
+                    <Icon aria-hidden size={14} strokeWidth={1.75} />
+                  </span>
+                  <span className="min-w-0 flex-1">
+                    <span className="block truncate text-text-muted">{away.title}</span>
+                    <span className="block truncate text-xs text-text-faint">{away.url}</span>
+                  </span>
+                  <span className="shrink-0 text-2xs text-text-faint">{index === current ? 'Reopen' : AWAY_WORDS[away.kind]}</span>
+                </div>
+              </li>
+            )
+          }
           const { row } = item
           return (
             <li key={`${item.kind}:${row.id}`} role="presentation" className="contents">

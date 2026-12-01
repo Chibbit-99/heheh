@@ -88,6 +88,10 @@ interface TabManagerOptions {
   onSplit?: () => void
   /** Whether a split left by switching tabs comes back when either side is picked again. */
   keepSplitPairs?: () => boolean
+  /** Where the divider was last left for these two pages' sites, if it was. */
+  pairRatio?: (left: string, right: string) => number | undefined
+  /** The divider was moved (or the sides swapped) for these two pages. */
+  onPairRatio?: (left: string, right: string, ratio: number) => void
   /** The workspace a site always opens in, if the person chose one. */
   siteWorkspace?: (url: string) => string | null
   /** The new tab page finished loading, which pulls keyboard focus into it. */
@@ -215,6 +219,8 @@ export class TabManager {
   private pageRect: PageRect = { x: 0, y: 0, width: 0, height: 0 }
   private resizing = false
   private closed: SavedTab[] = []
+  /** How many closed tabs were ever remembered, so a caller can tell how many of a batch can come back. */
+  private rememberedTotal = 0
   private changeQueued = false
   private fullscreen = false
   /** The tab whose video is full screen. */
@@ -412,7 +418,10 @@ export class TabManager {
     this.previews.delete(id)
     // Its branches move up to where it hung, so the tree keeps its shape.
     for (const other of this.tabs.values()) if (other.state.parentId === id) other.state.parentId = tab.state.parentId ?? null
-    if (remember && !isNewTabUrl(tab.state.url)) this.closed = [this.toSaved(tab), ...this.closed].slice(0, CLOSED_TABS_LIMIT)
+    if (remember && !isNewTabUrl(tab.state.url)) {
+      this.closed = [this.toSaved(tab), ...this.closed].slice(0, CLOSED_TABS_LIMIT)
+      this.rememberedTotal++
+    }
 
     this.destroyView(tab)
     this.options.onTabClosed(id)
@@ -629,15 +638,19 @@ export class TabManager {
   }
 
   /** Closes the unpinned tabs after this one: below it with tabs down the side, to its right across the top. */
-  closeAfter(id: TabId): void {
+  closeAfter(id: TabId): number {
     const visible = this.visible
     const at = visible.indexOf(id)
-    if (at === -1) return
-    for (const other of visible.slice(at + 1)) if (!this.tabs.get(other)?.state.pinned) this.close(other)
+    if (at === -1) return 0
+    const doomed = visible.slice(at + 1).filter((other) => !this.tabs.get(other)?.state.pinned)
+    for (const other of doomed) this.close(other)
+    return doomed.length
   }
 
-  closeOthers(id: TabId): void {
-    for (const other of this.visible) if (other !== id && !this.tabs.get(other)?.state.pinned) this.close(other)
+  closeOthers(id: TabId): number {
+    const doomed = this.visible.filter((other) => other !== id && !this.tabs.get(other)?.state.pinned)
+    for (const other of doomed) this.close(other)
+    return doomed.length
   }
 
   setPinned(id: TabId, pinned: boolean): void {
@@ -734,6 +747,26 @@ export class TabManager {
     // A tab comes back unfolded, as the branch it folded didn't come with it.
     const tab = this.addTab(saved.url, { ...saved, workspace: this.workspaceId, collapsed: undefined }, this.activeId ?? undefined)
     this.activate(tab.state.id)
+  }
+
+  /**
+   * The newest `count` closed tabs back at once, in the order they sat and with their groups,
+   * asleep after the open tab, as after closing several together. The open tab stays open.
+   */
+  reopenClosedMany(count: number): void {
+    const saved = this.closed.splice(0, Math.max(0, Math.min(count, CLOSED_TABS_LIMIT))).reverse()
+    let after = this.activeId ?? undefined
+    for (const one of saved) {
+      // A tab from a group still open goes back in with the others, so the group stays in one piece.
+      const mates = one.group ? this.visible.filter((id) => this.tabs.get(id)?.state.group === one.group) : []
+      after = this.addTab(one.url, { ...one, workspace: this.workspaceId, collapsed: undefined }, mates.at(-1) ?? after).state.id
+    }
+    if (saved.length > 0) this.emitChange()
+  }
+
+  /** Counts every closed tab that can come back; the difference across a batch is how many of it can. */
+  get rememberedCount(): number {
+    return this.rememberedTotal
   }
 
   /** The newest closed tabs, for the Recently closed menu. */
@@ -881,6 +914,9 @@ export class TabManager {
     if (this.activeId === null || id === this.activeId || !other) return
     if (this.split) this.endSplit()
     this.split = [this.activeId, id]
+    // The same two sites side by side again: the divider goes back where it was left.
+    const remembered = this.options.pairRatio?.(this.tabs.get(this.activeId)?.state.url ?? '', other.state.url)
+    if (remembered !== undefined) this.splitRatio = remembered
     this.wake(other)
     other.lastActiveAt = Date.now()
     other.view?.setVisible(true)
@@ -934,8 +970,15 @@ export class TabManager {
   swapSplit(): void {
     if (!this.split) return
     this.split = [this.split[1], this.split[0]]
+    this.rememberPairRatio()
     this.applyBounds()
     this.emitChange()
+  }
+
+  private rememberPairRatio(): void {
+    if (!this.split) return
+    const [left, right] = this.split.map((id) => this.tabs.get(id)?.state.url ?? '')
+    this.options.onPairRatio?.(left!, right!, this.splitRatio)
   }
 
   toggleSplitLinked(): void {
@@ -967,6 +1010,7 @@ export class TabManager {
 
   setSplitRatio(ratio: number): void {
     this.splitRatio = clampSplitRatio(ratio)
+    this.rememberPairRatio()
     this.applyBounds()
     this.emitChange()
   }

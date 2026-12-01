@@ -1,7 +1,12 @@
 import { ChevronRight } from 'lucide-react'
 import { useRef, useState } from 'react'
 import { cx } from '@scbrowser/ui'
+import type { TabState } from '@scbrowser/shared'
 import { useApp } from '../state/app'
+import { Favicon } from './Favicon'
+
+/** How many of a folded group's tabs show as icons after its name. */
+const FOLDED_ICONS = 3
 
 /** Folds a group down to its name, or opens it again. */
 export function toggleGroup(name: string) {
@@ -11,10 +16,13 @@ export function toggleGroup(name: string) {
 
 /**
  * A group's name above its tabs. Clicking folds it, double-clicking or Rename edits the name in
- * place, and right-clicking has the rest.
+ * place, and right-clicking has the rest. Folded, it shows its first few tabs' icons, so what's
+ * inside still shows without a count.
  */
-export function TabGroupHeader({ name, count, layout }: { name: string; count: number; layout: 'vertical' | 'horizontal' }) {
+export function TabGroupHeader({ name, tabs, layout }: { name: string; tabs: TabState[]; layout: 'vertical' | 'horizontal' }) {
   const collapsed = useApp((s) => s.settings.collapsedTabGroups.includes(name))
+  const colour = useApp((s) => s.settings.tabGroupColours[name])
+  const count = tabs.length
   const [editing, setEditing] = useState(false)
   const [draft, setDraft] = useState(name)
   // A double-click renames, so a single click waits a moment before folding.
@@ -69,15 +77,19 @@ export function TabGroupHeader({ name, count, layout }: { name: string; count: n
       }}
       className={cx(
         'sc-no-drag flex shrink-0 items-center gap-1 rounded-sm text-2xs font-medium text-text-faint transition-colors hover:bg-surface-hover hover:text-text-muted',
-        layout === 'vertical' ? 'mt-1.5 h-7 w-full px-1.5' : 'mx-1 mb-1.5 h-6 max-w-36 shrink-0 bg-surface-hover px-2 text-text-muted hover:bg-surface-active'
+        layout === 'vertical' ? 'mt-1.5 h-7 w-full px-1.5' : cx('mx-1 mb-1.5 h-6 shrink-0 bg-surface-hover px-2 text-text-muted hover:bg-surface-active', collapsed ? 'max-w-52' : 'max-w-36')
       )}
     >
       <ChevronRight aria-hidden size={11} strokeWidth={2} className={cx('shrink-0 transition-transform duration-(--sc-duration-fast)', !collapsed && 'rotate-90')} />
+      {colour && <span aria-hidden data-group-colour={colour} className="size-1.5 shrink-0 rounded-full" style={{ background: `var(--sc-group-${colour})` }} />}
       <span className="min-w-0 truncate">{name}</span>
-      {layout === 'vertical' ? (
-        <span className="ml-auto shrink-0 pr-0.5 font-normal tabular-nums">{count}</span>
-      ) : (
-        collapsed && <span className="ml-auto shrink-0 rounded-sm bg-surface-hover px-1 tabular-nums">{count}</span>
+      {collapsed && (
+        <span aria-hidden data-testid="folded-icons" className="ml-1 flex shrink-0 items-center gap-1 opacity-80">
+          {tabs.slice(0, FOLDED_ICONS).map((tab) => (
+            <Favicon key={tab.id} url={tab.faviconUrl} pageUrl={tab.url} isLoading={false} small />
+          ))}
+          {count > FOLDED_ICONS && <span className="text-text-faint">…</span>}
+        </span>
       )}
     </button>
   )

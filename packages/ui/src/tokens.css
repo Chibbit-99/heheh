@@ -34,6 +34,13 @@
   --sc-focus-ring: oklch(0.65 var(--sc-chroma) var(--sc-hue) / 0.55);
   --sc-danger: #c8473b;
   --sc-success: oklch(0.56 0.12 155);
+  /* Tab group colours: muted, mid-light, so one value reads on light and dark sidebars alike. */
+  --sc-group-blue: oklch(0.64 0.1 255);
+  --sc-group-green: oklch(0.64 0.09 150);
+  --sc-group-yellow: oklch(0.72 0.1 85);
+  --sc-group-red: oklch(0.62 0.12 25);
+  --sc-group-purple: oklch(0.62 0.1 305);
+  --sc-group-grey: oklch(0.62 0 0);
   /* Text placed directly on a picture or colour the person chose. */
   --sc-on-image: oklch(0.98 0 0);
   --sc-on-image-dark: oklch(0.2 0 0);

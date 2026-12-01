@@ -79,6 +79,43 @@ export function matchPalette(query: string, context: { recent?: string[]; skills
   return shown
 }
 
+/** How often and how lately a palette command was run. */
+export interface PaletteUse {
+  count: number
+  last: number
+}
+/** A use counts half as much after this long, so habits change the list without one burst ruling it. */
+const PALETTE_HALF_LIFE_MS = 14 * 86_400_000
+const PALETTE_USES_KEPT = 50
+const paletteScore = (use: PaletteUse, now: number) => use.count * 0.5 ** (Math.max(0, now - use.last) / PALETTE_HALF_LIFE_MS)
+
+/** The commands used most and most lately, best first, for the palette's empty box. */
+export function paletteFavourites(usage: Record<string, PaletteUse>, now = Date.now(), limit = 6): string[] {
+  return Object.entries(usage)
+    .map(([id, use]) => [id, paletteScore(use, now)] as const)
+    .toSorted((a, b) => b[1] - a[1])
+    .slice(0, limit)
+    .map(([id]) => id)
+}
+
+/** Counts one more run of a command, keeping the best-used few dozen. */
+export function recordPaletteUse(usage: Record<string, PaletteUse>, id: string, now = Date.now()): Record<string, PaletteUse> {
+  const next = { ...usage, [id]: { count: (usage[id]?.count ?? 0) + 1, last: now } }
+  const kept = Object.entries(next).toSorted((a, b) => paletteScore(b[1], now) - paletteScore(a[1], now)).slice(0, PALETTE_USES_KEPT)
+  return Object.fromEntries(kept)
+}
+
+/** Reads saved usage, dropping anything malformed. */
+export function paletteUsage(saved: unknown): Record<string, PaletteUse> {
+  if (typeof saved !== 'object' || saved === null || Array.isArray(saved)) return {}
+  return Object.fromEntries(
+    Object.entries(saved).filter((entry): entry is [string, PaletteUse] => {
+      const use = entry[1] as Partial<PaletteUse> | null
+      return entry[0].length <= 600 && !!use && Number.isFinite(use.count) && Number.isFinite(use.last)
+    })
+  )
+}
+
 /** The start of a palette id that asks the assistant, followed by the question. */
 export const ASK_COMMAND = 'ai-ask:'
 

@@ -106,7 +106,6 @@ export function VerticalTabs() {
   const sideBookmarks = useVerticalBookmarks()
   const showTimer = useApp((s) => s.settings.sidebarTimer)
   const folded = useApp((s) => s.settings.collapsedTabGroups)
-  const groupSize = (name: string) => tabs.filter((tab) => tab.group === name).length
   // The rail has no tree to fold, so everything shows there.
   const tabTree = useApp((s) => s.settings.tabTree)
   const folds = useMemo(() => (tabTree && !collapsed ? treeFolds(tabs) : null), [tabTree, collapsed, tabs])
@@ -183,7 +182,7 @@ export function VerticalTabs() {
               (collapsed ? (
                 <div aria-hidden className="mx-3 my-1 shrink-0 border-t border-border-strong" />
               ) : tab.group ? (
-                <TabGroupHeader name={tab.group} count={groupSize(tab.group)} layout="vertical" />
+                <TabGroupHeader name={tab.group} tabs={tabs.filter((other) => other.group === tab.group)} layout="vertical" />
               ) : (
                 // Out of a group again: a hairline says so, without a heading to read.
                 <div role="presentation" className="mx-2 my-1.5 shrink-0 border-t border-border" />

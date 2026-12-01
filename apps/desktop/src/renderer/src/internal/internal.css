@@ -101,6 +101,13 @@
   text-align: center;
   color: var(--sc-text-muted);
 }
+/* A lone mark such as ` or \ is hard to see at 11 px, so it's drawn a little bigger in mono. */
+.sc-kbd[data-mark] {
+  font-family: var(--sc-font-mono);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+}
 
 /* Study calendar: five steps from nothing to the day's goal. */
 .sc-heat {
@@ -159,4 +166,20 @@
 
 .sc-brief-prose .sc-prose strong {
   color: var(--sc-text);
+}
+
+/* Words a search found, marked for a moment where it lands (shared/markFound.ts). */
+::highlight(sc-found) {
+  background-color: color-mix(in oklch, var(--sc-group-yellow) 40%, transparent);
+  color: inherit;
+}
+
+/* Inside a changed line on sc://watching: new words tinted, old ones struck through. */
+.sc-diff-add {
+  background-color: color-mix(in oklch, var(--sc-success) 18%, transparent);
+  border-radius: 2px;
+}
+.sc-diff-del {
+  color: var(--sc-text-faint);
+  text-decoration: line-through;
 }

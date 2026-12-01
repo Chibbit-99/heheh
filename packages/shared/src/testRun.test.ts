@@ -25,7 +25,6 @@ describe('parseTestRun', () => {
 
 describe('1.0.3', () => {
   it('says what’s new', () => {
-    expect(WHATS_NEW[0]!.version).toBe('1.0.3')
-    expect(WHATS_NEW[0]!.items.length).toBeGreaterThan(3)
+    expect(WHATS_NEW.find((notes) => notes.version === '1.0.3')!.items.length).toBeGreaterThan(3)
   })
 })

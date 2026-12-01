@@ -404,7 +404,8 @@ test('pinned side tabs are tiles, and a group’s tabs sit in under its name', a
   await main((g, id) => g.scbTabs.setPinned(id, true), ids[1])
   await h.chrome.evaluate(([a, b]) => Promise.all([window.scb.invoke('tabs:set-group', a!, 'Trip'), window.scb.invoke('tabs:set-group', b!, 'Trip')]), [ids[2], ids[3]])
   const sidebar = h.chrome.getByRole('tablist', { name: 'Tabs' })
-  await expect(sidebar.getByRole('button', { name: /Trip group, 2 tabs/ })).toBeVisible()
+  // The count is only in the group's accessible name, not shown beside it.
+  await expect(sidebar.getByRole('button', { name: /Trip group, 2 tabs/ })).toHaveText('Trip')
   await expect(sidebar.locator('[data-grouped]')).toHaveCount(2)
   const pinned = sidebar.getByRole('tab', { name: 'Alpha' })
   const box = await pinned.boundingBox()

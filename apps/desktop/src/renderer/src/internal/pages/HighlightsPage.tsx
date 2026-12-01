@@ -1,7 +1,7 @@
-import { FileText, Highlighter, X, Newspaper, StickyNote } from 'lucide-react'
+import { Copy, Download, Ellipsis, FileText, FolderPlus, Highlighter, X, Newspaper, StickyNote } from 'lucide-react'
 import { useCallback, useEffect, useMemo, useState } from 'react'
-import { Button, IconButton, Input } from '@scbrowser/ui'
-import { MAX_NOTE_CHARS, type Highlight } from '@scbrowser/shared'
+import { Button, IconButton, Input, Menu, MenuItem, MenuLabel, MenuSeparator } from '@scbrowser/ui'
+import { highlightsMarkdown, MAX_NOTE_CHARS, type Highlight, type ProjectSummary } from '@scbrowser/shared'
 import { api } from '../api'
 import { EmptyState, NoMatches } from '../EmptyState'
 
@@ -36,12 +36,73 @@ function NoteField({ highlight, onSaved }: { highlight: Highlight; onSaved: () =
   )
 }
 
+/** One page's highlights out as Markdown: copied, saved, or added to a project as a file. */
+function PageMenu({ marks, projects, onStatus }: { marks: Highlight[]; projects: ProjectSummary[]; onStatus: (text: string) => void }) {
+  const title = marks[0]?.title || marks[0]?.url || 'Highlights'
+  const markdown = () => highlightsMarkdown(marks)
+  return (
+    <Menu
+      label={`More for ${title}`}
+      align="end"
+      width="w-60"
+      trigger={(props) => (
+        <IconButton {...props} size="sm" label="More for this page">
+          <Ellipsis size={14} strokeWidth={1.75} />
+        </IconButton>
+      )}
+    >
+      {(close) => (
+        <>
+          <MenuItem
+            icon={<Copy size={14} strokeWidth={1.75} />}
+            label="Copy as Markdown"
+            onClick={() => {
+              close()
+              void navigator.clipboard.writeText(markdown()).then(() => onStatus('Copied as Markdown'), () => onStatus("Couldn't copy"))
+            }}
+          />
+          <MenuItem
+            icon={<Download size={14} strokeWidth={1.75} />}
+            label="Save as Markdown…"
+            onClick={() => {
+              close()
+              void api().invoke('highlights:export', marks.map((mark) => mark.id))
+            }}
+          />
+          {projects.length > 0 && (
+            <>
+              <MenuSeparator />
+              <MenuLabel>Add to project</MenuLabel>
+              {projects.slice(0, 8).map((project) => (
+                <MenuItem
+                  key={project.id}
+                  icon={<FolderPlus size={14} strokeWidth={1.75} />}
+                  label={project.name}
+                  onClick={() => {
+                    close()
+                    const name = `${title.replace(/[\\/:*?"<>|]+/g, ' ').trim().slice(0, 70) || 'Page'} highlights.md`
+                    void api()
+                      .invoke('projects:add-text', project.id, [{ name, content: markdown() }])
+                      .then(({ skipped }) => onStatus(skipped.length > 0 ? `${project.name} is full: remove a file to add these` : `Added to ${project.name}`), () => onStatus("Couldn't add them"))
+                  }}
+                />
+              ))}
+            </>
+          )}
+        </>
+      )}
+    </Menu>
+  )
+}
+
 /** Words marked on pages, by page, with notes and a way to write them up. */
 export function HighlightsPage() {
   const [highlights, setHighlights] = useState<Highlight[] | null>(null)
   const [query, setQuery] = useState('')
   const [status, setStatus] = useState<string | null>(null)
+  const [projects, setProjects] = useState<ProjectSummary[]>([])
   const load = useCallback(() => void api().invoke('highlights:list').then(setHighlights), [])
+  useEffect(() => void api().invoke('projects:list').then(setProjects, () => undefined), [])
   useEffect(() => {
     load()
     const refresh = () => document.visibilityState === 'visible' && load()
@@ -67,7 +128,7 @@ export function HighlightsPage() {
           <FileText aria-hidden size={14} strokeWidth={1.75} />
           Write a report from {query ? 'these' : 'all'}
         </Button>
-        <Button variant="ghost" title="Save all highlights and notes as a Markdown file" disabled={highlights.length === 0} onClick={() => void api().invoke('highlights:export')}>
+        <Button variant="ghost" title={query ? 'Save these highlights and notes as a Markdown file' : 'Save all highlights and notes as a Markdown file'} disabled={shown.length === 0} onClick={() => void api().invoke('highlights:export', query ? shown.map((highlight) => highlight.id) : undefined)}>
           Export
         </Button>
       </div>
@@ -110,9 +171,10 @@ export function HighlightsPage() {
               </a>
               <div className="truncate text-xs text-text-faint">{hostOf(url)}</div>
             </div>
-            <Button variant="ghost" className="shrink-0" onClick={() => report(marks.map((mark) => mark.id))}>
+            <Button variant="ghost" size="sm" className="shrink-0" onClick={() => report(marks.map((mark) => mark.id))}>
               Report from this page
             </Button>
+            <PageMenu marks={marks} projects={projects} onStatus={setStatus} />
           </header>
           <ul className="flex flex-col gap-2">
             {marks.map((highlight) => (

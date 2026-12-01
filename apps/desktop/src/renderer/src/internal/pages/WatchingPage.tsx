@@ -1,7 +1,7 @@
 import { Eye, RefreshCw, X } from 'lucide-react'
-import { useCallback, useEffect, useState } from 'react'
-import { Button, IconButton, Input, Select } from '@scbrowser/ui'
-import { intervalLabel, WATCH_INTERVALS, type PageWatch, type WatchInterval } from '@scbrowser/shared'
+import { Fragment, useCallback, useEffect, useRef, useState } from 'react'
+import { Button, cx, IconButton, Input, Select } from '@scbrowser/ui'
+import { intervalLabel, wordChanges, WATCH_INTERVALS, type PageWatch, type WatchInterval, type WordChange } from '@scbrowser/shared'
 import { api } from '../api'
 import { EmptyState } from '../EmptyState'
 
@@ -82,12 +82,67 @@ function NumberAlert({ watch, reload }: { watch: Watch; reload: () => void }) {
   )
 }
 
-function WatchCard({ watch, reload }: { watch: Watch; reload: () => void }) {
+/**
+ * What changed last time: a line that was edited shows once, its new words marked and the old ones
+ * struck through; lines that came or went whole show as they were.
+ */
+function ChangedLines({ added, removed }: { added: string[]; removed: string[] }) {
+  const pairs: { before: string; after: string; words: WordChange[] }[] = []
+  const gone: string[] = []
+  const fresh = [...added]
+  for (const line of removed) {
+    const at = fresh.findIndex((candidate) => wordChanges(line, candidate) !== null)
+    if (at === -1) gone.push(line)
+    else pairs.push({ before: line, after: fresh[at]!, words: wordChanges(line, fresh.splice(at, 1)[0]!)! })
+  }
+  return (
+    <div aria-label="What changed" className="flex max-h-72 flex-col overflow-y-auto rounded-md border border-border text-xs leading-relaxed select-text">
+      {pairs.map(({ words }, i) => (
+        <div key={`p${i}`} className="border-l-2 border-border-strong px-2 py-1 text-text">
+          {words.map((part, k) =>
+            part.kind === 'same' ? (
+              <span key={k}>{part.text}</span>
+            ) : part.kind === 'added' ? (
+              <ins key={k} className="sc-diff-add no-underline">
+                {part.text}
+              </ins>
+            ) : (
+              <Fragment key={k}>
+                <del className="sc-diff-del">{part.text}</del>
+                {/* Old and new side by side at a line's end need a space between them to read apart. */}
+                {words[k + 1]?.kind === 'added' && !/\s$/.test(part.text) && ' '}
+              </Fragment>
+            )
+          )}
+        </div>
+      ))}
+      {gone.map((line, i) => (
+        <div key={`r${i}`} className="border-l-2 border-danger px-2 py-1 text-text-muted line-through decoration-text-faint">
+          {line}
+        </div>
+      ))}
+      {fresh.map((line, i) => (
+        <div key={`a${i}`} className="border-l-2 border-success px-2 py-1 text-text">
+          {line}
+        </div>
+      ))}
+    </div>
+  )
+}
+
+function WatchCard({ watch, reload, focused = false }: { watch: Watch; reload: () => void; focused?: boolean }) {
   const [checking, setChecking] = useState(false)
-  const [open, setOpen] = useState(watch.unseen)
+  const [open, setOpen] = useState(watch.unseen || focused)
+  const card = useRef<HTMLLIElement>(null)
+  // From its notification: in view, opened, and seen.
+  useEffect(() => {
+    if (!focused) return
+    card.current?.scrollIntoView({ block: 'center' })
+    if (watch.unseen) void api().invoke('watch:seen', watch.id).then(reload)
+  }, [focused]) // eslint-disable-line react-hooks/exhaustive-deps
   const changed = watch.added.length + watch.removed.length > 0
   return (
-    <li className="flex flex-col gap-2 rounded-lg bg-surface p-3 shadow-1">
+    <li ref={card} data-focused={focused || undefined} className={cx('flex flex-col gap-2 rounded-lg bg-surface p-3 shadow-1', focused && 'outline-2 outline-focus-ring')}>
       <div className="flex flex-wrap items-start gap-x-3 gap-y-2">
         <div className="min-w-0 flex-1 basis-56">
           <div className="flex items-center gap-2">
@@ -153,20 +208,7 @@ function WatchCard({ watch, reload }: { watch: Watch; reload: () => void }) {
           >
             {open ? 'Hide what changed' : 'Show what changed'}
           </button>
-          {open && (
-            <div aria-label="What changed" className="flex max-h-72 flex-col overflow-y-auto rounded-md border border-border font-mono text-xs select-text">
-              {watch.removed.map((line, i) => (
-                <div key={`r${i}`} className="border-l-2 border-danger px-2 py-0.5 text-text-muted line-through decoration-text-faint">
-                  {line}
-                </div>
-              ))}
-              {watch.added.map((line, i) => (
-                <div key={`a${i}`} className="border-l-2 border-success px-2 py-0.5 text-text">
-                  {line}
-                </div>
-              ))}
-            </div>
-          )}
+          {open && <ChangedLines added={watch.added} removed={watch.removed} />}
         </div>
       )}
     </li>
@@ -176,6 +218,7 @@ function WatchCard({ watch, reload }: { watch: Watch; reload: () => void }) {
 /** Pages checked now and then for changes, with what changed last time. */
 export function WatchingPage() {
   const [watches, setWatches] = useState<Watch[] | null>(null)
+  const [focusedId] = useState(() => new URLSearchParams(location.search).get('watch'))
   const load = useCallback(() => void api().invoke('watch:list').then(setWatches), [])
   useEffect(() => {
     load()
@@ -206,7 +249,7 @@ export function WatchingPage() {
         {[...watches]
           .sort((a, b) => Number(b.unseen) - Number(a.unseen) || (b.changedAt ?? 0) - (a.changedAt ?? 0))
           .map((watch) => (
-            <WatchCard key={watch.id} watch={watch} reload={load} />
+            <WatchCard key={watch.id} watch={watch} reload={load} focused={watch.id === focusedId} />
           ))}
       </ul>
     </>
