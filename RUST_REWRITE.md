@@ -1,16 +1,16 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 529 files. 3 are complete, 47 are in progress, and 479 are pending.
+This checklist tracks 529 files. **9 complete**, **45 in progress**, and **475 pending**.
 The 86 VPN- or Terra Code-specific files are listed at the end for inventory verification.
 
-Check off a file after its in-scope behavior has a verified Rust equivalent. Several original files can map to one Rust module.
+Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
 A shared-scope row covers the browser behavior in a file that also references an excluded feature.
 Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
 
 ## Desktop process
 
-- [ ] `apps/desktop/src/main/actions.ts` — shared scope · in progress · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands.
+- [ ] `apps/desktop/src/main/actions.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands.
 - [ ] `apps/desktop/src/main/ai/agent.ts`
 - [ ] `apps/desktop/src/main/ai/chatTools.ts` — shared scope
 - [ ] `apps/desktop/src/main/ai/googleTranslate.ts`
@@ -31,7 +31,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/blocker.ts`
 - [ ] `apps/desktop/src/main/briefs.test.ts`
 - [ ] `apps/desktop/src/main/briefs.ts`
-- [ ] `apps/desktop/src/main/browserCore.ts` — shared scope · in progress · Window and profile lifecycle, internal pages and download callbacks.
+- [ ] `apps/desktop/src/main/browserCore.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Window and profile lifecycle, internal pages and download callbacks.
 - [ ] `apps/desktop/src/main/certificates.ts`
 - [ ] `apps/desktop/src/main/chatExport.ts`
 - [ ] `apps/desktop/src/main/citations.ts`
@@ -40,7 +40,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/cookieBanners.ts`
 - [ ] `apps/desktop/src/main/crashGuards.test.ts`
 - [ ] `apps/desktop/src/main/crashReload.ts`
-- [ ] `apps/desktop/src/main/downloads.ts` — in progress · Native Save dialog and transfer records.
+- [ ] `apps/desktop/src/main/downloads.ts` → [`src/desktop/client.rs`](src/desktop/client.rs) — in progress · Native Save dialog and transfer records.
 - [ ] `apps/desktop/src/main/drm.ts`
 - [ ] `apps/desktop/src/main/env.d.ts`
 - [ ] `apps/desktop/src/main/extensionPanel.ts`
@@ -59,15 +59,15 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/imageAsk.ts`
 - [ ] `apps/desktop/src/main/import/browsers.test.ts`
 - [ ] `apps/desktop/src/main/import/browsers.ts`
-- [ ] `apps/desktop/src/main/index.ts` — shared scope · in progress · Linux entry point, Chromium subprocess lifecycle and startup URLs.
+- [ ] `apps/desktop/src/main/index.ts` → [`src/main.rs`](src/main.rs) — shared scope · in progress · Linux entry point, Chromium subprocess lifecycle and startup URLs.
 - [ ] `apps/desktop/src/main/internal/background.ts`
-- [ ] `apps/desktop/src/main/internal/error.ts` — shared scope · in progress · Escaped internal error page with retry.
+- [ ] `apps/desktop/src/main/internal/error.ts` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Escaped internal error page with retry.
 - [ ] `apps/desktop/src/main/internal/missing.ts`
 - [ ] `apps/desktop/src/main/internal/pdf.ts`
-- [ ] `apps/desktop/src/main/internal/protocol.ts` — in progress · CEF custom scheme, native routing and isolated internal pages.
+- [ ] `apps/desktop/src/main/internal/protocol.ts` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · CEF custom scheme, native routing and isolated internal pages.
 - [ ] `apps/desktop/src/main/internal/reader.ts`
 - [ ] `apps/desktop/src/main/internal/shell.ts`
-- [ ] `apps/desktop/src/main/internalIpc.ts` — shared scope · in progress · Native handlers for browser-owned history, bookmark and settings actions.
+- [ ] `apps/desktop/src/main/internalIpc.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native handlers for browser-owned history, bookmark and settings actions.
 - [ ] `apps/desktop/src/main/ipc.ts` — shared scope
 - [ ] `apps/desktop/src/main/ipcRouter.ts`
 - [ ] `apps/desktop/src/main/jsonViewer.ts`
@@ -79,23 +79,23 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/media.ts`
 - [ ] `apps/desktop/src/main/memorySaver.test.ts`
 - [ ] `apps/desktop/src/main/memorySaver.ts`
-- [ ] `apps/desktop/src/main/menus.ts` — shared scope · in progress · Native browser command menu.
+- [ ] `apps/desktop/src/main/menus.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native browser command menu.
 - [ ] `apps/desktop/src/main/miniApps.ts`
 - [ ] `apps/desktop/src/main/omnibox/searchSuggestions.ts`
 - [ ] `apps/desktop/src/main/onboarding.ts`
 - [ ] `apps/desktop/src/main/overlay.ts` — shared scope
-- [ ] `apps/desktop/src/main/pageErrors.ts` — shared scope · in progress · Top-level error pages and renderer crash recovery path.
+- [ ] `apps/desktop/src/main/pageErrors.ts` → [`src/desktop/client.rs`](src/desktop/client.rs) — shared scope · in progress · Top-level error pages and renderer crash recovery path.
 - [ ] `apps/desktop/src/main/pageWatch.ts`
 - [ ] `apps/desktop/src/main/passwordFill.ts`
 - [ ] `apps/desktop/src/main/passwords.test.ts`
 - [ ] `apps/desktop/src/main/passwords.ts`
 - [ ] `apps/desktop/src/main/permissions.ts`
-- [ ] `apps/desktop/src/main/printing.ts` — in progress · Chromium print entry point.
+- [ ] `apps/desktop/src/main/printing.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Chromium print entry point.
 - [ ] `apps/desktop/src/main/privacy/service.ts`
 - [ ] `apps/desktop/src/main/privacyAndPasswords.test.ts`
 - [ ] `apps/desktop/src/main/privacyStats.test.ts`
 - [ ] `apps/desktop/src/main/privacyStats.ts`
-- [ ] `apps/desktop/src/main/private.ts` — in progress · Diskless CEF context and in-memory browser state.
+- [ ] `apps/desktop/src/main/private.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Diskless CEF context and in-memory browser state.
 - [ ] `apps/desktop/src/main/profiles.ts`
 - [ ] `apps/desktop/src/main/projects.test.ts`
 - [ ] `apps/desktop/src/main/projects.ts`
@@ -120,11 +120,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/savePage.ts`
 - [ ] `apps/desktop/src/main/savedPages.test.ts`
 - [ ] `apps/desktop/src/main/selfLaunch.ts`
-- [ ] `apps/desktop/src/main/session.ts` — in progress · Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending.
+- [ ] `apps/desktop/src/main/session.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending.
 - [ ] `apps/desktop/src/main/sessionCookies.test.ts`
 - [ ] `apps/desktop/src/main/sessionCookies.ts`
-- [ ] `apps/desktop/src/main/settings.ts` — in progress · Persistent search engine, tab layout, bookmarks bar, startup and tracking-parameter settings.
-- [ ] `apps/desktop/src/main/shortcuts.ts` — in progress · Core browser accelerators in the CEF window.
+- [ ] `apps/desktop/src/main/settings.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Persistent search engine, tab layout, bookmarks bar, startup and tracking-parameter settings.
+- [ ] `apps/desktop/src/main/shortcuts.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Core browser accelerators in the CEF window.
 - [ ] `apps/desktop/src/main/sidebarSites.ts`
 - [ ] `apps/desktop/src/main/siteData.ts`
 - [ ] `apps/desktop/src/main/siteIcons.ts` — shared scope
@@ -133,12 +133,12 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/smokeTest.ts`
 - [ ] `apps/desktop/src/main/snooze.test.ts`
 - [ ] `apps/desktop/src/main/snooze.ts`
-- [ ] `apps/desktop/src/main/storage/bookmarks.ts` — in progress · Add and remove page bookmarks, search and list.
+- [ ] `apps/desktop/src/main/storage/bookmarks.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Add and remove page bookmarks, search and list.
 - [ ] `apps/desktop/src/main/storage/chats.ts` — shared scope
-- [ ] `apps/desktop/src/main/storage/database.ts` — in progress · Atomic Rust profile persistence and single-writer locking.
-- [ ] `apps/desktop/src/main/storage/downloads.ts` — in progress · Transfer records with saved paths, progress and completion status.
+- [ ] `apps/desktop/src/main/storage/database.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Atomic Rust profile persistence and single-writer locking.
+- [ ] `apps/desktop/src/main/storage/downloads.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Transfer records with saved paths, progress and completion status.
 - [ ] `apps/desktop/src/main/storage/history.test.ts`
-- [ ] `apps/desktop/src/main/storage/history.ts` — in progress · Record visits and titles, search and clear.
+- [ ] `apps/desktop/src/main/storage/history.ts` → [`src/profile.rs`](src/profile.rs) — in progress · Record visits and titles, search and clear.
 - [ ] `apps/desktop/src/main/storage/kv.ts`
 - [ ] `apps/desktop/src/main/storage/library.test.ts`
 - [ ] `apps/desktop/src/main/storage/permissions.ts`
@@ -148,14 +148,14 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/sync.ts`
 - [ ] `apps/desktop/src/main/tabArchive.ts`
 - [ ] `apps/desktop/src/main/tabText.ts`
-- [ ] `apps/desktop/src/main/tabs/TabManager.ts` — in progress · Tab lifecycle, delayed restore, pinning, reorder commands and split view.
+- [ ] `apps/desktop/src/main/tabs/TabManager.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Tab lifecycle, delayed restore, pinning, reorder commands and split view.
 - [ ] `apps/desktop/src/main/tasks.ts` — shared scope
 - [ ] `apps/desktop/src/main/totp.ts`
 - [ ] `apps/desktop/src/main/updater.test.ts`
 - [ ] `apps/desktop/src/main/updater.ts` — shared scope
 - [ ] `apps/desktop/src/main/webApps.test.ts`
 - [ ] `apps/desktop/src/main/webApps.ts`
-- [ ] `apps/desktop/src/main/window.ts` — shared scope · in progress · Native CEF Views chrome and browser-owned commands.
+- [ ] `apps/desktop/src/main/window.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native CEF Views chrome and browser-owned commands.
 - [ ] `apps/desktop/src/main/workspaceSchedule.test.ts`
 
 ## Preload
@@ -173,32 +173,32 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/index.html`
 - [ ] `apps/desktop/src/renderer/internal.html`
 - [ ] `apps/desktop/src/renderer/overlay.html`
-- [ ] `apps/desktop/src/renderer/src/App.tsx` — in progress · Rust desktop shell, tabs and toolbar.
+- [ ] `apps/desktop/src/renderer/src/App.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Rust desktop shell, tabs and toolbar.
 - [ ] `apps/desktop/src/renderer/src/components/AppWindowBar.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` — shared scope
-- [ ] `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` — in progress · Toggleable bar with saved bookmark links.
+- [ ] `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Toggleable bar with saved bookmark links.
 - [ ] `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/Favicon.tsx` — shared scope
-- [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` — in progress · Native find field, match count and navigation.
+- [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Native find field, match count and navigation.
 - [ ] `apps/desktop/src/renderer/src/components/NowPlaying.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` — shared scope · in progress · Native address field with keyboard selection of local suggestions.
-- [ ] `apps/desktop/src/renderer/src/components/PageSlot.tsx` — in progress · Chromium views hosted in the browser shell.
+- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Native address field with keyboard selection of local suggestions.
+- [ ] `apps/desktop/src/renderer/src/components/PageSlot.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Chromium views hosted in the browser shell.
 - [ ] `apps/desktop/src/renderer/src/components/SidebarSites.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/SidebarTimer.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/Tab.tsx` — in progress · Selectable tabs with loading and pin indicators.
+- [ ] `apps/desktop/src/renderer/src/components/Tab.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Selectable tabs with loading and pin indicators.
 - [ ] `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/TabStrip.tsx` — in progress · Horizontal tab strip.
-- [ ] `apps/desktop/src/renderer/src/components/Toolbar.tsx` — shared scope · in progress · Native navigation, address and library controls.
+- [ ] `apps/desktop/src/renderer/src/components/TabStrip.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Horizontal tab strip.
+- [ ] `apps/desktop/src/renderer/src/components/Toolbar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Native navigation, address and library controls.
 - [ ] `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` — in progress · Scrollable vertical tab list.
+- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Scrollable vertical tab list.
 - [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx`
 - [ ] `apps/desktop/src/renderer/src/env.d.ts`
 - [ ] `apps/desktop/src/renderer/src/index.css`
 - [ ] `apps/desktop/src/renderer/src/internal/ColorPicker.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/ConfirmButton.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/EmptyState.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/InternalApp.tsx` — shared scope · in progress · Rust-rendered internal pages with shared navigation.
+- [ ] `apps/desktop/src/renderer/src/internal/InternalApp.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Rust-rendered internal pages with shared navigation.
 - [ ] `apps/desktop/src/renderer/src/internal/api.ts`
 - [ ] `apps/desktop/src/renderer/src/internal/internal.css`
 - [ ] `apps/desktop/src/renderer/src/internal/main.tsx`
@@ -208,24 +208,24 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/internal/pages/AssistantPage.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/internal/pages/BlockedPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/BlockerPage.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/BookmarksPage.tsx` — in progress · Searchable bookmark list with removal.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/BookmarksPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Searchable bookmark list with removal.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/BriefsPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ChatSidebar.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ChatStart.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/DownloadsPage.tsx` — in progress · Download list and status.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/DownloadsPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Download list and status.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/FlagsPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/FocusPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/HighlightsPage.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` — in progress · Searchable history, item removal and clear confirmation.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Searchable history, item removal and clear confirmation.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/MarkupPage.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` — in progress · Search, bookmarked shortcuts and a private-window variant.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Search, bookmarked shortcuts and a private-window variant.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PasswordsPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` — shared scope · in progress · Core settings view.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Core settings view.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx`
@@ -251,7 +251,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/overlay/PasswordPrompt.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/PasswordSuggest.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/SiteControls.tsx`
-- [ ] `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` — in progress · Keyboard and pointer selection of local suggestions.
+- [ ] `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Keyboard and pointer selection of local suggestions.
 - [ ] `apps/desktop/src/renderer/src/overlay/TabSearch.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/overlay/main.tsx`
@@ -296,7 +296,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/build/icons/32x32.png`
 - [ ] `apps/desktop/build/icons/48x48.png`
 - [ ] `apps/desktop/build/icons/512x512.png`
-- [x] `apps/desktop/build/icons/64x64.png` — The native window loads the original PNG with CEF.
+- [x] `apps/desktop/build/icons/64x64.png` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — The native window loads the original PNG with CEF.
 - [ ] `apps/desktop/electron-builder.yml` — shared scope
 - [ ] `apps/desktop/electron.vite.config.ts`
 - [ ] `apps/desktop/package.json` — shared scope
@@ -316,7 +316,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `e2e/audit.spec.ts` — shared scope
 - [ ] `e2e/autofill.spec.ts`
 - [ ] `e2e/briefs.spec.ts`
-- [ ] `e2e/browser.spec.ts` — in progress · Rust GUI smoke covers a subset of the original browser assertions.
+- [ ] `e2e/browser.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers navigation, tabs, bookmarks, private windows, session restore and isolation of internal pages.
 - [ ] `e2e/fixtures/action-extension/background.js`
 - [ ] `e2e/fixtures/action-extension/manifest.json`
 - [ ] `e2e/fixtures/action-extension/page.html`
@@ -335,7 +335,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `e2e/hidden.sh`
 - [ ] `e2e/menus-capture.spec.ts` — shared scope
 - [ ] `e2e/newtab.spec.ts`
-- [ ] `e2e/omnibox.spec.ts` — in progress · Rust GUI smoke covers address navigation and local data.
+- [ ] `e2e/omnibox.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers address entry and history. Suggestion behaviors still need dedicated comparisons.
 - [ ] `e2e/performance.spec.ts`
 - [ ] `e2e/phase10.spec.ts` — shared scope
 - [ ] `e2e/phase3.spec.ts`
@@ -399,8 +399,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/blocker.ts`
 - [ ] `packages/shared/src/bookmarksHtml.ts`
 - [ ] `packages/shared/src/briefs.ts`
-- [ ] `packages/shared/src/calc.test.ts`
-- [ ] `packages/shared/src/calc.ts`
+- [x] `packages/shared/src/calc.test.ts` → [`tests/calc.rs`](tests/calc.rs) — All original test cases ported.
+- [x] `packages/shared/src/calc.ts` → [`src/calc.rs`](src/calc.rs) — Integrated into the address bar. All original calculator cases pass.
 - [ ] `packages/shared/src/chatExport.ts`
 - [ ] `packages/shared/src/chatExtras.ts`
 - [ ] `packages/shared/src/citations.test.ts`
@@ -424,7 +424,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/newtab.test.ts`
 - [ ] `packages/shared/src/newtab.ts`
 - [ ] `packages/shared/src/omnibox.test.ts`
-- [ ] `packages/shared/src/omnibox.ts` — in progress · Local tabs, bookmarks and history suggestions and default keyword routing.
+- [ ] `packages/shared/src/omnibox.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Local tabs, bookmarks and history suggestions and default keyword routing.
 - [ ] `packages/shared/src/onboarding.ts`
 - [ ] `packages/shared/src/overlay.test.ts`
 - [ ] `packages/shared/src/overlay.ts` — shared scope
@@ -467,9 +467,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/secrets.ts`
 - [ ] `packages/shared/src/settingCommands.ts` — shared scope
 - [ ] `packages/shared/src/settings.test.ts`
-- [ ] `packages/shared/src/settings.ts` — shared scope · in progress · Rust defaults, parsed preferences and persistence.
+- [ ] `packages/shared/src/settings.ts` → [`src/profile.rs`](src/profile.rs) — shared scope · in progress · Rust defaults, parsed preferences and persistence.
 - [ ] `packages/shared/src/settingsFile.ts`
-- [ ] `packages/shared/src/shortcuts.ts` — in progress · Core key bindings.
+- [ ] `packages/shared/src/shortcuts.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Core key bindings.
 - [ ] `packages/shared/src/sidebarSites.ts`
 - [ ] `packages/shared/src/siteAiTweak.test.ts`
 - [ ] `packages/shared/src/siteAiTweak.ts`
@@ -483,13 +483,13 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/sync.test.ts`
 - [ ] `packages/shared/src/sync.ts` — shared scope
 - [ ] `packages/shared/src/tabs.test.ts`
-- [ ] `packages/shared/src/tabs.ts` — shared scope · in progress · Native tab and split state.
+- [ ] `packages/shared/src/tabs.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native tab and split state.
 - [ ] `packages/shared/src/totp.test.ts`
 - [ ] `packages/shared/src/totp.ts`
 - [ ] `packages/shared/src/units.ts`
 - [ ] `packages/shared/src/updates.ts` — shared scope
-- [ ] `packages/shared/src/url.test.ts` — in progress · Rust unit cases for resolution and query cleanup.
-- [ ] `packages/shared/src/url.ts` — in progress · URL/search resolution and tracking-parameter removal.
+- [x] `packages/shared/src/url.test.ts` → [`tests/navigation.rs`](tests/navigation.rs) — All original test cases ported.
+- [x] `packages/shared/src/url.ts` → [`src/navigation.rs`](src/navigation.rs) — URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts.
 - [ ] `packages/shared/src/watch.test.ts`
 - [ ] `packages/shared/src/watch.ts`
 - [ ] `packages/shared/tsconfig.json`
@@ -509,9 +509,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/ui/src/content.css`
 - [ ] `packages/ui/src/cx.ts`
 - [ ] `packages/ui/src/index.ts`
-- [ ] `packages/ui/src/native-theme.ts`
+- [x] `packages/ui/src/native-theme.ts` → [`src/native_theme.rs`](src/native_theme.rs) — Exact light and dark colors feed the Rust desktop shell.
 - [ ] `packages/ui/src/theme.css`
-- [ ] `packages/ui/src/tokens.css` — in progress · Palette, spacing and focus styles for the first Rust surfaces.
+- [ ] `packages/ui/src/tokens.css` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · The Rust internal pages load the original tokens and Geist font. The native toolbar and tab layout still need visual comparison, including icons and control geometry.
 - [ ] `packages/ui/tsconfig.json`
 
 ## Hosted assistant service
@@ -538,7 +538,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 ## Assets
 
-- [ ] `assets/geist-latin.woff2`
+- [x] `assets/geist-latin.woff2` → [`assets/geist-latin.woff2`](assets/geist-latin.woff2) — The Rust internal pages use the original font.
 - [ ] `assets/land.js`
 - [ ] `assets/shots/ai.webp`
 - [ ] `assets/shots/briefs.webp`
@@ -553,16 +553,16 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 ## CI, workspace and root files
 
-- [ ] `.github/workflows/ci.yml` — in progress · Rust tests run in a separate workflow; legacy test coverage still needs to move.
+- [ ] `.github/workflows/ci.yml` → [`README.md`](README.md#rust-rewrite) — in progress · Automatic builds are paused during the rewrite. The Rust verification commands are documented in the README.
 - [ ] `.github/workflows/macos.yml`
 - [ ] `.github/workflows/release.yml` — shared scope
-- [x] `.gitignore` — Added Cargo build output to the ignore rules.
+- [x] `.gitignore` → [`.gitignore`](.gitignore) — Added Cargo build output to the ignore rules.
 - [ ] `.npmrc`
 - [ ] `CONTEXT.md` — shared scope
-- [x] `LICENSE` — Original license retained.
+- [x] `LICENSE` → [`LICENSE`](LICENSE) — Original license retained.
 - [ ] `PLS_FIX_OR_ELSE.md`
 - [ ] `Plan.md` — shared scope
-- [ ] `README.md` — shared scope · in progress · Rust build and scope documented; the full browser and release instructions are pending.
+- [ ] `README.md` → [`README.md`](README.md#rust-rewrite) — shared scope · in progress · Rust build and scope documented; the full browser and release instructions are pending.
 - [ ] `SUGGESTIONS.md` — shared scope
 - [ ] `TESTING.md` — shared scope
 - [ ] `index.html` — shared scope

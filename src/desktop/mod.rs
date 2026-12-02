@@ -1,0 +1,1547 @@
+mod chrome;
+mod client;
+mod pages;
+
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, HashSet, VecDeque},
+    error::Error,
+    path::PathBuf,
+    rc::Rc as LocalRc,
+    sync::{Arc, Mutex},
+};
+
+use cef::*;
+use directories::ProjectDirs;
+use scterra::{
+    native_theme::Theme,
+    navigation::{
+        NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
+        is_new_tab, is_web, openable, resolve,
+    },
+    profile::{Profile, SavedTab, Session},
+};
+use url::Url;
+
+use chrome::{Chrome, Suggestion, TabLabel};
+use pages::SharedProfile;
+
+type WindowId = u64;
+type TabId = u64;
+type BrowserWindow = LocalRc<RefCell<WindowState>>;
+
+thread_local! {
+    static APP: RefCell<Option<Application>> = const { RefCell::new(None) };
+}
+
+struct Application {
+    profile: SharedProfile,
+    windows: BTreeMap<WindowId, BrowserWindow>,
+    browsers: HashSet<i32>,
+    download_positions: BTreeMap<u32, usize>,
+    next_window: WindowId,
+    startup_urls: Vec<String>,
+    quitting: bool,
+}
+
+#[derive(Clone)]
+enum Command {
+    None,
+    NewTab,
+    CloseTab(Option<TabId>),
+    Activate(TabId),
+    Reopen,
+    NextTab(i32),
+    NumberTab(usize),
+    MoveTab(i32),
+    Go(String),
+    OpenLink(String, bool),
+    InternalAction(TabId, Url),
+    TabError(TabId, String, String),
+    Page(&'static str),
+    AddressEnter(String),
+    Calculation(String),
+    FocusAddress,
+    CancelAddressEdit,
+    Suggest(String),
+    SuggestStep(i32),
+    HideSuggestions,
+    Back,
+    Forward,
+    Reload(bool),
+    NewWindow(bool),
+    CloseWindow,
+    Quit,
+    Fullscreen,
+    StartFind,
+    Find(String),
+    FindNext(bool),
+    CloseFind,
+    Zoom(Option<f64>),
+    Bookmark,
+    BookmarksBar,
+    Pin,
+    Mute,
+    Split,
+    Menu,
+    DevTools,
+    Print,
+    ViewSource,
+}
+
+struct Tab {
+    id: TabId,
+    saved: SavedTab,
+    view: Option<BrowserView>,
+    allowed_internal: Option<String>,
+    last_recorded: Option<String>,
+    loading: bool,
+    failed: bool,
+}
+
+struct WindowState {
+    id: WindowId,
+    window: Option<Window>,
+    chrome: Option<LocalRc<Chrome>>,
+    context: RequestContext,
+    profile: SharedProfile,
+    private: bool,
+    tabs: Vec<Tab>,
+    closed: VecDeque<SavedTab>,
+    next_tab: TabId,
+    active: TabId,
+    split: Option<[TabId; 2]>,
+    initial_size: Option<[i32; 2]>,
+    system_dark: bool,
+    suggestions: Vec<Suggestion>,
+    selection: Option<usize>,
+    find_query: String,
+}
+
+pub fn run() -> Result<i32, Box<dyn Error>> {
+    api_hash(sys::CEF_API_VERSION_LAST, 0);
+    let args = cef::args::Args::new();
+    let mut app = BrowserApp::new();
+    let exit_code = execute_process(
+        Some(args.as_main_args()),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if exit_code >= 0 {
+        return Ok(exit_code);
+    }
+
+    let data_dir: PathBuf = match std::env::var_os("SCTERRA_DATA_DIR") {
+        Some(directory) => std::path::absolute(directory)?,
+        None => ProjectDirs::from("dev", "sc-simpledev", "scTerra Rust")
+            .ok_or("Could not determine the user data directory")?
+            .data_local_dir()
+            .to_owned(),
+    };
+    let profile = Arc::new(Mutex::new(Profile::open(data_dir.clone())?));
+    let executable = std::env::current_exe()?;
+    let binary_dir = executable
+        .parent()
+        .ok_or("Could not locate application resources")?;
+    // Cargo leaves CEF under build/. A distribution may place it beside the executable.
+    let resources = [binary_dir.to_owned(), binary_dir.join("build")]
+        .into_iter()
+        .find(|path| path.join("resources.pak").is_file())
+        .ok_or("Could not locate Chromium resources")?;
+    let resources = resources
+        .to_str()
+        .ok_or("Chromium resource path must be UTF-8")?;
+    let locales = PathBuf::from(resources).join("locales");
+    let data_dir = data_dir.to_str().ok_or("Profile path must be UTF-8")?;
+    let startup_urls = std::env::args_os()
+        .skip(1)
+        .filter_map(|entry| entry.into_string().ok())
+        .filter(|argument| !argument.starts_with('-') && openable(argument))
+        .collect();
+    APP.with(|state| {
+        *state.borrow_mut() = Some(Application {
+            profile,
+            windows: BTreeMap::new(),
+            browsers: HashSet::new(),
+            download_positions: BTreeMap::new(),
+            next_window: 1,
+            startup_urls,
+            quitting: false,
+        });
+    });
+
+    let settings = Settings {
+        root_cache_path: CefString::from(data_dir),
+        cache_path: CefString::from(format!("{data_dir}/chromium").as_str()),
+        resources_dir_path: CefString::from(resources),
+        locales_dir_path: CefString::from(locales.to_str().ok_or("Locale path must be UTF-8")?),
+        ..Default::default()
+    };
+    let initialized = initialize(
+        Some(args.as_main_args()),
+        Some(&settings),
+        Some(&mut app),
+        std::ptr::null_mut(),
+    );
+    if initialized == 0 {
+        return Err("Chromium could not initialize".into());
+    }
+    run_message_loop();
+    APP.with(|state| {
+        state.borrow_mut().take();
+    });
+    shutdown();
+    Ok(0)
+}
+
+wrap_app! {
+    struct BrowserApp;
+
+    impl App {
+        fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
+            if let Some(registrar) = registrar {
+                use sys::cef_scheme_options_t::*;
+                registrar.add_custom_scheme(Some(&CefString::from(pages::SCHEME)),
+                    CEF_SCHEME_OPTION_STANDARD as i32 | CEF_SCHEME_OPTION_DISPLAY_ISOLATED as i32 | CEF_SCHEME_OPTION_SECURE as i32);
+            }
+        }
+
+        fn browser_process_handler(&self) -> Option<BrowserProcessHandler> {
+            Some(BrowserStartup::new())
+        }
+    }
+}
+
+wrap_browser_process_handler! {
+    struct BrowserStartup;
+
+    impl BrowserProcessHandler {
+        fn on_context_initialized(&self) {
+            let (profile, urls) = APP.with(|state| {
+                let mut state = state.borrow_mut();
+                let app = state.as_mut().expect("application");
+                (app.profile.clone(), std::mem::take(&mut app.startup_urls))
+            });
+            let Some(context) = request_context_get_global_context() else {
+                quit_message_loop();
+                return;
+            };
+            if !pages::install(&context, profile.clone()) {
+                eprintln!("Could not register the browser pages");
+                quit_message_loop();
+                return;
+            }
+            let mut sessions = profile.lock().map_or_else(|_| Vec::new(), |profile| {
+                if profile.data.settings.restore_session { profile.data.windows.clone() } else { Vec::new() }
+            });
+            if sessions.is_empty() {
+                sessions.push(Session::default());
+            }
+            if !urls.is_empty() {
+                let first = &mut sessions[0];
+                first.active = first.tabs.len();
+                first.tabs.extend(urls.into_iter().map(|url| SavedTab { url, ..SavedTab::default() }));
+            }
+            for session in sessions {
+                create_window(context.clone(), profile.clone(), session);
+            }
+            persist_sessions();
+        }
+    }
+}
+
+fn create_window(context: RequestContext, profile: SharedProfile, mut session: Session) {
+    let id = APP.with(|state| {
+        let mut state = state.borrow_mut();
+        let app = state.as_mut().expect("application");
+        let id = app.next_window;
+        app.next_window += 1;
+        id
+    });
+    let private = profile.lock().is_ok_and(|profile| profile.is_private());
+    if session.tabs.is_empty() {
+        session.tabs.push(SavedTab::default());
+    }
+    let tabs: Vec<_> = session
+        .tabs
+        .into_iter()
+        .enumerate()
+        .map(|(index, saved)| make_tab(index as TabId + 1, saved))
+        .collect();
+    let active = tabs[session.active.min(tabs.len() - 1)].id;
+    let split = session
+        .split
+        .and_then(|[a, b]| Some([tabs.get(a)?.id, tabs.get(b)?.id]));
+    let state = LocalRc::new(RefCell::new(WindowState {
+        id,
+        window: None,
+        chrome: None,
+        context,
+        profile,
+        private,
+        next_tab: tabs.len() as TabId + 1,
+        active,
+        split,
+        tabs,
+        closed: VecDeque::new(),
+        initial_size: session.size,
+        system_dark: false,
+        suggestions: Vec::new(),
+        selection: None,
+        find_query: String::new(),
+    }));
+    APP.with(|app| {
+        app.borrow_mut()
+            .as_mut()
+            .expect("application")
+            .windows
+            .insert(id, state);
+    });
+    if window_create_top_level(Some(&mut WindowEvents::new(id))).is_none() {
+        eprintln!("Could not create a browser window");
+        remove_window(id);
+    }
+}
+
+fn state(id: WindowId) -> Option<BrowserWindow> {
+    APP.with(|state| state.borrow().as_ref()?.windows.get(&id).cloned())
+}
+
+fn make_tab(id: TabId, saved: SavedTab) -> Tab {
+    Tab {
+        id,
+        saved,
+        view: None,
+        allowed_internal: None,
+        last_recorded: None,
+        loading: false,
+        failed: false,
+    }
+}
+
+const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
+    (b'T' as i32, false, true, false, Command::NewTab),
+    (b'T' as i32, true, true, false, Command::Reopen),
+    (b'W' as i32, false, true, false, Command::CloseTab(None)),
+    (b'W' as i32, true, true, false, Command::CloseWindow),
+    (b'N' as i32, false, true, false, Command::NewWindow(false)),
+    (b'N' as i32, true, true, false, Command::NewWindow(true)),
+    (b'Q' as i32, false, true, false, Command::Quit),
+    (b'L' as i32, false, true, false, Command::FocusAddress),
+    (b'D' as i32, false, false, true, Command::FocusAddress),
+    (117, false, false, false, Command::FocusAddress),
+    (b'R' as i32, false, true, false, Command::Reload(false)),
+    (b'R' as i32, true, true, false, Command::Reload(true)),
+    (116, false, false, false, Command::Reload(false)),
+    (116, true, false, false, Command::Reload(true)),
+    (37, false, false, true, Command::Back),
+    (39, false, false, true, Command::Forward),
+    (36, false, false, true, Command::Page(NEW_TAB)),
+    (9, false, true, false, Command::NextTab(1)),
+    (9, true, true, false, Command::NextTab(-1)),
+    (33, false, true, false, Command::NextTab(-1)),
+    (34, false, true, false, Command::NextTab(1)),
+    (b'1' as i32, false, true, false, Command::NumberTab(0)),
+    (b'2' as i32, false, true, false, Command::NumberTab(1)),
+    (b'3' as i32, false, true, false, Command::NumberTab(2)),
+    (b'4' as i32, false, true, false, Command::NumberTab(3)),
+    (b'5' as i32, false, true, false, Command::NumberTab(4)),
+    (b'6' as i32, false, true, false, Command::NumberTab(5)),
+    (b'7' as i32, false, true, false, Command::NumberTab(6)),
+    (b'8' as i32, false, true, false, Command::NumberTab(7)),
+    (
+        b'9' as i32,
+        false,
+        true,
+        false,
+        Command::NumberTab(usize::MAX),
+    ),
+    (
+        b'H' as i32,
+        false,
+        true,
+        false,
+        Command::Page("sc://history/"),
+    ),
+    (
+        b'J' as i32,
+        false,
+        true,
+        false,
+        Command::Page("sc://downloads/"),
+    ),
+    (
+        b'O' as i32,
+        true,
+        true,
+        false,
+        Command::Page("sc://bookmarks/"),
+    ),
+    (b'F' as i32, false, true, false, Command::StartFind),
+    (b'D' as i32, false, true, false, Command::Bookmark),
+    (b'B' as i32, true, true, false, Command::BookmarksBar),
+    (188, false, true, false, Command::Page("sc://settings/")),
+    (b'K' as i32, false, true, false, Command::Menu),
+    (b'0' as i32, false, true, false, Command::Zoom(None)),
+    (187, false, true, false, Command::Zoom(Some(1.0))),
+    (189, false, true, false, Command::Zoom(Some(-1.0))),
+    (122, false, false, false, Command::Fullscreen),
+    (123, false, false, false, Command::DevTools),
+    (b'I' as i32, true, true, false, Command::DevTools),
+    (b'P' as i32, false, true, false, Command::Print),
+    (b'U' as i32, false, true, false, Command::ViewSource),
+];
+
+wrap_window_delegate! {
+    struct WindowEvents { id: WindowId }
+
+    impl ViewDelegate {
+        fn minimum_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 540, height: 360 }
+        }
+    }
+
+    impl PanelDelegate {}
+
+    impl WindowDelegate {
+        fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+
+        fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
+            let [width, height] = state(self.id).and_then(|window| window.borrow().initial_size).unwrap_or([1160, 800]);
+            Rect { x: 0, y: 0, width: width.clamp(540, 3840), height: height.clamp(360, 2160) }
+        }
+
+        fn on_window_created(&self, window: Option<&mut Window>) {
+            let (Some(window), Some(state)) = (window, state(self.id)) else { return };
+            let chrome = LocalRc::new(Chrome::new(self.id));
+            {
+                let mut state = state.borrow_mut();
+                state.window = Some(window.clone());
+                let color = window.theme_color(sys::cef_color_id_t::CEF_ColorPrimaryBackground as i32);
+                state.system_dark = color & 0xff < 128;
+
+                state.chrome = Some(chrome.clone());
+            }
+            window.set_to_fill_layout();
+            chrome::add(window, View::from(&chrome.root));
+            if let Some(mut icon) = image_create() {
+                icon.add_png(1.0, Some(include_bytes!("../../apps/desktop/build/icons/64x64.png")));
+                window.set_window_icon(Some(&mut icon));
+            }
+            for (index, (key, shift, ctrl, alt, _)) in SHORTCUTS.iter().enumerate() {
+                window.set_accelerator(index as i32 + 1, *key, i32::from(*shift), i32::from(*ctrl), i32::from(*alt), 1);
+            }
+            refresh_theme(&state);
+            show_tabs(&state);
+            refresh_bookmarks(&state);
+            window.show();
+            if is_new_tab(&active_saved(&state).url) {
+                enqueue(self.id, Command::FocusAddress);
+            }
+        }
+
+        fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
+            if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
+                enqueue(self.id, command.clone());
+                return 1;
+            }
+            0
+        }
+
+        fn on_window_closing(&self, _window: Option<&mut Window>) {
+            persist_sessions();
+        }
+
+        fn can_close(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        fn can_resize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        fn can_minimize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+        fn can_maximize(&self, _window: Option<&mut Window>) -> i32 { 1 }
+
+        fn on_window_destroyed(&self, _window: Option<&mut Window>) {
+            remove_window(self.id);
+        }
+    }
+}
+
+fn remove_window(id: WindowId) {
+    // Drop CEF view references outside the APP borrow since destruction may call back into CEF.
+    let removed = APP.with(|app| {
+        app.borrow_mut()
+            .as_mut()
+            .and_then(|app| app.windows.remove(&id))
+    });
+    drop(removed);
+    persist_sessions();
+    maybe_quit();
+}
+
+fn maybe_quit() {
+    let quit = APP.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .is_some_and(|app| app.windows.is_empty() && app.browsers.is_empty())
+    });
+    if quit {
+        quit_message_loop();
+    }
+}
+
+fn persist_sessions() {
+    let (profile, windows, quitting) = APP.with(|state| {
+        let state = state.borrow();
+        let app = state.as_ref().expect("application");
+        (
+            app.profile.clone(),
+            app.windows.values().cloned().collect::<Vec<_>>(),
+            app.quitting,
+        )
+    });
+    if quitting {
+        return;
+    }
+    let sessions = windows
+        .iter()
+        .filter_map(|window| {
+            let state = window.borrow();
+            if state.private {
+                return None;
+            }
+            let index = |id: TabId| state.tabs.iter().position(|tab| tab.id == id);
+            Some(Session {
+                tabs: state.tabs.iter().map(|tab| tab.saved.clone()).collect(),
+                active: index(state.active).unwrap_or_default(),
+                split: state.split.and_then(|[a, b]| Some([index(a)?, index(b)?])),
+                size: state
+                    .window
+                    .as_ref()
+                    .filter(|window| window.is_valid() != 0)
+                    .map(|window| {
+                        let size = window.size();
+                        [size.width, size.height]
+                    })
+                    .or(state.initial_size),
+            })
+        })
+        .collect::<Vec<_>>();
+    if let Ok(mut profile) = profile.lock() {
+        if !sessions.is_empty() && profile.data.windows != sessions {
+            profile.data.windows = sessions;
+            profile.changed();
+        }
+        flush(&mut profile);
+    }
+}
+
+fn flush(profile: &mut Profile) {
+    if let Err(error) = profile.flush() {
+        eprintln!("Could not save browser data: {error}");
+    }
+}
+
+wrap_task! {
+    struct Dispatch { id: WindowId, action: Command }
+    impl Task {
+        fn execute(&self) { dispatch(self.id, self.action.clone()); }
+    }
+}
+
+fn enqueue(id: WindowId, action: Command) {
+    post_task(ThreadId::UI, Some(&mut Dispatch::new(id, action)));
+}
+
+fn show_tabs(window: &BrowserWindow) {
+    let ids = {
+        let window = window.borrow();
+        window
+            .split
+            .map_or_else(|| vec![window.active], |ids| ids.to_vec())
+    };
+    for id in &ids {
+        attach(window, *id);
+    }
+    let (chrome, views) = {
+        let window = window.borrow();
+        let Some(chrome) = window.chrome.clone() else {
+            return;
+        };
+        let views = window
+            .tabs
+            .iter()
+            .filter_map(|tab| Some((tab.id, tab.view.clone()?)))
+            .collect::<Vec<_>>();
+        (chrome, views)
+    };
+    for (id, view) in views {
+        view.set_visible(i32::from(ids.contains(&id)));
+    }
+    chrome.root.layout();
+    refresh(window, true);
+}
+
+fn attach(window: &BrowserWindow, id: TabId) {
+    let (chrome, mut context, window_id, address) = {
+        let mut state = window.borrow_mut();
+        let Some(chrome) = state.chrome.clone() else {
+            return;
+        };
+        let (context, window_id) = (state.context.clone(), state.id);
+        let Some(tab) = state
+            .tabs
+            .iter_mut()
+            .find(|tab| tab.id == id && tab.view.is_none())
+        else {
+            return;
+        };
+        let address = tab.saved.url.clone();
+        tab.allowed_internal = is_internal(&address).then(|| address.clone());
+        (chrome, context, window_id, address)
+    };
+    let mut client = client::PageClient::new(window_id, id);
+    let settings = BrowserSettings::default();
+    let Some(view) = browser_view_create(
+        Some(&mut client),
+        Some(&CefString::from(address.as_str())),
+        Some(&settings),
+        None,
+        Some(&mut context),
+        Some(&mut ViewEvents::new(window_id, id)),
+    ) else {
+        eprintln!("Could not create a Chromium tab");
+        return;
+    };
+    if let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == id) {
+        tab.view = Some(view.clone());
+    }
+    view.set_prefer_accelerators(1);
+    chrome::add(&chrome.pages, View::from(&view));
+    if let Some(layout) = chrome
+        .pages
+        .get_layout()
+        .and_then(|layout| layout.as_box_layout())
+    {
+        chrome::flex(&layout, View::from(&view), 1);
+    }
+}
+
+wrap_browser_view_delegate! {
+    struct ViewEvents { id: WindowId, tab: TabId }
+    impl ViewDelegate {
+        fn on_focus(&self, _view: Option<&mut View>) {
+            if let Some(window) = state(self.id) {
+                let changed = {
+                    let mut state = window.borrow_mut();
+                    if state.split.is_some_and(|split| split.contains(&self.tab)) && state.active != self.tab {
+                        state.active = self.tab;
+                        true
+                    } else {
+                        false
+                    }
+                };
+                if changed {
+                    refresh(&window, true);
+                }
+            }
+        }
+    }
+    impl BrowserViewDelegate {
+        fn browser_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
+    }
+}
+
+fn refresh(window: &BrowserWindow, location: bool) {
+    let (id, chrome, native, profile, labels, active, url, title, loading, private) = {
+        let state = window.borrow();
+        let Some(chrome) = state.chrome.clone() else {
+            return;
+        };
+        let Some(tab) = state.tabs.iter().find(|tab| tab.id == state.active) else {
+            return;
+        };
+        let labels = state
+            .tabs
+            .iter()
+            .map(|tab| TabLabel {
+                id: tab.id,
+                title: tab.saved.title.clone(),
+                url: tab.saved.url.clone(),
+                loading: tab.loading,
+                active: tab.id == state.active,
+                pinned: tab.saved.pinned,
+                split: state.split.is_some_and(|pair| pair.contains(&tab.id)),
+            })
+            .collect::<Vec<_>>();
+        (
+            state.id,
+            chrome,
+            state.window.clone(),
+            state.profile.clone(),
+            labels,
+            tab.view.clone(),
+            tab.saved.url.clone(),
+            tab.saved.title.clone(),
+            tab.loading,
+            state.private,
+        )
+    };
+    let Some((vertical, bookmarked)) = profile.lock().ok().map(|profile| {
+        (
+            profile.data.settings.vertical_tabs,
+            profile
+                .data
+                .bookmarks
+                .iter()
+                .any(|bookmark| bookmark.url == url),
+        )
+    }) else {
+        return;
+    };
+    let browser = active.and_then(|view| view.browser());
+    let shown = display_address(&url);
+    let location = location.then_some(shown.as_ref());
+    chrome.location(
+        location,
+        browser
+            .as_ref()
+            .is_some_and(|browser| browser.can_go_back() != 0),
+        browser
+            .as_ref()
+            .is_some_and(|browser| browser.can_go_forward() != 0),
+        loading,
+        bookmarked,
+    );
+    chrome.tabs(id, &labels, vertical);
+    if let Some(native) = native.filter(|window| window.is_valid() != 0) {
+        let name = if private {
+            "scTerra · Private"
+        } else {
+            "scTerra"
+        };
+        native.set_title(Some(&CefString::from(format!("{title} — {name}").as_str())));
+    }
+}
+
+fn refresh_theme(window: &BrowserWindow) {
+    let (native, chrome, profile, system_dark) = {
+        let state = window.borrow();
+        (
+            state.window.clone(),
+            state.chrome.clone(),
+            state.profile.clone(),
+            state.system_dark,
+        )
+    };
+    if let (Some(native), Some(chrome), Ok(profile)) = (native, chrome, profile.lock()) {
+        let dark = profile.data.settings.theme.is_dark(system_dark);
+        drop(profile);
+        chrome.apply_theme(&native, dark);
+    }
+}
+
+fn refresh_bookmarks(window: &BrowserWindow) {
+    let (id, chrome, profile) = {
+        let window = window.borrow();
+        (window.id, window.chrome.clone(), window.profile.clone())
+    };
+    if let (Some(chrome), Ok(profile)) = (chrome, profile.lock()) {
+        let settings = profile.data.settings.clone();
+        let bookmarks = profile.data.bookmarks.clone();
+        drop(profile);
+        chrome.bookmarks(id, &settings, &bookmarks);
+    }
+}
+
+fn active_saved(window: &BrowserWindow) -> SavedTab {
+    let window = window.borrow();
+    window
+        .tabs
+        .iter()
+        .find(|tab| tab.id == window.active)
+        .map_or_else(SavedTab::default, |tab| tab.saved.clone())
+}
+
+fn active_view(window: &BrowserWindow) -> Option<BrowserView> {
+    let window = window.borrow();
+    window
+        .tabs
+        .iter()
+        .find(|tab| tab.id == window.active)?
+        .view
+        .clone()
+}
+
+fn browser(window: &BrowserWindow) -> Option<Browser> {
+    active_view(window)?.browser()
+}
+
+fn active_chrome(window: &BrowserWindow) -> Option<LocalRc<Chrome>> {
+    window.borrow().chrome.clone()
+}
+
+fn active_id(window: &BrowserWindow) -> TabId {
+    window.borrow().active
+}
+
+fn focus_page(window: &BrowserWindow) {
+    if let Some(view) = active_view(window) {
+        view.request_focus();
+    }
+}
+
+fn activate(window: &BrowserWindow, id: TabId) {
+    {
+        let mut state = window.borrow_mut();
+        if !state.tabs.iter().any(|tab| tab.id == id) {
+            return;
+        }
+        state.active = id;
+        if state.split.is_some_and(|pair| !pair.contains(&id)) {
+            state.split = None;
+        }
+    }
+    set_suggestions(window, Vec::new(), None);
+    show_tabs(window);
+    focus_page(window);
+    persist_sessions();
+}
+
+fn add_tab(window: &BrowserWindow, saved: SavedTab, foreground: bool) {
+    let id = {
+        let mut window = window.borrow_mut();
+        let id = window.next_tab;
+        window.next_tab += 1;
+        let index = if saved.pinned {
+            window
+                .tabs
+                .iter()
+                .take_while(|tab| tab.saved.pinned)
+                .count()
+        } else {
+            window.tabs.len()
+        };
+        window.tabs.insert(index, make_tab(id, saved));
+        id
+    };
+    if foreground {
+        activate(window, id);
+    } else {
+        refresh(window, false);
+        persist_sessions();
+    }
+}
+
+fn close_tab(window: &BrowserWindow, id: TabId) {
+    let (removed, empty, chrome) = {
+        let mut state = window.borrow_mut();
+        let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let tab = state.tabs.remove(index);
+        if !is_new_tab(&tab.saved.url) {
+            state.closed.push_front(tab.saved.clone());
+            state.closed.truncate(25);
+        }
+        if state.split.is_some_and(|pair| pair.contains(&id)) {
+            state.split = None;
+        }
+        if state.active == id && !state.tabs.is_empty() {
+            state.active = state.tabs[index.min(state.tabs.len() - 1)].id;
+        }
+        (tab, state.tabs.is_empty(), state.chrome.clone())
+    };
+    if let (Some(chrome), Some(view)) = (chrome, removed.view) {
+        chrome.pages.remove_child_view(Some(&mut View::from(&view)));
+    }
+    if empty {
+        add_tab(window, SavedTab::default(), true);
+        if let Some(chrome) = active_chrome(window) {
+            chrome.address.request_focus();
+        }
+    } else {
+        show_tabs(window);
+        focus_page(window);
+        persist_sessions();
+    }
+}
+
+fn move_tab(window: &BrowserWindow, step: i32) {
+    {
+        let mut state = window.borrow_mut();
+        let Some(index) = state.tabs.iter().position(|tab| tab.id == state.active) else {
+            return;
+        };
+        let target = index.saturating_add_signed(step as isize);
+        if target >= state.tabs.len()
+            || state.tabs[index].saved.pinned != state.tabs[target].saved.pinned
+        {
+            return;
+        }
+        state.tabs.swap(index, target);
+    }
+    refresh(window, false);
+    persist_sessions();
+}
+
+fn toggle_pin(window: &BrowserWindow) {
+    {
+        let mut state = window.borrow_mut();
+        let Some(index) = state.tabs.iter().position(|tab| tab.id == state.active) else {
+            return;
+        };
+        let mut tab = state.tabs.remove(index);
+        tab.saved.pinned = !tab.saved.pinned;
+        let pinned = state.tabs.iter().take_while(|tab| tab.saved.pinned).count();
+        state.tabs.insert(pinned, tab);
+    }
+    refresh(window, false);
+    persist_sessions();
+}
+
+fn load_tab(window: &BrowserWindow, id: TabId, url: &str) {
+    let view = {
+        let mut state = window.borrow_mut();
+        let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == id) else {
+            return;
+        };
+        tab.allowed_internal = is_internal(url).then(|| url.to_owned());
+        tab.view.clone()
+    };
+    if let Some(frame) = view
+        .and_then(|view| view.browser())
+        .and_then(|browser| browser.main_frame())
+    {
+        frame.load_url(Some(&CefString::from(url)));
+    }
+}
+
+fn navigate(window: &BrowserWindow, url: &str) {
+    if !openable(url) {
+        return;
+    }
+    let id = active_id(window);
+    set_suggestions(window, Vec::new(), None);
+    load_tab(window, id, url);
+    focus_page(window);
+}
+
+fn navigate_input(window: &BrowserWindow, id: TabId, raw: &str) {
+    if scterra::navigation::is_javascript_address(raw) {
+        let web_tab = {
+            let state = window.borrow();
+            state
+                .tabs
+                .iter()
+                .find(|tab| tab.id == id && is_web(&tab.saved.url))
+                .and_then(|tab| tab.view.clone())
+        };
+        if let Some(frame) = web_tab
+            .and_then(|view| view.browser())
+            .and_then(|browser| browser.main_frame())
+        {
+            let script = scterra::navigation::javascript_code(raw);
+            frame.execute_java_script(Some(&CefString::from(script.as_ref())), None, 0);
+            set_suggestions(window, Vec::new(), None);
+            refresh(window, true);
+            focus_page(window);
+        }
+        return;
+    }
+    let profile = window.borrow().profile.clone();
+    let Some((template, strip)) = profile.lock().ok().map(|profile| {
+        (
+            profile.data.settings.search_template.clone(),
+            profile.data.settings.strip_tracking,
+        )
+    }) else {
+        return;
+    };
+    let mut url = resolve(raw, &template);
+    if strip {
+        url = clean_address(&url);
+    }
+    if openable(&url) {
+        set_suggestions(window, Vec::new(), None);
+        load_tab(window, id, &url);
+        focus_page(window);
+    }
+}
+
+fn set_suggestions(window: &BrowserWindow, suggestions: Vec<Suggestion>, selection: Option<usize>) {
+    let (id, chrome) = {
+        let mut state = window.borrow_mut();
+        state.suggestions = suggestions.clone();
+        state.selection = selection;
+        (state.id, state.chrome.clone())
+    };
+    if let Some(chrome) = chrome {
+        chrome.suggestions(id, &suggestions, selection);
+    }
+}
+
+fn suggest(window: &BrowserWindow, query: &str) {
+    let calculation = scterra::calc::calculate(query).map(scterra::calc::format_calculation);
+    let query = query.trim().to_lowercase();
+    if query.is_empty() {
+        set_suggestions(window, Vec::new(), None);
+        return;
+    }
+    let mut seen = HashSet::new();
+    let mut rows = Vec::new();
+    if let Some(answer) = calculation {
+        rows.push(Suggestion {
+            label: answer.clone(),
+            detail: "Calculator · Use result".into(),
+            action: Command::Calculation(answer),
+        });
+    }
+    let matches = |title: &str, url: &str| {
+        title.to_lowercase().contains(&query) || url.to_lowercase().contains(&query)
+    };
+    let mut add = |label: &str, kind: &str, url: &str, action: Command| {
+        if rows.len() < 6 && matches(label, url) && seen.insert(url.to_owned()) {
+            rows.push(Suggestion {
+                label: if label.is_empty() {
+                    url.into()
+                } else {
+                    label.into()
+                },
+                detail: format!("{kind} · {url}"),
+                action,
+            });
+        }
+    };
+    {
+        let state = window.borrow();
+        for tab in state
+            .tabs
+            .iter()
+            .filter(|tab| tab.id != state.active && is_web(&tab.saved.url))
+        {
+            add(
+                &tab.saved.title,
+                "Open tab",
+                &tab.saved.url,
+                Command::Activate(tab.id),
+            );
+        }
+        if let Ok(profile) = state.profile.lock() {
+            for bookmark in &profile.data.bookmarks {
+                add(
+                    &bookmark.title,
+                    "Bookmark",
+                    &bookmark.url,
+                    Command::Go(bookmark.url.clone()),
+                );
+            }
+            for entry in &profile.data.history {
+                add(
+                    &entry.title,
+                    "History",
+                    &entry.url,
+                    Command::Go(entry.url.clone()),
+                );
+            }
+        }
+    }
+    set_suggestions(window, rows, None);
+}
+
+fn split(window: &BrowserWindow) {
+    let removed = window.borrow_mut().split.take().is_some();
+    if !removed {
+        let active = active_id(window);
+        let other = window
+            .borrow()
+            .tabs
+            .iter()
+            .find(|tab| tab.id != active)
+            .map(|tab| tab.id);
+        let other = other.unwrap_or_else(|| {
+            add_tab(window, SavedTab::default(), false);
+            window.borrow().tabs.last().expect("tab added").id
+        });
+        window.borrow_mut().split = Some([active, other]);
+    }
+    show_tabs(window);
+    persist_sessions();
+}
+
+fn new_window(window: &BrowserWindow, private: bool) {
+    let (source, current_context, current_private) = {
+        let window = window.borrow();
+        (
+            window.profile.clone(),
+            window.context.clone(),
+            window.private,
+        )
+    };
+    if current_private && !private {
+        let regular = APP.with(|app| app.borrow().as_ref().map(|app| app.profile.clone()));
+        if let (Some(profile), Some(context)) = (regular, request_context_get_global_context()) {
+            create_window(context, profile, Session::default());
+        }
+    } else if private {
+        let Some(profile) = source
+            .lock()
+            .ok()
+            .map(|profile| Arc::new(Mutex::new(Profile::private(&profile.data))))
+        else {
+            return;
+        };
+        if let Some(context) =
+            request_context_create_context(Some(&RequestContextSettings::default()), None)
+            && pages::install(&context, profile.clone())
+        {
+            create_window(context, profile, Session::default());
+        }
+    } else {
+        create_window(current_context, source, Session::default());
+    }
+    persist_sessions();
+}
+
+fn close_window(window: &BrowserWindow) {
+    let native = window.borrow().window.clone();
+    if let Some(native) = native {
+        native.close();
+    }
+}
+
+fn toggle_setting(window: &BrowserWindow, setting: &str) {
+    let profile = window.borrow().profile.clone();
+    if let Ok(mut profile) = profile.lock() {
+        let settings = &mut profile.data.settings;
+        match setting {
+            "vertical-tabs" => settings.vertical_tabs = !settings.vertical_tabs,
+            "bookmarks-bar" => settings.bookmarks_bar = !settings.bookmarks_bar,
+            "restore-session" => settings.restore_session = !settings.restore_session,
+            "strip-tracking" => settings.strip_tracking = !settings.strip_tracking,
+            _ => return,
+        }
+        profile.changed();
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
+}
+
+fn refresh_profile_chrome(profile: &SharedProfile) {
+    let windows = APP.with(|state| {
+        state
+            .borrow()
+            .as_ref()
+            .expect("application")
+            .windows
+            .values()
+            .cloned()
+            .collect::<Vec<_>>()
+    });
+    for window in windows {
+        if Arc::ptr_eq(&window.borrow().profile, profile) {
+            refresh_theme(&window);
+            refresh(&window, false);
+            refresh_bookmarks(&window);
+        }
+    }
+}
+
+fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
+    let section = route.host_str().unwrap_or_default();
+    if section == "newtab" && route.path() == "/search" {
+        navigate_input(window, id, &pages::parameter(route, "q"));
+        return;
+    }
+    if route.path() != "/change" {
+        return;
+    }
+    let profile = window.borrow().profile.clone();
+    if section == "settings" {
+        let toggle = pages::parameter(route, "toggle");
+        if !toggle.is_empty() {
+            toggle_setting(window, &toggle);
+        }
+    }
+    if let Ok(mut profile) = profile.lock() {
+        match section {
+            "settings" => {
+                match pages::parameter(route, "theme").as_str() {
+                    "system" => profile.data.settings.theme = Theme::System,
+                    "light" => profile.data.settings.theme = Theme::Light,
+                    "dark" => profile.data.settings.theme = Theme::Dark,
+                    _ => {}
+                }
+                let engine = pages::parameter(route, "search");
+                if let Some((_, template)) = SEARCH_ENGINES.iter().find(|(name, _)| *name == engine)
+                {
+                    profile.data.settings.search_template = (*template).into();
+                }
+            }
+            "bookmarks" => {
+                let address = pages::parameter(route, "remove");
+                profile
+                    .data
+                    .bookmarks
+                    .retain(|bookmark| bookmark.url != address);
+            }
+            "history" => {
+                let address = pages::parameter(route, "remove");
+                if pages::parameter(route, "clear") == "1" {
+                    profile.data.history.clear();
+                } else {
+                    profile.data.history.retain(|visit| visit.url != address);
+                }
+            }
+            _ => return,
+        }
+        profile.changed();
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
+    load_tab(window, id, &format!("sc://{section}/"));
+}
+
+fn find(window: &BrowserWindow, text: &str, forward: bool) {
+    let next = {
+        let mut state = window.borrow_mut();
+        let next = state.find_query == text;
+        state.find_query = text.to_owned();
+        next
+    };
+    if let Some(host) = browser(window).and_then(|browser| browser.host()) {
+        if text.is_empty() {
+            host.stop_finding(1);
+            if let Some(chrome) = active_chrome(window) {
+                chrome.find_result(0, 0);
+            }
+        } else {
+            host.find(
+                Some(&CefString::from(text)),
+                i32::from(forward),
+                0,
+                i32::from(next),
+            );
+        }
+    }
+}
+
+fn dispatch(id: WindowId, command: Command) {
+    let Some(window) = state(id) else { return };
+    match command {
+        Command::None => {}
+        Command::NewTab => {
+            add_tab(&window, SavedTab::default(), true);
+            dispatch(id, Command::FocusAddress);
+        }
+        Command::CloseTab(tab) => close_tab(&window, tab.unwrap_or_else(|| active_id(&window))),
+        Command::Activate(tab) => activate(&window, tab),
+        Command::Reopen => {
+            let saved = window.borrow_mut().closed.pop_front();
+            if let Some(saved) = saved {
+                add_tab(&window, saved, true);
+            }
+        }
+        Command::NextTab(step) => {
+            let candidate = {
+                let state = window.borrow();
+                state
+                    .tabs
+                    .iter()
+                    .position(|tab| tab.id == state.active)
+                    .map(|index| {
+                        state.tabs
+                            [(index as i32 + step).rem_euclid(state.tabs.len() as i32) as usize]
+                            .id
+                    })
+            };
+            if let Some(candidate) = candidate {
+                activate(&window, candidate);
+            }
+        }
+        Command::NumberTab(index) => {
+            let candidate = {
+                let state = window.borrow();
+                state
+                    .tabs
+                    .get(index.min(state.tabs.len().saturating_sub(1)))
+                    .map(|tab| tab.id)
+            };
+            if let Some(candidate) = candidate {
+                activate(&window, candidate);
+            }
+        }
+        Command::MoveTab(step) => move_tab(&window, step),
+        Command::Go(url) => navigate(&window, &url),
+        Command::OpenLink(url, foreground) => {
+            if is_web(&url) || url == "about:blank" {
+                add_tab(
+                    &window,
+                    SavedTab {
+                        url,
+                        ..SavedTab::default()
+                    },
+                    foreground,
+                );
+            }
+        }
+        Command::InternalAction(tab, route) => change_internal(&window, tab, &route),
+        Command::TabError(tab_id, url, reason) => {
+            let render = {
+                let mut state = window.borrow_mut();
+                state
+                    .tabs
+                    .iter_mut()
+                    .find(|tab| tab.id == tab_id)
+                    .is_some_and(|tab| {
+                        let render = !tab.failed && !is_internal(&url);
+                        tab.failed = true;
+                        render
+                    })
+            };
+            if render {
+                let error = error_page(&url, &reason, None);
+                load_tab(&window, tab_id, &error);
+            }
+        }
+        Command::Page(url) => navigate(&window, url),
+        Command::AddressEnter(raw) => {
+            let selected = {
+                let state = window.borrow();
+                state
+                    .selection
+                    .and_then(|index| state.suggestions.get(index))
+                    .map(|row| row.action.clone())
+            };
+            if let Some(selected) = selected {
+                set_suggestions(&window, Vec::new(), None);
+                dispatch(id, selected);
+            } else {
+                navigate_input(&window, active_id(&window), &raw);
+            }
+        }
+        Command::Calculation(answer) => {
+            if let Some(chrome) = active_chrome(&window) {
+                chrome
+                    .address
+                    .set_text(Some(&CefString::from(answer.as_str())));
+                chrome.address.request_focus();
+                set_suggestions(&window, Vec::new(), None);
+            }
+        }
+        Command::FocusAddress => {
+            if let Some(chrome) = active_chrome(&window) {
+                chrome.address.request_focus();
+                chrome.address.select_all(0);
+            }
+        }
+        Command::CancelAddressEdit => {
+            set_suggestions(&window, Vec::new(), None);
+            refresh(&window, true);
+            focus_page(&window);
+        }
+        Command::Suggest(query) => suggest(&window, &query),
+        Command::SuggestStep(step) => {
+            let (entries, selection) = {
+                let state = window.borrow();
+                let count = state.suggestions.len() as i32;
+                if count == 0 {
+                    return;
+                }
+                let selection = state
+                    .selection
+                    .map_or(if step < 0 { 0 } else { -1 }, |index| index as i32);
+                (
+                    state.suggestions.clone(),
+                    Some((selection + step).rem_euclid(count) as usize),
+                )
+            };
+            set_suggestions(&window, entries, selection);
+        }
+        Command::HideSuggestions => set_suggestions(&window, Vec::new(), None),
+        Command::Back => {
+            if let Some(browser) = browser(&window) {
+                browser.go_back();
+            }
+        }
+        Command::Forward => {
+            if let Some(browser) = browser(&window) {
+                browser.go_forward();
+            }
+        }
+        Command::Reload(force) => {
+            if let Some(browser) = browser(&window) {
+                if force {
+                    browser.reload_ignore_cache();
+                } else if browser.is_loading() != 0 {
+                    browser.stop_load();
+                } else {
+                    let address = active_saved(&window).url;
+                    let error_page = Url::parse(&address)
+                        .ok()
+                        .filter(|url| url.scheme() == "sc" && url.host_str() == Some("error"));
+                    if let Some(error_page) = error_page {
+                        navigate(&window, &pages::parameter(&error_page, "url"));
+                    } else {
+                        browser.reload();
+                    }
+                }
+            }
+        }
+        Command::NewWindow(private) => new_window(&window, private),
+        Command::CloseWindow => close_window(&window),
+        Command::Quit => {
+            persist_sessions();
+            let windows = APP.with(|state| {
+                let mut state = state.borrow_mut();
+                let app = state.as_mut().expect("application");
+                app.quitting = true;
+                app.windows.values().cloned().collect::<Vec<_>>()
+            });
+            for window in windows {
+                close_window(&window);
+            }
+        }
+        Command::Fullscreen => {
+            let native = window.borrow().window.clone();
+            if let Some(native) = native {
+                let enter = native.is_fullscreen() == 0;
+                native.set_fullscreen(i32::from(enter));
+                if let Some(chrome) = active_chrome(&window) {
+                    chrome.show_toolbar(!enter);
+                }
+            }
+        }
+        Command::StartFind => {
+            if let Some(chrome) = active_chrome(&window) {
+                chrome.show_find(true);
+            }
+        }
+        Command::Find(query) => find(&window, &query, true),
+        Command::FindNext(forward) => {
+            let query = active_chrome(&window).map_or_else(String::new, |chrome| {
+                CefString::from(&chrome.find.text()).to_string()
+            });
+            find(&window, &query, forward);
+        }
+        Command::CloseFind => {
+            find(&window, "", true);
+            if let Some(chrome) = active_chrome(&window) {
+                chrome.show_find(false);
+            }
+            focus_page(&window);
+        }
+        Command::Zoom(step) => {
+            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
+                let level = step.map_or(0.0, |step| (host.zoom_level() + step).clamp(-5.0, 5.0));
+                host.set_zoom_level(level);
+                let mut state = window.borrow_mut();
+                let id = state.active;
+                if let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == id) {
+                    tab.saved.zoom = level;
+                }
+                drop(state);
+                persist_sessions();
+            }
+        }
+        Command::Bookmark => {
+            let saved = active_saved(&window);
+            let profile = window.borrow().profile.clone();
+            if let Ok(mut profile) = profile.lock() {
+                profile.toggle_bookmark(&saved.url, &saved.title);
+                flush(&mut profile);
+            }
+            refresh_profile_chrome(&profile);
+        }
+        Command::BookmarksBar => toggle_setting(&window, "bookmarks-bar"),
+        Command::Pin => toggle_pin(&window),
+        Command::Mute => {
+            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
+                host.set_audio_muted(i32::from(host.is_audio_muted() == 0));
+            }
+        }
+        Command::Split => split(&window),
+        Command::Menu => show_menu(&window),
+        Command::DevTools => {
+            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
+                if host.has_dev_tools() != 0 {
+                    host.close_dev_tools();
+                } else {
+                    host.show_dev_tools(None, Some(&mut client::ToolsClient::new()), None, None);
+                }
+            }
+        }
+        Command::Print => {
+            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
+                host.print();
+            }
+        }
+        Command::ViewSource => {
+            let url = active_saved(&window).url;
+            if is_web(&url) {
+                add_tab(
+                    &window,
+                    SavedTab {
+                        url: format!("view-source:{url}"),
+                        ..SavedTab::default()
+                    },
+                    true,
+                );
+            }
+        }
+    }
+}
+
+const MENU: &[(&str, Command)] = &[
+    ("New window", Command::NewWindow(false)),
+    ("New private window", Command::NewWindow(true)),
+    ("Reopen closed tab", Command::Reopen),
+    ("Pin or unpin tab", Command::Pin),
+    ("Mute or unmute tab", Command::Mute),
+    ("Move tab earlier", Command::MoveTab(-1)),
+    ("Move tab later", Command::MoveTab(1)),
+    ("Split view", Command::Split),
+    ("Find in page", Command::StartFind),
+    ("History", Command::Page("sc://history/")),
+    ("Bookmarks", Command::Page("sc://bookmarks/")),
+    ("Downloads", Command::Page("sc://downloads/")),
+    ("Toggle bookmarks bar", Command::BookmarksBar),
+    ("Settings", Command::Page("sc://settings/")),
+    ("Print", Command::Print),
+    ("View page source", Command::ViewSource),
+    ("Developer tools", Command::DevTools),
+    ("Quit", Command::Quit),
+];
+
+fn show_menu(window: &BrowserWindow) {
+    let (id, native, chrome) = {
+        let window = window.borrow();
+        (window.id, window.window.clone(), window.chrome.clone())
+    };
+    let (Some(native), Some(chrome)) = (native, chrome) else {
+        return;
+    };
+    if let Some(mut menu) = menu_model_create(Some(&mut MenuEvents::new(id))) {
+        for (index, (label, _)) in MENU.iter().enumerate() {
+            menu.add_item(index as i32 + 1, Some(&CefString::from(*label)));
+        }
+        let anchor = chrome.address.bounds_in_screen();
+        native.show_menu(
+            Some(&mut menu),
+            Some(&Point {
+                x: anchor.x + anchor.width,
+                y: anchor.y + anchor.height,
+            }),
+            MenuAnchorPosition::TOPRIGHT,
+        );
+    }
+}
+
+wrap_menu_model_delegate! {
+    struct MenuEvents { id: WindowId }
+
+    impl MenuModelDelegate {
+        fn execute_command(&self, _model: Option<&mut MenuModel>, command: i32, _flags: EventFlags) {
+            if let Some((_, action)) = MENU.get(command.saturating_sub(1) as usize) {
+                enqueue(self.id, action.clone());
+            }
+        }
+    }
+}

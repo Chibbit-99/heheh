@@ -1,0 +1,6 @@
+[target.'cfg(target_os = "linux")']
+rustflags = [
+    "-C", "link-arg=-Wl,-rpath,$ORIGIN",
+    "-C", "link-arg=-Wl,-rpath,$ORIGIN/build",
+    "-C", "link-arg=-Wl,-rpath,$ORIGIN/../build",
+]

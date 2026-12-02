@@ -1,0 +1,219 @@
+#![cfg(all(target_os = "linux", feature = "desktop"))]
+
+use std::{
+    io::{self, Read, Write},
+    net::TcpListener,
+    path::Path,
+    process::{Child, Command, Stdio},
+    thread,
+    time::{Duration, Instant},
+};
+
+use scterra::profile::Data;
+
+struct Browser(Child);
+
+impl Drop for Browser {
+    fn drop(&mut self) {
+        let _ = self.0.kill();
+        let _ = self.0.wait();
+    }
+}
+
+fn xdotool(args: &[&str]) -> String {
+    let output = Command::new("xdotool")
+        .args(args)
+        .output()
+        .expect("xdotool");
+    assert!(
+        output.status.success(),
+        "xdotool {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    String::from_utf8(output.stdout)
+        .expect("UTF-8 xdotool output")
+        .trim()
+        .into()
+}
+
+fn wait_for<T>(message: &str, mut check: impl FnMut() -> Option<T>) -> T {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if let Some(result) = check() {
+            return result;
+        }
+        assert!(Instant::now() < deadline, "{message}");
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn window_with_title(title: &str) -> Option<String> {
+    let output = Command::new("xdotool")
+        .args(["search", "--onlyvisible", "--name", title])
+        .output()
+        .ok()?;
+    String::from_utf8(output.stdout)
+        .ok()?
+        .lines()
+        .next()
+        .map(str::to_owned)
+}
+
+fn expect_title(window: &str, title: &str) {
+    wait_for(&format!("browser window did not show {title}"), || {
+        let actual = xdotool(&["getwindowname", window]);
+        (actual.starts_with(&format!("{title} — scTerra"))).then_some(())
+    });
+}
+
+fn read_profile(directory: &Path) -> Option<Data> {
+    serde_json::from_reader(std::fs::File::open(directory.join("profile.json")).ok()?).ok()
+}
+
+fn launch(directory: &Path, address: Option<&str>) -> Browser {
+    let mut command = Command::new(env!("CARGO_BIN_EXE_scterra"));
+    command
+        .env("SCTERRA_DATA_DIR", directory)
+        .env("XDG_CACHE_HOME", directory.join("cache"))
+        .arg("--disable-gpu")
+        .arg("--disable-background-networking")
+        .stdout(Stdio::null())
+        .stderr(Stdio::inherit());
+    if std::env::var_os("SCTERRA_TEST_NO_SANDBOX").is_some() {
+        command.arg("--no-sandbox");
+    } else {
+        command.arg("--disable-setuid-sandbox");
+    }
+    command.args(address);
+    Browser(command.spawn().expect("launch the Rust browser"))
+}
+
+fn enter(address: &str) {
+    xdotool(&["key", "--delay", "60", "ctrl+l"]);
+    xdotool(&["type", "--delay", "15", "--clearmodifiers", address]);
+    xdotool(&["key", "Return"]);
+}
+
+fn local_page(port: u16, path: &str) -> (&'static str, String) {
+    match path {
+        "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
+        "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
+        _ => (
+            "Rust browser smoke",
+            format!(
+                "<h1>Local smoke page</h1><a id=internal href=\"sc://history/\">Browser history</a><br><a href=\"http://127.0.0.1:{port}/second\">Next page</a>",
+            ),
+        ),
+    }
+}
+
+fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
+    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+    let mut buffer = [0; 4096];
+    let received = stream.read(&mut buffer)?;
+    let request = String::from_utf8_lossy(&buffer[..received]);
+    let path = request.split_whitespace().nth(1).unwrap_or("/");
+    if path == "/favicon.ico" {
+        return stream.write_all(
+            b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
+    }
+    let (title, html) = local_page(port, path);
+    let page = format!("<!doctype html><meta charset=utf-8><title>{title}</title>{html}");
+    write!(
+        stream,
+        "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
+        page.len()
+    )
+}
+
+#[test]
+#[ignore = "requires a Linux display and xdotool"]
+fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
+    let profile = tempfile::tempdir().expect("test profile");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
+    let port = listener.local_addr().expect("local address").port();
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let _ = serve(stream, port);
+        }
+    });
+    let home = format!("http://127.0.0.1:{port}/");
+    let second = format!("{home}second");
+    let private = format!("{home}private");
+
+    let mut browser = launch(profile.path(), Some(&home));
+    let window = wait_for("initial window", || {
+        window_with_title("^Rust browser smoke")
+    });
+    xdotool(&["windowfocus", &window]);
+    wait_for("history recorded", || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .any(|visit| visit.url == home)
+            .then_some(())
+    });
+
+    // Click a web page's attempted link to a privileged page, then a normal link.
+    // These clicks also verify that the Chromium view is visible next to the tab sidebar.
+    xdotool(&["mousemove", "--window", &window, "305", "165", "click", "1"]);
+    thread::sleep(Duration::from_millis(200));
+    expect_title(&window, "Rust browser smoke");
+    xdotool(&["mousemove", "--window", &window, "287", "183", "click", "1"]);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "alt+Left"]);
+    expect_title(&window, "Rust browser smoke");
+
+    enter(&second);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "ctrl+d"]);
+    wait_for("bookmark saved", || {
+        read_profile(profile.path())?
+            .bookmarks
+            .iter()
+            .any(|entry| entry.url == second)
+            .then_some(())
+    });
+    xdotool(&["key", "ctrl+t"]);
+    expect_title(&window, "New tab");
+    enter("sc://settings/");
+    expect_title(&window, "Settings");
+    xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Second smoke page");
+
+    xdotool(&["key", "ctrl+shift+n"]);
+    let private_window = wait_for("private window", || window_with_title("scTerra · Private$"));
+    xdotool(&["windowfocus", &private_window]);
+    enter(&private);
+    expect_title(&private_window, "Private smoke page");
+    xdotool(&["key", "ctrl+shift+w"]);
+    wait_for("private window closed", || {
+        window_with_title("scTerra · Private$")
+            .is_none()
+            .then_some(())
+    });
+    let saved = read_profile(profile.path()).expect("regular profile");
+    assert!(saved.history.iter().all(|visit| visit.url != private));
+    assert!(
+        saved
+            .windows
+            .iter()
+            .flat_map(|window| &window.tabs)
+            .all(|tab| tab.url != private)
+    );
+
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("browser shutdown", || {
+        browser.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+
+    let mut restored = launch(profile.path(), None);
+    let window = wait_for("restored page", || window_with_title("^Second smoke page"));
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("restored browser shutdown", || {
+        restored.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+}
