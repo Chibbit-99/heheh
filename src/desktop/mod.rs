@@ -52,6 +52,10 @@ enum Command {
     NewTab,
     CollapseSidebar,
     SearchTabs,
+    EditWorkspace(bool),
+    CreateWorkspace(String),
+    SwitchWorkspace(u64),
+    WorkspaceByIndex(usize),
     CloseTab(Option<TabId>),
     Activate(TabId),
     Reopen,
@@ -120,6 +124,7 @@ struct WindowState {
     next_tab: TabId,
     active: TabId,
     split: Option<[TabId; 2]>,
+    workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
@@ -329,6 +334,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         next_tab: tabs.len() as TabId + 1,
         active,
         split,
+        workspace_tabs: BTreeMap::new(),
         tabs,
         closed: VecDeque::new(),
         initial_size: session.size,
@@ -371,6 +377,15 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
 const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'T' as i32, false, true, false, Command::NewTab),
     (b'E' as i32, true, true, false, Command::SearchTabs),
+    (b'1' as i32, false, true, true, Command::WorkspaceByIndex(0)),
+    (b'2' as i32, false, true, true, Command::WorkspaceByIndex(1)),
+    (b'3' as i32, false, true, true, Command::WorkspaceByIndex(2)),
+    (b'4' as i32, false, true, true, Command::WorkspaceByIndex(3)),
+    (b'5' as i32, false, true, true, Command::WorkspaceByIndex(4)),
+    (b'6' as i32, false, true, true, Command::WorkspaceByIndex(5)),
+    (b'7' as i32, false, true, true, Command::WorkspaceByIndex(6)),
+    (b'8' as i32, false, true, true, Command::WorkspaceByIndex(7)),
+    (b'9' as i32, false, true, true, Command::WorkspaceByIndex(8)),
     (b'T' as i32, true, true, false, Command::Reopen),
     (b'W' as i32, false, true, false, Command::CloseTab(None)),
     (b'W' as i32, true, true, false, Command::CloseWindow),
@@ -728,7 +743,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
-    let (id, chrome, native, profile, labels, active, url, title, loading, private) = {
+    let (id, chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
             return;
@@ -739,6 +754,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
         let labels = state
             .tabs
             .iter()
+            .filter(|other| other.saved.workspace == tab.saved.workspace)
             .map(|tab| TabLabel {
                 id: tab.id,
                 title: tab.saved.title.clone(),
@@ -757,12 +773,13 @@ fn refresh(window: &BrowserWindow, location: bool) {
             labels,
             tab.view.clone(),
             tab.saved.url.clone(),
+            tab.saved.workspace,
             tab.saved.title.clone(),
             tab.loading,
             state.private,
         )
     };
-    let Some((vertical, collapsed, bookmarked)) = profile.lock().ok().map(|profile| {
+    let Some((vertical, collapsed, bookmarked, workspaces)) = profile.lock().ok().map(|profile| {
         (
             profile.data.settings.vertical_tabs,
             profile.data.settings.sidebar_collapsed,
@@ -771,6 +788,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
                 .bookmarks
                 .iter()
                 .any(|bookmark| bookmark.url == url),
+            profile.data.workspaces.clone(),
         )
     }) else {
         return;
@@ -789,7 +807,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
         loading,
         bookmarked,
     );
-    chrome.tabs(id, &labels, vertical, collapsed);
+    chrome.tabs(id, &labels, vertical, collapsed, &workspaces, workspace);
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         let name = if private {
             "scTerra · Private"
@@ -857,6 +875,58 @@ fn active_chrome(window: &BrowserWindow) -> Option<LocalRc<Chrome>> {
     window.borrow().chrome.clone()
 }
 
+fn active_workspace(window: &BrowserWindow) -> u64 {
+    let state = window.borrow();
+    state
+        .tabs
+        .iter()
+        .find(|tab| tab.id == state.active)
+        .map_or(0, |tab| tab.saved.workspace)
+}
+
+fn switch_workspace(window: &BrowserWindow, id: u64) {
+    let Some(candidate) = ({
+        let state = window.borrow();
+        state
+            .profile
+            .lock()
+            .ok()
+            .filter(|profile| {
+                profile
+                    .data
+                    .workspaces
+                    .iter()
+                    .any(|workspace| workspace.id == id)
+            })
+            .map(|_| {
+                state.workspace_tabs.get(&id).copied().or_else(|| {
+                    state
+                        .tabs
+                        .iter()
+                        .find(|tab| tab.saved.workspace == id)
+                        .map(|tab| tab.id)
+                })
+            })
+    }) else {
+        return;
+    };
+    if let Some(candidate) = candidate {
+        activate(window, candidate);
+    } else {
+        add_tab(
+            window,
+            SavedTab {
+                workspace: id,
+                ..SavedTab::default()
+            },
+            true,
+        );
+        if let Some(chrome) = active_chrome(window) {
+            chrome.address.request_focus();
+        }
+    }
+}
+
 fn active_id(window: &BrowserWindow) -> TabId {
     window.borrow().active
 }
@@ -879,9 +949,15 @@ fn activate(window: &BrowserWindow, id: TabId) {
     {
         let mut state = window.borrow_mut();
         state.autofill = None;
-        if !state.tabs.iter().any(|tab| tab.id == id) {
+        let Some(workspace) = state
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .map(|tab| tab.saved.workspace)
+        else {
             return;
-        }
+        };
+        state.workspace_tabs.insert(workspace, id);
         state.active = id;
         if state.split.is_some_and(|pair| !pair.contains(&id)) {
             state.split = None;
@@ -919,12 +995,16 @@ fn add_tab(window: &BrowserWindow, saved: SavedTab, foreground: bool) {
 }
 
 fn close_tab(window: &BrowserWindow, id: TabId) {
-    let (removed, empty, chrome) = {
+    let (removed, replacement_workspace, chrome) = {
         let mut state = window.borrow_mut();
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
         let tab = state.tabs.remove(index);
+        let workspace = tab.saved.workspace;
+        if state.workspace_tabs.get(&workspace) == Some(&id) {
+            state.workspace_tabs.remove(&workspace);
+        }
         if !is_new_tab(&tab.saved.url) {
             state.closed.push_front(tab.saved.clone());
             state.closed.truncate(25);
@@ -932,16 +1012,36 @@ fn close_tab(window: &BrowserWindow, id: TabId) {
         if state.split.is_some_and(|pair| pair.contains(&id)) {
             state.split = None;
         }
-        if state.active == id && !state.tabs.is_empty() {
-            state.active = state.tabs[index.min(state.tabs.len() - 1)].id;
+        let mut replacement = None;
+        if state.active == id {
+            let next = state
+                .tabs
+                .iter()
+                .skip(index)
+                .chain(state.tabs.iter().take(index).rev())
+                .find(|tab| tab.saved.workspace == workspace)
+                .map(|tab| tab.id);
+            if let Some(next) = next {
+                state.active = next;
+                state.workspace_tabs.insert(workspace, next);
+            } else {
+                replacement = Some(workspace);
+            }
         }
-        (tab, state.tabs.is_empty(), state.chrome.clone())
+        (tab, replacement, state.chrome.clone())
     };
     if let (Some(chrome), Some(view)) = (chrome, removed.view) {
         chrome.pages.remove_child_view(Some(&mut View::from(&view)));
     }
-    if empty {
-        add_tab(window, SavedTab::default(), true);
+    if let Some(workspace) = replacement_workspace {
+        add_tab(
+            window,
+            SavedTab {
+                workspace,
+                ..SavedTab::default()
+            },
+            true,
+        );
         if let Some(chrome) = active_chrome(window) {
             chrome.address.request_focus();
         }
@@ -958,12 +1058,19 @@ fn move_tab(window: &BrowserWindow, step: i32) {
         let Some(index) = state.tabs.iter().position(|tab| tab.id == state.active) else {
             return;
         };
-        let target = index.saturating_add_signed(step as isize);
-        if target >= state.tabs.len()
-            || state.tabs[index].saved.pinned != state.tabs[target].saved.pinned
-        {
-            return;
-        }
+        let active = &state.tabs[index].saved;
+        let same_group = |tab: &Tab| {
+            tab.saved.workspace == active.workspace && tab.saved.pinned == active.pinned
+        };
+        let target = if step < 0 {
+            state.tabs[..index].iter().rposition(same_group)
+        } else {
+            state.tabs[index + 1..]
+                .iter()
+                .position(same_group)
+                .map(|target| index + 1 + target)
+        };
+        let Some(target) = target else { return };
         state.tabs.swap(index, target);
     }
     refresh(window, false);
@@ -1185,14 +1292,22 @@ fn split(window: &BrowserWindow) {
     let removed = window.borrow_mut().split.take().is_some();
     if !removed {
         let active = active_id(window);
+        let workspace = active_workspace(window);
         let other = window
             .borrow()
             .tabs
             .iter()
-            .find(|tab| tab.id != active)
+            .find(|tab| tab.id != active && tab.saved.workspace == workspace)
             .map(|tab| tab.id);
         let other = other.unwrap_or_else(|| {
-            add_tab(window, SavedTab::default(), false);
+            add_tab(
+                window,
+                SavedTab {
+                    workspace,
+                    ..SavedTab::default()
+                },
+                false,
+            );
             window.borrow().tabs.last().expect("tab added").id
         });
         window.borrow_mut().split = Some([active, other]);
@@ -1365,8 +1480,51 @@ fn dispatch(id: WindowId, command: Command) {
         Command::None => {}
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
+        Command::EditWorkspace(open) => {
+            if let Some(chrome) = active_chrome(&window) {
+                chrome.set_workspace_editor(open);
+            }
+            refresh(&window, false);
+        }
+        Command::CreateWorkspace(name) => {
+            let profile = window.borrow().profile.clone();
+            let created = profile.lock().ok().and_then(|mut profile| {
+                let id = profile.create_workspace(&name)?;
+                flush(&mut profile);
+                Some(id)
+            });
+            if let Some(created) = created {
+                if let Some(chrome) = active_chrome(&window) {
+                    chrome.set_workspace_editor(false);
+                }
+                switch_workspace(&window, created);
+                refresh_profile_chrome(&profile);
+            }
+        }
+        Command::SwitchWorkspace(workspace) => switch_workspace(&window, workspace),
+        Command::WorkspaceByIndex(index) => {
+            let profile = window.borrow().profile.clone();
+            let id = profile.lock().ok().and_then(|profile| {
+                profile
+                    .data
+                    .workspaces
+                    .get(index)
+                    .map(|workspace| workspace.id)
+            });
+            if let Some(id) = id {
+                switch_workspace(&window, id);
+            }
+        }
         Command::NewTab => {
-            add_tab(&window, SavedTab::default(), true);
+            let workspace = active_workspace(&window);
+            add_tab(
+                &window,
+                SavedTab {
+                    workspace,
+                    ..SavedTab::default()
+                },
+                true,
+            );
             dispatch(id, Command::FocusAddress);
         }
         Command::CloseTab(tab) => close_tab(&window, tab.unwrap_or_else(|| active_id(&window))),
@@ -1378,16 +1536,19 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::NextTab(step) => {
+            let workspace = active_workspace(&window);
             let candidate = {
                 let state = window.borrow();
-                state
+                let local = state
                     .tabs
+                    .iter()
+                    .filter(|tab| tab.saved.workspace == workspace)
+                    .collect::<Vec<_>>();
+                local
                     .iter()
                     .position(|tab| tab.id == state.active)
                     .map(|index| {
-                        state.tabs
-                            [(index as i32 + step).rem_euclid(state.tabs.len() as i32) as usize]
-                            .id
+                        local[(index as i32 + step).rem_euclid(local.len() as i32) as usize].id
                     })
             };
             if let Some(candidate) = candidate {
@@ -1395,12 +1556,18 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::NumberTab(index) => {
+            let workspace = active_workspace(&window);
             let candidate = {
                 let state = window.borrow();
-                state
+                let mut local = state
                     .tabs
-                    .get(index.min(state.tabs.len().saturating_sub(1)))
-                    .map(|tab| tab.id)
+                    .iter()
+                    .filter(|tab| tab.saved.workspace == workspace);
+                if index == usize::MAX {
+                    local.next_back().map(|tab| tab.id)
+                } else {
+                    local.nth(index).map(|tab| tab.id)
+                }
             };
             if let Some(candidate) = candidate {
                 activate(&window, candidate);
@@ -1422,6 +1589,7 @@ fn dispatch(id: WindowId, command: Command) {
                     &window,
                     SavedTab {
                         url,
+                        workspace: active_workspace(&window),
                         ..SavedTab::default()
                     },
                     foreground,
@@ -1699,6 +1867,7 @@ fn dispatch(id: WindowId, command: Command) {
                     &window,
                     SavedTab {
                         url: format!("view-source:{url}"),
+                        workspace: active_workspace(&window),
                         ..SavedTab::default()
                     },
                     true,

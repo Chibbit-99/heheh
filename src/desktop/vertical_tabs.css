@@ -1,4 +1,5 @@
 body { display: block; height: 100vh; margin: 0; }
+.sidebar * { box-sizing: border-box; }
 .sidebar {
     box-sizing: border-box;
     display: flex;
@@ -40,3 +41,33 @@ body { display: block; height: 100vh; margin: 0; }
 .collapsed .title, .collapsed .row a.tab-close { display: none; }
 .collapsed .row a[role="tab"], .collapsed .new-tab { justify-content: center; padding: 0; }
 .collapsed .sidebar-footer { flex-direction: column; }
+
+.workspaces { display: flex; flex: 1; min-width: 0; align-items: center; gap: 2px; overflow-x: auto; scrollbar-width: none; }
+.workspaces a { flex: 0 0 auto; width: auto; min-width: 24px; font-size: var(--sc-text-xs); }
+.workspaces a.workspace-choice { gap: 6px; padding-inline: 7px; max-width: 92px; white-space: nowrap; overflow: hidden; }
+.workspace-dot { width: 6px; height: 6px; background: var(--sc-text-faint); border-radius: 50%; }
+.workspaces:has(.workspace-choice:nth-of-type(2)[aria-current]) a[aria-current="true"] {
+    background: var(--sc-surface);
+    box-shadow: inset 0 0 0 1px var(--sc-border);
+    color: var(--sc-text);
+}
+.collapsed .workspaces { flex: 0 0 auto; flex-direction: column; width: 100%; max-height: 150px; overflow-y: auto; }
+.workspace-editor {
+    display: flex; flex-direction: column; gap: 8px;
+    margin: auto 0 0;
+    padding: 10px;
+    color: var(--sc-text);
+    background: var(--sc-surface);
+    border: 1px solid var(--sc-border);
+    border-radius: var(--sc-radius-lg);
+    box-shadow: var(--sc-shadow-2);
+}
+.workspace-editor label { font-weight: 600; }
+.workspace-editor input { width: 100%; }
+.workspace-editor input, .workspace-editor button {
+    font: inherit; color: inherit; background: var(--sc-field);
+    padding: 6px 9px; border: 1px solid var(--sc-border); border-radius: var(--sc-radius-md);
+}
+.workspace-editor div { display: flex; justify-content: flex-end; align-items: center; gap: 9px; }
+.workspace-editor a { color: var(--sc-text-muted); text-decoration: none; }
+.workspace-editor button { cursor: pointer; }

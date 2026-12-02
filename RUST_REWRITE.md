@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **47 in progress**, and **455 pending**.
+This checklist tracks 514 files. **12 complete**, **49 in progress**, and **453 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -191,8 +191,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/components/Toolbar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Native navigation, address and library controls.
 - [ ] `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · Original vertical layout, collapse and expand, tab controls and search entry. Workspace controls, resize, groups and other sidebar tools are pending.
-- [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · Original vertical layout, collapse and expand, tab controls, search entry and basic workspaces. Resize, groups and other sidebar tools are pending.
+- [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · Personal workspace, new workspace and switching from the sidebar or Ctrl+Alt+number. Edit and Focus Mode controls are pending.
 - [ ] `apps/desktop/src/renderer/src/env.d.ts`
 - [ ] `apps/desktop/src/renderer/src/index.css`
 - [ ] `apps/desktop/src/renderer/src/internal/ColorPicker.tsx`
@@ -253,7 +253,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/overlay/SiteControls.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Keyboard and pointer selection of local suggestions.
 - [ ] `apps/desktop/src/renderer/src/overlay/TabSearch.tsx` → [`src/omnibox.rs`](src/omnibox.rs) — in progress · Search open tab titles and addresses from the sidebar. The original popup and page-text search are pending.
-- [ ] `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — shared scope · in progress · Creating named workspaces is wired to the profile. Rename, removal, scheduling, and Focus Mode are pending.
 - [ ] `apps/desktop/src/renderer/src/overlay/main.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/overlay.css`
 - [ ] `apps/desktop/src/renderer/src/shared/ChoiceList.tsx`
@@ -316,7 +316,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `e2e/audit.spec.ts` — shared scope
 - [ ] `e2e/autofill.spec.ts`
 - [ ] `e2e/briefs.spec.ts`
-- [ ] `e2e/browser.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, bookmarks, private windows, session restore and isolation of internal pages.
+- [ ] `e2e/browser.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, workspace creation and switching, bookmarks, private windows, session restore and isolation of internal pages.
 - [ ] `e2e/fixtures/action-extension/background.js`
 - [ ] `e2e/fixtures/action-extension/manifest.json`
 - [ ] `e2e/fixtures/action-extension/page.html`

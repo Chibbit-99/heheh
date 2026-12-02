@@ -1,8 +1,11 @@
-use std::{cell::RefCell, fmt::Write};
+use std::{
+    cell::{Cell, RefCell},
+    fmt::Write,
+};
 
 use base64::Engine;
 use cef::*;
-use scterra::navigation::is_new_tab;
+use scterra::{navigation::is_new_tab, profile::Workspace};
 use url::Url;
 
 use super::{Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue, pages, state};
@@ -12,6 +15,7 @@ const ACTION_HOST: &str = "sc-sidebar.invalid";
 pub struct SidebarView {
     pub view: BrowserView,
     markup: RefCell<String>,
+    pub editing: Cell<bool>,
 }
 
 impl SidebarView {
@@ -19,7 +23,7 @@ impl SidebarView {
         let css = pages::styles();
         let sidebar = include_str!("vertical_tabs.css");
         let html = format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'\"><style>{css}{sidebar}</style></head><body></body></html>"
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action https://sc-sidebar.invalid\"><style>{css}{sidebar}</style></head><body></body></html>"
         );
         let encoded = base64::engine::general_purpose::STANDARD.encode(html);
         let url = CefString::from(format!("data:text/html;base64,{encoded}").as_str());
@@ -36,11 +40,26 @@ impl SidebarView {
         Some(Self {
             view,
             markup: RefCell::new(String::new()),
+            editing: Cell::new(false),
         })
     }
 
-    pub fn update(&self, tabs: &[TabLabel], collapsed: bool, dark: bool) {
-        let markup = markup(tabs, collapsed, dark);
+    pub fn update(
+        &self,
+        tabs: &[TabLabel],
+        collapsed: bool,
+        dark: bool,
+        workspaces: &[Workspace],
+        active: u64,
+    ) {
+        let markup = markup(
+            tabs,
+            collapsed,
+            dark,
+            workspaces,
+            active,
+            self.editing.get(),
+        );
         if *self.markup.borrow() == markup {
             return;
         }
@@ -62,7 +81,9 @@ impl SidebarView {
         let Ok(html) = serde_json::to_string(&*self.markup.borrow()) else {
             return;
         };
-        let script = CefString::from(format!("document.body.innerHTML={html};").as_str());
+        let script = CefString::from(format!(
+            "{{ const previous = document.getElementById('workspace-name'); const draft = previous?.value ?? ''; const focused = document.activeElement === previous; document.body.innerHTML={html}; const editor = document.getElementById('workspace-name'); if (editor) {{ editor.value = draft; if (!previous || focused) editor.focus(); }} }}"
+        ).as_str());
         frame.execute_java_script(Some(&script), None, 0);
     }
 }
@@ -87,7 +108,14 @@ const EXPAND: &str =
 const PIN: &str = r#"<path d="M16 9V4l1-1H7l1 1v5c0 2-2 3-3 4v2h14v-2c-1-1-3-2-3-4zM12 15v7"/>"#;
 const LOADING: &str = r#"<path d="M21 12a9 9 0 1 1-9-9"/>"#;
 
-fn markup(tabs: &[TabLabel], collapsed: bool, dark: bool) -> String {
+fn markup(
+    tabs: &[TabLabel],
+    collapsed: bool,
+    dark: bool,
+    workspaces: &[Workspace],
+    active: u64,
+    editing: bool,
+) -> String {
     let theme = if dark { "dark" } else { "light" };
     let state = if collapsed { " collapsed" } else { "" };
     let mut result = format!(
@@ -129,11 +157,46 @@ fn markup(tabs: &[TabLabel], collapsed: bool, dark: bool) -> String {
     };
     let _ = write!(
         result,
-        "<a class=\"new-tab\" href=\"https://{ACTION_HOST}/new\" aria-label=\"New tab\" title=\"New tab\">{}<span class=\"title\">New tab</span></a></div><div class=\"sidebar-footer\"><a href=\"https://{ACTION_HOST}/search\" aria-label=\"Search tabs\" title=\"Search tabs (Ctrl+Shift+E)\">{}</a><a href=\"https://{ACTION_HOST}/collapse\" aria-label=\"{toggle_label}\" title=\"{toggle_label}\">{}</a></div></aside>",
+        "<a class=\"new-tab\" href=\"https://{ACTION_HOST}/new\" aria-label=\"New tab\" title=\"New tab\">{}<span class=\"title\">New tab</span></a></div>",
+        icon(PLUS)
+    );
+    if editing {
+        let _ = write!(
+            result,
+            "<form class=\"workspace-editor\" method=\"get\" action=\"https://{ACTION_HOST}/workspace-save\"><label for=\"workspace-name\">New workspace</label><input id=\"workspace-name\" name=\"name\" placeholder=\"Name\" maxlength=\"40\" required><div><a href=\"https://{ACTION_HOST}/workspace-cancel\">Cancel</a><button>Create</button></div></form>"
+        );
+    }
+    result.push_str(
+        "<div class=\"sidebar-footer\"><div class=\"workspaces\" aria-label=\"Workspaces\">",
+    );
+    let single = workspaces.len() == 1 && !collapsed;
+    for workspace in workspaces {
+        let name = pages::escape(&workspace.name);
+        let letter = workspace
+            .name
+            .chars()
+            .next()
+            .map_or_else(String::new, |letter| letter.to_uppercase().to_string());
+        let label = if single {
+            format!("<span class=\"workspace-dot\"></span>{name}")
+        } else {
+            pages::escape(&letter)
+        };
+        let pressed = workspace.id == active;
+        let id = workspace.id;
+        let _ = write!(
+            result,
+            "<a class=\"workspace-choice\" href=\"https://{ACTION_HOST}/workspace/{id}\" aria-label=\"{name}\" title=\"{name}\" aria-current=\"{pressed}\">{label}</a>"
+        );
+    }
+    let _ = write!(
+        result,
+        "<a href=\"https://{ACTION_HOST}/workspace-new\" aria-label=\"New workspace\" title=\"New workspace\">{}</a></div><a href=\"https://{ACTION_HOST}/search\" aria-label=\"Search tabs\" title=\"Search tabs (Ctrl+Shift+E)\">{}</a><a href=\"https://{ACTION_HOST}/collapse\" aria-label=\"{toggle_label}\" title=\"{toggle_label}\">{}</a></div></aside>",
         icon(PLUS),
         icon(SEARCH),
         icon(toggle)
     );
+
     result
 }
 
@@ -201,6 +264,10 @@ wrap_request_handler! {
                 Some("new") => Some(Command::NewTab),
                 Some("search") => Some(Command::SearchTabs),
                 Some("collapse") => Some(Command::CollapseSidebar),
+                Some("workspace") => path.next().and_then(|id| id.parse().ok()).map(Command::SwitchWorkspace),
+                Some("workspace-new") => Some(Command::EditWorkspace(true)),
+                Some("workspace-cancel") => Some(Command::EditWorkspace(false)),
+                Some("workspace-save") => Some(Command::CreateWorkspace(pages::parameter(&route, "name"))),
                 _ => None,
             };
             if let Some(command) = command {

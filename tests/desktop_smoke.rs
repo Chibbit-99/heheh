@@ -98,6 +98,7 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
+        "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
         _ => (
             "Rust browser smoke",
             format!(
@@ -215,6 +216,51 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     enter("sc://settings/");
     expect_title(&window, "Settings");
     xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Second smoke page");
+
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "85",
+        &footer,
+        "click",
+        "1",
+    ]);
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "65",
+        &(height - 115).to_string(),
+        "click",
+        "1",
+    ]);
+    xdotool(&["type", "--delay", "20", "Study"]);
+    xdotool(&["key", "Return"]);
+    let study = wait_for("named workspace saved", || {
+        read_profile(profile.path())?
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.name == "Study")
+            .map(|workspace| workspace.id)
+    });
+    expect_title(&window, "New tab");
+    let study_address = format!("{home}study");
+    enter(&study_address);
+    expect_title(&window, "Study smoke page");
+    let saved = read_profile(profile.path()).unwrap();
+    assert!(
+        saved.windows[0]
+            .tabs
+            .iter()
+            .any(|tab| tab.workspace == study && tab.url == study_address)
+    );
+    xdotool(&["key", "ctrl+alt+1"]);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "ctrl+alt+2"]);
+    expect_title(&window, "Study smoke page");
+    xdotool(&["key", "ctrl+alt+1"]);
     expect_title(&window, "Second smoke page");
 
     xdotool(&["key", "ctrl+shift+n"]);

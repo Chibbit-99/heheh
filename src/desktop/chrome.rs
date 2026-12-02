@@ -13,7 +13,7 @@ use super::vertical_tabs::SidebarView;
 use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
 use scterra::{
     native_theme::{DARK, LIGHT},
-    profile::{Bookmark, Settings},
+    profile::{Bookmark, Settings, Workspace},
 };
 
 const TOOLBAR: u32 = 0xfff9f9f9;
@@ -249,17 +249,36 @@ impl Chrome {
         }
     }
 
-    pub fn tabs(&self, id: WindowId, entries: &[TabLabel], vertical: bool, collapsed: bool) {
+    pub fn tabs(
+        &self,
+        id: WindowId,
+        entries: &[TabLabel],
+        vertical: bool,
+        collapsed: bool,
+        workspaces: &[Workspace],
+        active: u64,
+    ) {
         self.side.set_visible(i32::from(vertical));
         self.top.set_visible(i32::from(!vertical));
         if vertical {
+            let sidebar = self.sidebar.borrow();
+            let collapsed = collapsed
+                && !sidebar
+                    .as_ref()
+                    .is_some_and(|sidebar| sidebar.editing.get());
             self.sidebar_width.store(
                 if collapsed { 48 } else { SIDEBAR_WIDTH },
                 Ordering::Relaxed,
             );
             self.side.invalidate_layout();
-            if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-                sidebar.update(entries, collapsed, self.dark.get().unwrap_or(false));
+            if let Some(sidebar) = sidebar.as_ref() {
+                sidebar.update(
+                    entries,
+                    collapsed,
+                    self.dark.get().unwrap_or(false),
+                    workspaces,
+                    active,
+                );
             }
             self.root.layout();
             return;
@@ -326,6 +345,12 @@ impl Chrome {
             }
         }
         self.root.layout();
+    }
+
+    pub fn set_workspace_editor(&self, open: bool) {
+        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+            sidebar.editing.set(open);
+        }
     }
 
     pub fn paint_sidebar(&self) {

@@ -80,6 +80,7 @@ pub struct SavedTab {
     pub url: String,
     pub title: String,
     pub pinned: bool,
+    pub workspace: u64,
     pub zoom: f64,
 }
 
@@ -89,6 +90,7 @@ impl Default for SavedTab {
             url: NEW_TAB.into(),
             title: "New tab".into(),
             pinned: false,
+            workspace: 0,
             zoom: 0.0,
         }
     }
@@ -103,7 +105,22 @@ pub struct Session {
     pub size: Option<[i32; 2]>,
 }
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct Workspace {
+    pub id: u64,
+    pub name: String,
+}
+
+impl Default for Workspace {
+    fn default() -> Self {
+        Self {
+            id: 0,
+            name: "Personal".into(),
+        }
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Data {
     pub settings: Settings,
@@ -111,6 +128,20 @@ pub struct Data {
     pub history: Vec<Visit>,
     pub downloads: Vec<Download>,
     pub windows: Vec<Session>,
+    pub workspaces: Vec<Workspace>,
+}
+
+impl Default for Data {
+    fn default() -> Self {
+        Self {
+            settings: Settings::default(),
+            bookmarks: Vec::new(),
+            history: Vec::new(),
+            downloads: Vec::new(),
+            windows: Vec::new(),
+            workspaces: vec![Workspace::default()],
+        }
+    }
 }
 
 pub struct Profile {
@@ -222,6 +253,36 @@ impl Profile {
         self.changed();
     }
 
+    pub fn create_workspace(&mut self, name: &str) -> Option<u64> {
+        let name = name.trim();
+        if name.is_empty()
+            || name.chars().count() > 40
+            || name.chars().any(char::is_control)
+            || self.data.workspaces.len() >= 40
+            || self
+                .data
+                .workspaces
+                .iter()
+                .any(|workspace| workspace.name.eq_ignore_ascii_case(name))
+        {
+            return None;
+        }
+        let id = self
+            .data
+            .workspaces
+            .iter()
+            .map(|workspace| workspace.id)
+            .max()
+            .unwrap_or_default()
+            .checked_add(1)?;
+        self.data.workspaces.push(Workspace {
+            id,
+            name: name.into(),
+        });
+        self.changed();
+        Some(id)
+    }
+
     pub fn changed(&mut self) {
         self.dirty = true;
     }
@@ -250,11 +311,20 @@ impl Data {
                 download.status = DownloadStatus::Interrupted;
             }
         }
+        let mut ids = std::collections::HashSet::new();
+        self.workspaces
+            .retain(|workspace| !workspace.name.trim().is_empty() && ids.insert(workspace.id));
+        if ids.insert(0) {
+            self.workspaces.insert(0, Workspace::default());
+        }
         for session in &mut self.windows {
             session.tabs.truncate(MAX_TABS);
             for tab in &mut session.tabs {
                 if !openable(&tab.url) {
                     *tab = SavedTab::default();
+                }
+                if !ids.contains(&tab.workspace) {
+                    tab.workspace = 0;
                 }
                 if !(-5.0..=5.0).contains(&tab.zoom) {
                     tab.zoom = 0.0;
