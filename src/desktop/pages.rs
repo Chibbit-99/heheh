@@ -383,6 +383,11 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     data.settings.vertical_tabs,
                 ),
                 (
+                    "Complete addresses as you type",
+                    "address-autofill",
+                    data.settings.address_autofill,
+                ),
+                (
                     "Bookmarks bar",
                     "bookmarks-bar",
                     data.settings.bookmarks_bar,
@@ -464,6 +469,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         format!("<nav aria-label=\"Browser pages\">{nav}</nav>")
     };
     let css = styles();
+    let page_css = include_str!("pages.css");
     let status = if title == "Page unavailable" {
         404
     } else {
@@ -478,13 +484,13 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     (
         status,
         format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
             escape(section),
         ),
     )
 }
 
-fn styles() -> &'static str {
+pub fn styles() -> &'static str {
     static STYLES: OnceLock<String> = OnceLock::new();
     STYLES.get_or_init(|| {
         let design_tokens = include_str!("../../assets/tokens.css");
@@ -494,7 +500,6 @@ fn styles() -> &'static str {
             css.push_str(line);
             css.push('\n');
         }
-        css.push_str(include_str!("pages.css"));
         css
     })
 }

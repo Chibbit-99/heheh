@@ -93,7 +93,7 @@ wrap_display_handler! {
 }
 
 wrap_life_span_handler! {
-    struct LifespanEvents { window: WindowId, tab: TabId }
+    pub struct LifespanEvents { window: WindowId, tab: TabId }
 
     impl LifeSpanHandler {
         fn on_before_popup(
@@ -308,7 +308,7 @@ wrap_find_handler! {
                 && active_id(&window) == self.tab
                 && let Some(chrome) = active_chrome(&window)
             {
-                chrome.find_result(ordinal.max(0), count.max(0));
+                chrome.find_result(Some((ordinal.max(0), count.max(0))));
             }
         }
     }

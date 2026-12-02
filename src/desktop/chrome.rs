@@ -1,8 +1,16 @@
-use std::cell::{Cell, RefCell};
+use std::{
+    cell::{Cell, RefCell},
+    sync::{
+        Arc,
+        atomic::{AtomicI32, Ordering},
+    },
+};
 
 use cef::*;
 
-use super::{Command, TabId, WindowId, dispatch, enqueue, keyword_fill};
+use super::vertical_tabs::SidebarView;
+
+use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
 use scterra::{
     native_theme::{DARK, LIGHT},
     profile::{Bookmark, Settings},
@@ -10,7 +18,6 @@ use scterra::{
 
 const TOOLBAR: u32 = 0xfff9f9f9;
 const SURFACE: u32 = 0xfff9f9f9;
-const TAB_SELECTED: i32 = 50_000;
 const SIDEBAR_WIDTH: i32 = 240;
 const FONT: &str = "sans-serif, 13px";
 
@@ -22,8 +29,13 @@ pub struct Chrome {
     pub find: Textfield,
     find_bar: Panel,
     find_count: LabelButton,
+    match_case: LabelButton,
+    previous_match: LabelButton,
+    next_match: LabelButton,
     toolbar: Panel,
     side: Panel,
+    sidebar: RefCell<Option<SidebarView>>,
+    sidebar_width: Arc<AtomicI32>,
     top: Panel,
     bookmarks: Panel,
     suggestions: Panel,
@@ -77,26 +89,14 @@ impl Chrome {
             }))
             .expect("CEF toolbar layout");
         toolbar.set_background_color(TOOLBAR);
-        let back = button(id, "←", "Back (Alt+Left)", Command::Back, false);
-        let forward = button(id, "→", "Forward (Alt+Right)", Command::Forward, false);
-        let reload = button(id, "↻", "Reload (Ctrl+R)", Command::Reload(false), false);
+        let back = button(id, "←", "Back (Alt+Left)", Command::Back);
+        let forward = button(id, "→", "Forward (Alt+Right)", Command::Forward);
+        let reload = button(id, "↻", "Reload (Ctrl+R)", Command::Reload(false));
         let address = field(id, false, "Search or enter address");
-        let star = button(
-            id,
-            "☆",
-            "Bookmark this page (Ctrl+D)",
-            Command::Bookmark,
-            false,
-        );
-        let split = button(id, "◫", "Toggle split view", Command::Split, false);
-        let library = button(
-            id,
-            "▤",
-            "Open bookmarks",
-            Command::Page("sc://bookmarks/"),
-            false,
-        );
-        let config = button(id, "⋮", "Browser commands (Ctrl+K)", Command::Menu, false);
+        let star = button(id, "☆", "Bookmark this page (Ctrl+D)", Command::Bookmark);
+        let split = button(id, "◫", "Toggle split view", Command::Split);
+        let library = button(id, "▤", "Open bookmarks", Command::Page("sc://bookmarks/"));
+        let config = button(id, "⋮", "Browser commands (Ctrl+K)", Command::Menu);
         for child in [
             View::from(&back),
             View::from(&forward),
@@ -106,27 +106,14 @@ impl Chrome {
             View::from(&split),
             View::from(&library),
             View::from(&config),
-            View::from(&button(
-                id,
-                "–",
-                "Minimize window",
-                Command::Minimize,
-                false,
-            )),
+            View::from(&button(id, "–", "Minimize window", Command::Minimize)),
             View::from(&button(
                 id,
                 "□",
                 "Maximize or restore window",
                 Command::Maximize,
-                false,
             )),
-            View::from(&button(
-                id,
-                "×",
-                "Close window",
-                Command::CloseWindow,
-                false,
-            )),
+            View::from(&button(id, "×", "Close window", Command::CloseWindow)),
         ] {
             add(&toolbar, child);
         }
@@ -138,47 +125,48 @@ impl Chrome {
         suggestions.set_background_color(TOOLBAR);
 
         let (body, body_layout) = panel(true, 0, 0);
-        let side = panel_create(Some(&mut SidebarSize::new())).expect("CEF sidebar");
-        side.set_to_box_layout(Some(&BoxLayoutSettings {
-            cross_axis_alignment: AxisAlignment::STRETCH,
-            inside_border_insets: Insets {
-                top: 6,
-                right: 6,
-                bottom: 6,
-                left: 6,
-            },
-            ..Default::default()
-        }));
+        let sidebar_width = Arc::new(AtomicI32::new(SIDEBAR_WIDTH));
+        let side =
+            panel_create(Some(&mut SidebarSize::new(sidebar_width.clone()))).expect("CEF sidebar");
+        side.set_to_fill_layout();
         side.set_background_color(SURFACE);
         let (pages, _) = panel(true, 1, 0);
 
-        let (find_bar, find_layout) = panel(true, 4, 5);
+        let find_bar = panel_create(Some(&mut PanelSize::new(Size {
+            width: 0,
+            height: 36,
+        })))
+        .expect("CEF find bar");
+        find_bar.set_to_box_layout(Some(&BoxLayoutSettings {
+            horizontal: 1,
+            between_child_spacing: 4,
+            inside_border_insets: Insets {
+                top: 0,
+                right: 8,
+                bottom: 4,
+                left: 8,
+            },
+            main_axis_alignment: AxisAlignment::END,
+            cross_axis_alignment: AxisAlignment::STRETCH,
+            ..Default::default()
+        }));
         find_bar.set_background_color(TOOLBAR);
         let find = field(id, true, "Find in page");
-        let find_count = button(id, "", "Matches", Command::None, false);
+        let find_count = button(id, "", "Matches", Command::None);
         find_count.set_focusable(0);
+        let match_case = button(id, "Aa", "Match case", Command::FindMatchCase);
+        let previous_match = button(id, "⌃", "Previous match", Command::FindNext(false));
+        let next_match = button(id, "⌄", "Next match", Command::FindNext(true));
         for child in [
             View::from(&find),
+            View::from(&match_case),
             View::from(&find_count),
-            View::from(&button(
-                id,
-                "↑",
-                "Previous match",
-                Command::FindNext(false),
-                false,
-            )),
-            View::from(&button(
-                id,
-                "↓",
-                "Next match",
-                Command::FindNext(true),
-                false,
-            )),
-            View::from(&button(id, "×", "Close find", Command::CloseFind, false)),
+            View::from(&previous_match),
+            View::from(&next_match),
+            View::from(&button(id, "×", "Close find bar", Command::CloseFind)),
         ] {
             add(&find_bar, child);
         }
-        flex(&find_layout, View::from(&find), 1);
         find_bar.set_visible(0);
 
         add(&body, View::from(&side));
@@ -197,8 +185,13 @@ impl Chrome {
             find,
             find_bar,
             find_count,
+            match_case,
+            previous_match,
+            next_match,
             toolbar,
             side,
+            sidebar: RefCell::new(None),
+            sidebar_width,
             top,
             bookmarks,
             suggestions,
@@ -217,7 +210,6 @@ impl Chrome {
         use sys::cef_color_id_t::*;
         let colors = if dark { DARK } else { LIGHT };
         let surface = if dark { 0xff121212 } else { 0xffffffff };
-        let active = if dark { 0xff2a2a2a } else { 0xffededed };
         let muted = if dark { 0xff959595 } else { 0xff737373 };
         let border = if dark { 0xff2e2e2e } else { 0xffe4e4e4 };
         for (id, value) in [
@@ -235,7 +227,6 @@ impl Chrome {
         ] {
             window.set_theme_color(id as i32, value);
         }
-        window.set_theme_color(TAB_SELECTED, active);
         window.theme_changed();
         for panel in [
             &self.root,
@@ -250,42 +241,53 @@ impl Chrome {
         }
     }
 
-    pub fn tabs(&self, id: WindowId, entries: &[TabLabel], vertical: bool) {
-        let target = if vertical { &self.side } else { &self.top };
-        let hidden = if vertical { &self.top } else { &self.side };
-        hidden.set_visible(0);
-        target.set_visible(1);
-        target.remove_all_child_views();
-
-        let plus = button(id, "+ New tab", "New tab (Ctrl+T)", Command::NewTab, false);
-        let (entries_panel, layout) = panel(!vertical, 2, 0);
-        if vertical {
-            let scroll = scroll_view_create(None).expect("CEF scroll view");
-            scroll.set_background_color(self.side.background_color());
-            scroll.set_content_view(Some(&mut View::from(&entries_panel)));
-            add(target, View::from(&scroll));
-            if let Some(layout) = target
-                .get_layout()
-                .and_then(|layout| layout.as_box_layout())
-            {
-                flex(&layout, View::from(&scroll), 1);
-            }
+    fn selected_background(&self) -> u32 {
+        if self.dark.get().unwrap_or(false) {
+            0xff2a2a2a
         } else {
-            add(target, View::from(&plus));
-            add(target, View::from(&entries_panel));
-            if let Some(layout) = target
-                .get_layout()
-                .and_then(|layout| layout.as_box_layout())
-            {
-                flex(&layout, View::from(&entries_panel), 1);
-            }
+            0xffffffff
         }
+    }
 
-        let limit = if vertical { entries.len() } else { 10 };
+    pub fn tabs(&self, id: WindowId, entries: &[TabLabel], vertical: bool, collapsed: bool) {
+        self.side.set_visible(i32::from(vertical));
+        self.top.set_visible(i32::from(!vertical));
+        if vertical {
+            self.sidebar_width.store(
+                if collapsed { 48 } else { SIDEBAR_WIDTH },
+                Ordering::Relaxed,
+            );
+            self.side.invalidate_layout();
+            if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+                sidebar.update(entries, collapsed, self.dark.get().unwrap_or(false));
+            }
+            self.root.layout();
+            return;
+        }
+        self.top.remove_all_child_views();
+        add(
+            &self.top,
+            View::from(&button(
+                id,
+                "+ New tab",
+                "New tab (Ctrl+T)",
+                Command::NewTab,
+            )),
+        );
+        let (strip, layout) = panel(true, 2, 0);
+        add(&self.top, View::from(&strip));
+        if let Some(top_layout) = self
+            .top
+            .get_layout()
+            .and_then(|layout| layout.as_box_layout())
+        {
+            flex(&top_layout, View::from(&strip), 1);
+        }
+        let limit: usize = 10;
         let start = entries
             .iter()
             .position(|tab| tab.active)
-            .map_or(0, |index| index.saturating_sub(limit.saturating_sub(1)));
+            .map_or(0, |index| index.saturating_sub(limit - 1));
         for tab in entries.iter().skip(start).take(limit) {
             let state = if tab.loading {
                 "◌ "
@@ -296,14 +298,13 @@ impl Chrome {
             } else {
                 ""
             };
-            let title = truncate(&tab.title, if vertical { 21 } else { 12 });
+            let title = truncate(&tab.title, 12);
             let (row, row_layout) = panel(true, 2, 0);
             let main = button(
                 id,
                 &format!("{state}{title}"),
                 &format!("{} — {}", tab.title, tab.url),
                 Command::Activate(tab.id),
-                tab.active,
             );
             add(&row, View::from(&main));
             flex(&row_layout, View::from(&main), 1);
@@ -315,24 +316,22 @@ impl Chrome {
                         "×",
                         &format!("Close {}", tab.title),
                         Command::CloseTab(Some(tab.id)),
-                        false,
                     )),
                 );
             }
-            add(&entries_panel, View::from(&row));
-            if !vertical {
-                flex(&layout, View::from(&row), 1);
+            add(&strip, View::from(&row));
+            flex(&layout, View::from(&row), 1);
+            if tab.active {
+                row.set_background_color(self.selected_background());
             }
         }
-        if vertical {
-            add(&entries_panel, View::from(&plus));
-            let height = entries_panel.preferred_size().height;
-            entries_panel.set_size(Some(&Size {
-                width: SIDEBAR_WIDTH - 20,
-                height,
-            }));
-        }
         self.root.layout();
+    }
+
+    pub fn paint_sidebar(&self) {
+        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+            sidebar.paint();
+        }
     }
 
     pub fn bookmarks(&self, id: WindowId, settings: &Settings, entries: &[Bookmark]) {
@@ -349,13 +348,7 @@ impl Chrome {
                 let action = Command::Go(bookmark.url.clone());
                 add(
                     &self.bookmarks,
-                    View::from(&button(
-                        id,
-                        &truncate(title, 18),
-                        &bookmark.url,
-                        action,
-                        false,
-                    )),
+                    View::from(&button(id, &truncate(title, 18), &bookmark.url, action)),
                 );
             }
         }
@@ -396,21 +389,46 @@ impl Chrome {
         if visible {
             self.find.request_focus();
             self.find.select_all(0);
+        } else {
+            self.find_result(None);
         }
     }
 
-    pub fn find_result(&self, position: i32, total: i32) {
-        let message = if total == 0 {
-            "0 matches".to_owned()
+    pub fn set_match_case(&self, enabled: bool) {
+        let background = if enabled {
+            self.selected_background()
         } else {
-            format!("{position} of {total}")
+            self.find_bar.background_color()
+        };
+        self.match_case.set_background_color(background);
+        self.match_case
+            .set_accessible_name(Some(&CefString::from(if enabled {
+                "Match case on"
+            } else {
+                "Match case off"
+            })));
+    }
+
+    pub fn find_result(&self, counts: Option<(i32, i32)>) {
+        let message = match counts {
+            Some((_, 0)) => "No matches".into(),
+            Some((position, total)) => format!("{position} of {total}"),
+            None => String::new(),
         };
         self.find_count
             .set_text(Some(&CefString::from(message.as_str())));
+        let can_move = i32::from(!matches!(counts, Some((_, 0))));
+        self.previous_match.set_enabled(can_move);
+        self.next_match.set_enabled(can_move);
         self.root.layout();
     }
 
-    pub fn attach_suggestions(&self, window: &Window) {
+    pub fn attach(&self, window: &Window, id: WindowId, context: &mut RequestContext) {
+        if let Some(sidebar) = SidebarView::create(id, context) {
+            let view = sidebar.view.clone();
+            self.sidebar.replace(Some(sidebar));
+            add(&self.side, View::from(&view));
+        }
         let overlay = window.add_overlay_view(
             Some(&mut View::from(&self.suggestions)),
             DockingMode::CUSTOM,
@@ -456,16 +474,11 @@ impl Chrome {
                     truncate(&row.detail, 75)
                 )
             };
-            add(
-                &self.suggestions,
-                View::from(&button(
-                    id,
-                    &title,
-                    &row.detail,
-                    row.action.clone(),
-                    selected == Some(index),
-                )),
-            );
+            let choice = button(id, &title, &row.detail, row.action.clone());
+            add(&self.suggestions, View::from(&choice));
+            if selected == Some(index) {
+                choice.set_background_color(self.selected_background());
+            }
         }
         if let Some(overlay) = self.suggestion_overlay.borrow().as_ref() {
             overlay.set_visible(i32::from(!entries.is_empty()));
@@ -514,15 +527,9 @@ pub fn flex(layout: &BoxLayout, mut view: View, weight: i32) {
     layout.set_flex_for_view(Some(&mut view), weight);
 }
 
-fn button(
-    id: WindowId,
-    title: &str,
-    tooltip: &str,
-    action: Command,
-    selected: bool,
-) -> LabelButton {
+fn button(id: WindowId, title: &str, tooltip: &str, action: Command) -> LabelButton {
     let button = label_button_create(
-        Some(&mut ButtonAction::new(id, action, selected)),
+        Some(&mut ButtonAction::new(id, action)),
         Some(&CefString::from(title)),
     )
     .expect("CEF button");
@@ -533,7 +540,8 @@ fn button(
 }
 
 fn field(id: WindowId, find: bool, placeholder: &str) -> Textfield {
-    let result = textfield_create(Some(&mut FieldEvents::new(id, find))).expect("CEF text field");
+    let result = textfield_create(Some(&mut FieldEvents::new(id, find, Cell::new(false))))
+        .expect("CEF text field");
     result.set_accessible_name(Some(&CefString::from(placeholder)));
     result.set_placeholder_text(Some(&CefString::from(placeholder)));
     result.set_font_list(Some(&CefString::from(FONT)));
@@ -541,14 +549,8 @@ fn field(id: WindowId, find: bool, placeholder: &str) -> Textfield {
 }
 
 wrap_button_delegate! {
-    struct ButtonAction { id: WindowId, action: Command, selected: bool }
-    impl ViewDelegate {
-        fn on_theme_changed(&self, view: Option<&mut View>) {
-            if self.selected && let Some(view) = view {
-                view.set_background_color(view.theme_color(TAB_SELECTED));
-            }
-        }
-    }
+    struct ButtonAction { id: WindowId, action: Command }
+    impl ViewDelegate {}
     impl ButtonDelegate {
         fn on_button_pressed(&self, _button: Option<&mut Button>) {
             enqueue(self.id, self.action.clone());
@@ -557,8 +559,12 @@ wrap_button_delegate! {
 }
 
 wrap_textfield_delegate! {
-    struct FieldEvents { id: WindowId, find: bool }
+    struct FieldEvents { id: WindowId, find: bool, typed_letter: Cell<bool> }
     impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: if self.find { 240 } else { 120 }, height: 32 }
+        }
+
         fn on_blur(&self, _view: Option<&mut View>) {
             if !self.find {
                 enqueue(self.id, Command::HideSuggestions);
@@ -571,7 +577,10 @@ wrap_textfield_delegate! {
             if !matches!(event.type_, KeyEventType::KEYDOWN | KeyEventType::RAWKEYDOWN) {
                 return 0;
             }
-            let action = match (self.find, event.windows_key_code) {
+            let key = event.windows_key_code;
+            let plain = event.modifiers & (4 | 8 | 128) == 0;
+            self.typed_letter.set(plain && matches!(key, 48..=90 | 186..=192 | 219..=222));
+            let action = match (self.find, key) {
                 (true, 13) => Command::FindNext(event.modifiers & 2 == 0),
                 (true, 27) => Command::CloseFind,
                 (false, 13) => Command::AddressEnter(CefString::from(&field.text()).to_string(), event.modifiers & 4 != 0),
@@ -580,6 +589,7 @@ wrap_textfield_delegate! {
                     let Some(fill) = keyword_fill(self.id, &text) else { return 0 };
                     Command::FillAddress(fill)
                 }
+                (false, 35 | 39) if event.modifiers & 2 == 0 && has_autofill(self.id) => Command::AcceptAutofill,
                 (false, 27) => Command::CancelAddressEdit,
                 (false, 38) => Command::SuggestStep(-1),
                 (false, 40) => Command::SuggestStep(1),
@@ -592,7 +602,10 @@ wrap_textfield_delegate! {
         fn on_after_user_action(&self, field: Option<&mut Textfield>) {
             if let Some(field) = field {
                 let text = CefString::from(&field.text()).to_string();
-                let action = if self.find { Command::Find(text) } else { Command::Suggest(text) };
+                let selection = field.selected_range();
+                let at_end = selection.from == selection.to && selection.to as usize == text.encode_utf16().count();
+                let complete = self.typed_letter.replace(false) && at_end;
+                let action = if self.find { Command::Find(text) } else { Command::Suggest(text, complete) };
                 dispatch(self.id, action);
             }
         }
@@ -600,10 +613,10 @@ wrap_textfield_delegate! {
 }
 
 wrap_panel_delegate! {
-    struct SidebarSize {}
+    struct SidebarSize { width: Arc<AtomicI32> }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: SIDEBAR_WIDTH, height: 200 }
+            Size { width: self.width.load(Ordering::Relaxed), height: 200 }
         }
     }
     impl PanelDelegate {}

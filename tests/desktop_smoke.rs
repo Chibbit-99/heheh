@@ -175,8 +175,43 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .any(|entry| entry.url == second)
             .then_some(())
     });
+    enter("127");
+    expect_title(&window, "Rust browser smoke");
+    xdotool(&["key", "alt+Left"]);
+    expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+t"]);
     expect_title(&window, "New tab");
+    let height = read_profile(profile.path()).unwrap().windows[0]
+        .size
+        .unwrap()[1];
+    let footer = (height - 22).to_string();
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "221",
+        &footer,
+        "click",
+        "1",
+    ]);
+    wait_for("sidebar collapsed", || {
+        read_profile(profile.path())?
+            .settings
+            .sidebar_collapsed
+            .then_some(())
+    });
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "23",
+        &footer,
+        "click",
+        "1",
+    ]);
+    wait_for("sidebar expanded", || {
+        (!read_profile(profile.path())?.settings.sidebar_collapsed).then_some(())
+    });
     enter("sc://settings/");
     expect_title(&window, "Settings");
     xdotool(&["key", "ctrl+w"]);

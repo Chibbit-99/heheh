@@ -1,0 +1,42 @@
+body { display: block; height: 100vh; margin: 0; }
+.sidebar {
+    box-sizing: border-box;
+    display: flex;
+    flex-direction: column;
+    gap: 4px;
+    height: 100%;
+    padding: 6px;
+    overflow: hidden;
+    color: var(--sc-text);
+    background: var(--sc-bg);
+    border-right: 1px solid var(--sc-border);
+    font: var(--sc-text-sm)/var(--sc-leading-normal) var(--sc-font-sans);
+    user-select: none;
+}
+.tab-list { min-height: 0; flex: 1; display: flex; flex-direction: column; gap: 1px; overflow-y: auto; scrollbar-width: thin; }
+.row { display: flex; align-items: center; height: 32px; flex-shrink: 0; border-radius: var(--sc-radius-md); }
+.row[data-selected="true"] { background: var(--sc-surface); box-shadow: inset 0 0 0 1px var(--sc-border); font-weight: 500; }
+.row.split:not([data-selected="true"]) { background: var(--sc-surface-hover); }
+.row a, .new-tab, .sidebar-footer a {
+    display: flex;
+    align-items: center;
+    text-decoration: none;
+    color: var(--sc-text-muted);
+    border-radius: var(--sc-radius-md);
+}
+.row a[role="tab"], .new-tab { gap: 8px; min-width: 0; height: 32px; padding-inline: 8px; flex: 1; }
+.new-tab { flex: 0 0 32px; }
+.row a[aria-selected="true"] { color: var(--sc-text); }
+.row:not([data-selected="true"]):hover, .new-tab:hover, .sidebar-footer a:hover { background: var(--sc-surface-hover); }
+.title { min-width: 0; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.sidebar svg { display: block; width: 14px; height: 14px; flex-shrink: 0; color: inherit; }
+.row a .title { flex: 1; }
+.row .tab-close { width: 24px; height: 24px; margin-right: 2px; justify-content: center; visibility: hidden; }
+.row .tab-close svg { width: 12px; height: 12px; }
+.row:hover .tab-close, .row:focus-within .tab-close, .row[data-selected="true"] .tab-close { visibility: visible; }
+.row .tab-close:hover { background: var(--sc-surface-active); }
+.sidebar-footer { display: flex; justify-content: flex-end; align-items: center; gap: 2px; border-top: 1px solid var(--sc-border); padding-top: 4px; }
+.sidebar-footer a { width: 24px; height: 32px; justify-content: center; }
+.collapsed .title, .collapsed .row a.tab-close { display: none; }
+.collapsed .row a[role="tab"], .collapsed .new-tab { justify-content: center; padding: 0; }
+.collapsed .sidebar-footer { flex-direction: column; }

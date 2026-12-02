@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **45 in progress**, and **457 pending**.
+This checklist tracks 514 files. **12 complete**, **47 in progress**, and **455 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -179,19 +179,19 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Toggleable bar with saved bookmark links.
 - [ ] `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/Favicon.tsx` — shared scope
-- [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Native find field, match count and navigation.
+- [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Top-right find field, match case, count and previous or next match. Opening the find bar from page-text tab search is pending.
 - [ ] `apps/desktop/src/renderer/src/components/NowPlaying.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Address entry and an anchored overlay with calculator and scoped suggestions. Inline autofill is implemented in the shared Rust module and still needs desktop wiring.
+- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Address entry, inline completion and an anchored overlay with calculator and scoped suggestions. Remote suggestions and assistant integration are pending.
 - [ ] `apps/desktop/src/renderer/src/components/PageSlot.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Chromium views hosted in the browser shell.
 - [ ] `apps/desktop/src/renderer/src/components/SidebarSites.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/SidebarTimer.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/Tab.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Selectable tabs with loading and pin indicators.
+- [ ] `apps/desktop/src/renderer/src/components/Tab.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · The vertical row uses the original controls, type, icons and active state. Horizontal layout, tab drag, site icons and groups are pending.
 - [ ] `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/TabStrip.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Horizontal tab strip.
 - [ ] `apps/desktop/src/renderer/src/components/Toolbar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Native navigation, address and library controls.
 - [ ] `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Scrollable vertical tab list.
+- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · Original vertical layout, collapse and expand, tab controls and search entry. Workspace controls, resize, groups and other sidebar tools are pending.
 - [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx`
 - [ ] `apps/desktop/src/renderer/src/env.d.ts`
 - [ ] `apps/desktop/src/renderer/src/index.css`
@@ -252,7 +252,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/overlay/PasswordSuggest.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/SiteControls.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Keyboard and pointer selection of local suggestions.
-- [ ] `apps/desktop/src/renderer/src/overlay/TabSearch.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/TabSearch.tsx` → [`src/omnibox.rs`](src/omnibox.rs) — in progress · Search open tab titles and addresses from the sidebar. The original popup and page-text search are pending.
 - [ ] `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/overlay/main.tsx`
 - [ ] `apps/desktop/src/renderer/src/overlay/overlay.css`
@@ -276,7 +276,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/pastedPicture.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/speak.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/stopNotes.ts`
-- [ ] `apps/desktop/src/renderer/src/shared/useAutofill.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/useAutofill.ts` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Inline completion, Enter acceptance and continued typing pass the desktop smoke test. IME and edit-edge cases still need comparison.
 - [ ] `apps/desktop/src/renderer/src/state/app.ts`
 - [ ] `apps/desktop/src/renderer/src/state/assistant.ts` — shared scope
 - [ ] `apps/desktop/src/renderer/src/state/files.ts`
@@ -316,7 +316,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `e2e/audit.spec.ts` — shared scope
 - [ ] `e2e/autofill.spec.ts`
 - [ ] `e2e/briefs.spec.ts`
-- [ ] `e2e/browser.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers navigation, tabs, bookmarks, private windows, session restore and isolation of internal pages.
+- [ ] `e2e/browser.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, bookmarks, private windows, session restore and isolation of internal pages.
 - [ ] `e2e/fixtures/action-extension/background.js`
 - [ ] `e2e/fixtures/action-extension/manifest.json`
 - [ ] `e2e/fixtures/action-extension/page.html`
@@ -335,7 +335,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `e2e/hidden.sh`
 - [ ] `e2e/menus-capture.spec.ts` — shared scope
 - [ ] `e2e/newtab.spec.ts`
-- [ ] `e2e/omnibox.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers address entry and history. Suggestion behaviors still need dedicated comparisons.
+- [ ] `e2e/omnibox.spec.ts` → [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) — in progress · Linux desktop smoke covers address entry, inline completion and scoped history. Network suggestions are pending.
 - [ ] `e2e/performance.spec.ts`
 - [ ] `e2e/phase10.spec.ts` — shared scope
 - [ ] `e2e/phase3.spec.ts`

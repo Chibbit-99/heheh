@@ -1,6 +1,7 @@
 mod chrome;
 mod client;
 mod pages;
+mod vertical_tabs;
 
 use std::{
     cell::RefCell,
@@ -19,7 +20,7 @@ use scterra::{
         NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
         is_new_tab, is_web, openable, resolve,
     },
-    omnibox::{self, Action, OpenTab, Options},
+    omnibox::{self, Action, Autofill, OpenTab, Options},
     profile::{Profile, SavedTab, Session},
 };
 use url::Url;
@@ -49,6 +50,8 @@ struct Application {
 enum Command {
     None,
     NewTab,
+    CollapseSidebar,
+    SearchTabs,
     CloseTab(Option<TabId>),
     Activate(TabId),
     Reopen,
@@ -63,9 +66,10 @@ enum Command {
     AddressEnter(String, bool),
     CopyCalculation(String),
     FillAddress(String),
+    AcceptAutofill,
     FocusAddress,
     CancelAddressEdit,
-    Suggest(String),
+    Suggest(String, bool),
     SuggestStep(i32),
     HideSuggestions,
     Back,
@@ -78,6 +82,7 @@ enum Command {
     Quit,
     Fullscreen,
     StartFind,
+    FindMatchCase,
     Find(String),
     FindNext(bool),
     CloseFind,
@@ -119,7 +124,9 @@ struct WindowState {
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
+    autofill: Option<Autofill>,
     find_query: String,
+    find_match_case: bool,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -328,7 +335,9 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
+        autofill: None,
         find_query: String::new(),
+        find_match_case: false,
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -361,6 +370,7 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
 
 const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'T' as i32, false, true, false, Command::NewTab),
+    (b'E' as i32, true, true, false, Command::SearchTabs),
     (b'T' as i32, true, true, false, Command::Reopen),
     (b'W' as i32, false, true, false, Command::CloseTab(None)),
     (b'W' as i32, true, true, false, Command::CloseWindow),
@@ -477,7 +487,8 @@ wrap_window_delegate! {
             }
             window.set_to_fill_layout();
             chrome::add(window, View::from(&chrome.root));
-            chrome.attach_suggestions(window);
+            let mut context = state.borrow().context.clone();
+            chrome.attach(window, self.id, &mut context);
             set_drag_area(window);
             if let Some(mut icon) = image_create() {
                 icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
@@ -751,9 +762,10 @@ fn refresh(window: &BrowserWindow, location: bool) {
             state.private,
         )
     };
-    let Some((vertical, bookmarked)) = profile.lock().ok().map(|profile| {
+    let Some((vertical, collapsed, bookmarked)) = profile.lock().ok().map(|profile| {
         (
             profile.data.settings.vertical_tabs,
+            profile.data.settings.sidebar_collapsed,
             profile
                 .data
                 .bookmarks
@@ -777,7 +789,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
         loading,
         bookmarked,
     );
-    chrome.tabs(id, &labels, vertical);
+    chrome.tabs(id, &labels, vertical, collapsed);
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         let name = if private {
             "scTerra · Private"
@@ -856,8 +868,17 @@ fn focus_page(window: &BrowserWindow) {
 }
 
 fn activate(window: &BrowserWindow, id: TabId) {
+    if active_id(window) != id {
+        if let Some(host) = browser(window).and_then(|browser| browser.host()) {
+            host.stop_finding(1);
+        }
+        if let Some(chrome) = active_chrome(window) {
+            chrome.show_find(false);
+        }
+    }
     {
         let mut state = window.borrow_mut();
+        state.autofill = None;
         if !state.tabs.iter().any(|tab| tab.id == id) {
             return;
         }
@@ -1045,16 +1066,16 @@ fn set_suggestions(window: &BrowserWindow, suggestions: Vec<Suggestion>, selecti
     }
 }
 
-fn suggest(window: &BrowserWindow, input: &str) {
+fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
     let (scope, query) = omnibox::scope_from_input(input)
         .map_or((None, input), |(scope, query)| (Some(scope), query));
     let needle = query.trim().to_lowercase();
-    let rows = {
+    let (rows, autofill) = {
         let state = window.borrow();
         let Ok(profile) = state.profile.lock() else {
             return;
         };
-        let history = profile
+        let mut history = profile
             .data
             .history
             .iter()
@@ -1064,6 +1085,9 @@ fn suggest(window: &BrowserWindow, input: &str) {
                         || visit.title.to_lowercase().contains(&needle))
             })
             .collect::<Vec<_>>();
+        let mut autofill_visits = history.clone();
+        autofill_visits.sort_by_key(|visit| std::cmp::Reverse((visit.count, visit.last_ms)));
+        history.truncate(100);
         let tabs = state
             .tabs
             .iter()
@@ -1079,7 +1103,19 @@ fn suggest(window: &BrowserWindow, input: &str) {
             .find(|(_, url)| *url == template)
             .map_or("the web", |(name, _)| *name);
         let keywords = scterra::navigation::default_search_keywords();
-        omnibox::build_suggestions(
+        let autofill = if complete && scope.is_none() && profile.data.settings.address_autofill {
+            let urls = profile
+                .data
+                .bookmarks
+                .iter()
+                .map(|item| item.url.as_str())
+                .chain(autofill_visits.iter().map(|item| item.url.as_str()))
+                .chain(tabs.iter().map(|tab| tab.url));
+            omnibox::inline_autofill(input, urls)
+        } else {
+            None
+        };
+        let rows = omnibox::build_suggestions(
             query,
             &Options {
                 history: &history,
@@ -1089,6 +1125,7 @@ fn suggest(window: &BrowserWindow, input: &str) {
                 engine: (name, template),
                 scope,
                 keywords: &keywords,
+                autofill: autofill.as_ref(),
                 ..Options::default()
             },
         )
@@ -1114,9 +1151,27 @@ fn suggest(window: &BrowserWindow, input: &str) {
                 action,
             })
         })
-        .collect()
+        .collect();
+        (rows, autofill)
     };
+    if let Some(fill) = &autofill
+        && let Some(chrome) = active_chrome(window)
+        && chrome.address.has_focus() != 0
+    {
+        chrome
+            .address
+            .set_text(Some(&CefString::from(fill.text.as_str())));
+        chrome.address.select_range(Some(&Range {
+            from: input.encode_utf16().count() as u32,
+            to: fill.text.encode_utf16().count() as u32,
+        }));
+    }
+    window.borrow_mut().autofill = autofill;
     set_suggestions(window, rows, None);
+}
+
+fn has_autofill(id: WindowId) -> bool {
+    state(id).is_some_and(|window| window.borrow().autofill.is_some())
 }
 
 fn keyword_fill(window: WindowId, input: &str) -> Option<String> {
@@ -1193,9 +1248,11 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
         let settings = &mut profile.data.settings;
         match setting {
             "vertical-tabs" => settings.vertical_tabs = !settings.vertical_tabs,
+            "sidebar-collapsed" => settings.sidebar_collapsed = !settings.sidebar_collapsed,
             "bookmarks-bar" => settings.bookmarks_bar = !settings.bookmarks_bar,
             "restore-session" => settings.restore_session = !settings.restore_session,
             "strip-tracking" => settings.strip_tracking = !settings.strip_tracking,
+            "address-autofill" => settings.address_autofill = !settings.address_autofill,
             _ => return,
         }
         profile.changed();
@@ -1279,24 +1336,23 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
     load_tab(window, id, &format!("sc://{section}/"));
 }
 
-fn find(window: &BrowserWindow, text: &str, forward: bool) {
-    let next = {
+fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {
+    let match_case = {
         let mut state = window.borrow_mut();
-        let next = state.find_query == text;
-        state.find_query = text.to_owned();
-        next
+        state.find_query = text.into();
+        state.find_match_case
     };
     if let Some(host) = browser(window).and_then(|browser| browser.host()) {
         if text.is_empty() {
             host.stop_finding(1);
             if let Some(chrome) = active_chrome(window) {
-                chrome.find_result(0, 0);
+                chrome.find_result(None);
             }
         } else {
             host.find(
                 Some(&CefString::from(text)),
                 i32::from(forward),
-                0,
+                i32::from(match_case),
                 i32::from(next),
             );
         }
@@ -1307,6 +1363,8 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
+        Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
+        Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::NewTab => {
             add_tab(&window, SavedTab::default(), true);
             dispatch(id, Command::FocusAddress);
@@ -1391,6 +1449,7 @@ fn dispatch(id: WindowId, command: Command) {
         }
         Command::Page(url) => navigate(&window, url),
         Command::AddressEnter(raw, complete) => {
+            let autofill = window.borrow_mut().autofill.take();
             let completed = complete.then(|| omnibox::complete_domain(&raw)).flatten();
             let selected = {
                 let state = window.borrow();
@@ -1404,6 +1463,8 @@ fn dispatch(id: WindowId, command: Command) {
             } else if let Some(selected) = selected {
                 set_suggestions(&window, Vec::new(), None);
                 dispatch(id, selected);
+            } else if let Some(autofill) = autofill.filter(|fill| fill.text == raw) {
+                navigate(&window, &autofill.url);
             } else if omnibox::scope_from_input(&raw).is_some() || raw.starts_with('@') {
                 let suggested = window
                     .borrow()
@@ -1441,7 +1502,13 @@ fn dispatch(id: WindowId, command: Command) {
                     .address
                     .select_range(Some(&Range { from: end, to: end }));
                 chrome.address.request_focus();
-                suggest(&window, &text);
+                suggest(&window, &text, false);
+            }
+        }
+        Command::AcceptAutofill => {
+            let autofill = window.borrow_mut().autofill.take();
+            if let Some(autofill) = autofill {
+                dispatch(id, Command::FillAddress(autofill.text));
             }
         }
         Command::FocusAddress => {
@@ -1451,11 +1518,12 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::CancelAddressEdit => {
+            window.borrow_mut().autofill.take();
             set_suggestions(&window, Vec::new(), None);
             refresh(&window, true);
             focus_page(&window);
         }
-        Command::Suggest(query) => suggest(&window, &query),
+        Command::Suggest(query, complete) => suggest(&window, &query, complete),
         Command::SuggestStep(step) => {
             let (entries, selection) = {
                 let state = window.borrow();
@@ -1473,7 +1541,10 @@ fn dispatch(id: WindowId, command: Command) {
             };
             set_suggestions(&window, entries, selection);
         }
-        Command::HideSuggestions => set_suggestions(&window, Vec::new(), None),
+        Command::HideSuggestions => {
+            window.borrow_mut().autofill.take();
+            set_suggestions(&window, Vec::new(), None);
+        }
         Command::Back => {
             if let Some(browser) = browser(&window) {
                 browser.go_back();
@@ -1548,15 +1619,29 @@ fn dispatch(id: WindowId, command: Command) {
                 chrome.show_find(true);
             }
         }
-        Command::Find(query) => find(&window, &query, true),
+        Command::FindMatchCase => {
+            let (enabled, query) = {
+                let mut state = window.borrow_mut();
+                state.find_match_case = !state.find_match_case;
+                (state.find_match_case, state.find_query.clone())
+            };
+            if let Some(chrome) = active_chrome(&window) {
+                chrome.set_match_case(enabled);
+                chrome.find.request_focus();
+            }
+            find(&window, &query, true, false);
+        }
+        Command::Find(query) => find(&window, &query, true, false),
         Command::FindNext(forward) => {
             let query = active_chrome(&window).map_or_else(String::new, |chrome| {
                 CefString::from(&chrome.find.text()).to_string()
             });
-            find(&window, &query, forward);
+            find(&window, &query, forward, true);
         }
         Command::CloseFind => {
-            find(&window, "", true);
+            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
+                host.stop_finding(1);
+            }
             if let Some(chrome) = active_chrome(&window) {
                 chrome.show_find(false);
             }

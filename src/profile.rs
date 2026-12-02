@@ -17,8 +17,10 @@ const MAX_TABS: usize = 200;
 #[serde(default)]
 pub struct Settings {
     pub search_template: String,
+    pub address_autofill: bool,
     pub theme: Theme,
     pub vertical_tabs: bool,
+    pub sidebar_collapsed: bool,
     pub bookmarks_bar: bool,
     pub restore_session: bool,
     pub strip_tracking: bool,
@@ -28,8 +30,10 @@ impl Default for Settings {
     fn default() -> Self {
         Self {
             search_template: SEARCH_ENGINES[0].1.into(),
+            address_autofill: true,
             theme: Theme::System,
             vertical_tabs: true,
+            sidebar_collapsed: false,
             bookmarks_bar: true,
             restore_session: true,
             strip_tracking: true,
