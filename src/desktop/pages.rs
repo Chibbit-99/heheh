@@ -194,30 +194,77 @@ fn page_rows(items: impl Iterator<Item = (String, String, String)>, empty: &str)
     }
 }
 
+pub fn clock_text() -> (String, String) {
+    let now = jiff::Zoned::now();
+    (
+        now.strftime("%-I:%M %p").to_string(),
+        now.strftime("%A, %B %-d").to_string(),
+    )
+}
+
+fn newtab_shortcuts(data: &Data) -> String {
+    let mut visits = data.history.iter().collect::<Vec<_>>();
+    visits.sort_by_key(|visit| std::cmp::Reverse((visit.count, visit.last_ms)));
+    let mut hosts = std::collections::HashSet::new();
+    let mut shortcuts = String::new();
+    for visit in visits {
+        let Ok(url) = Url::parse(&visit.url) else {
+            continue;
+        };
+        let Some(host) = url.host_str() else { continue };
+        if !is_web(&visit.url) || !hosts.insert(host.to_owned()) {
+            continue;
+        }
+        let label = if visit.title.is_empty() {
+            host
+        } else {
+            &visit.title
+        };
+        let initials = label
+            .chars()
+            .next()
+            .map_or_else(String::new, |first| first.to_uppercase().to_string());
+        let _ = write!(
+            shortcuts,
+            "<a href=\"{}\" title=\"{}\"><span aria-hidden=\"true\">{}</span><small>{}</small></a>",
+            escape(&visit.url),
+            escape(label),
+            escape(&initials),
+            escape(label)
+        );
+        if hosts.len() >= 12 {
+            break;
+        }
+    }
+    if shortcuts.is_empty() {
+        String::new()
+    } else {
+        format!(
+            "<section aria-label=\"Shortcuts\" class=\"top-sites\"><h2>Shortcuts</h2><div>{shortcuts}</div></section>"
+        )
+    }
+}
+
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     let section = url.host_str().unwrap_or_default();
     let query = parameter(url, "q");
     let needle = query.trim().to_lowercase();
     let (title, content) = match section {
         "newtab" => {
-            let mut shortcuts = String::new();
-            for bookmark in data
-                .bookmarks
-                .iter()
-                .filter(|bookmark| is_web(&bookmark.url))
-                .take(10)
-            {
-                let label = if bookmark.title.is_empty() {
-                    &bookmark.url
-                } else {
-                    &bookmark.title
-                };
-                shortcuts.push_str(&link(&bookmark.url, label));
-            }
             let intro = if private {
-                "<p>Browsing history stays off in this window.</p>"
+                "<p>This window is private. When it closes, its history, cookies and site data are deleted. Downloads stay, and websites and your network can still see what you do.</p>"
             } else {
                 ""
+            };
+            let (time, date) = clock_text();
+            let clock = format!(
+                "<div role=\"timer\" aria-label=\"Clock\" class=\"clock\"><div id=\"clock-time\">{time}</div><div id=\"clock-date\">{date}</div></div>"
+            );
+            let search = "<form class=\"newtab-search\" action=\"sc://newtab/search\" method=\"get\"><input aria-label=\"Search or enter an address\" placeholder=\"Search or enter an address\" name=\"q\" required></form>";
+            let shortcuts = if private {
+                String::new()
+            } else {
+                newtab_shortcuts(data)
             };
             (
                 if private {
@@ -225,10 +272,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 } else {
                     "New tab"
                 },
-                format!(
-                    "{intro}{}<div class=\"shortcuts\">{shortcuts}</div>",
-                    search_box("sc://newtab/search", "Search or enter an address", "")
-                ),
+                format!("{intro}{clock}{search}{shortcuts}"),
             )
         }
         "history" => {
@@ -443,7 +487,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
 fn styles() -> &'static str {
     static STYLES: OnceLock<String> = OnceLock::new();
     STYLES.get_or_init(|| {
-        let design_tokens = include_str!("../../packages/ui/src/tokens.css");
+        let design_tokens = include_str!("../../assets/tokens.css");
         let font = base64::engine::general_purpose::STANDARD.encode(include_bytes!("../../assets/geist-latin.woff2"));
         let mut css = format!("@font-face{{font-family:'Geist Variable';src:url(data:font/woff2;base64,{font}) format('woff2');font-weight:100 900;font-display:swap}}\n");
         for line in design_tokens.lines().filter(|line| !line.trim_start().starts_with("@import ")) {

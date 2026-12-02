@@ -80,3 +80,44 @@ small { display: block; color: var(--sc-text-muted); }
     .page { padding: 24px 20px; }
     h1 { font-size: var(--sc-text-xl); }
 }
+
+[data-page="newtab"] {
+    background: var(--sc-surface);
+    font-size: var(--sc-text-md);
+}
+[data-page="newtab"] main { scrollbar-gutter: auto; }
+.clock { text-align: center; margin-bottom: 16px; }
+#clock-time { font-size: calc(var(--sc-text-xl) * 1.75); line-height: 1.1; font-weight: 500; font-variant-numeric: tabular-nums; letter-spacing: -.035em; }
+#clock-date { color: var(--sc-text-muted); font-size: var(--sc-text-sm); margin-top: 4px; }
+.newtab-search { position: relative; margin: 0 0 14px; }
+.newtab-search::before {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    left: 16px;
+    top: 16px;
+    border: 1px solid var(--sc-text-faint);
+    border-radius: 50%;
+    width: 9px;
+    height: 9px;
+}
+.newtab-search::after {
+    content: "";
+    pointer-events: none;
+    position: absolute;
+    left: 24px;
+    top: 24px;
+    width: 5px;
+    height: 1px;
+    transform: rotate(45deg);
+    transform-origin: 0 50%;
+    background: var(--sc-text-faint);
+}
+.newtab-search input { height: 46px; padding-left: 39px; border-radius: var(--sc-radius-lg); }
+.top-sites { border: 1px solid var(--sc-border); border-radius: var(--sc-radius-lg); padding: 14px; }
+.top-sites h2 { font-size: var(--sc-text-2xs); margin: 0 0 8px; color: var(--sc-text-faint); text-transform: uppercase; letter-spacing: .06em; }
+.top-sites > div { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 4px; }
+.top-sites a { padding: 8px 4px; display: grid; justify-items: center; gap: 6px; color: var(--sc-text); text-align: center; text-decoration: none; border-radius: var(--sc-radius-md); }
+.top-sites a:hover { background: var(--sc-surface-hover); }
+.top-sites a span { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--sc-border); border-radius: var(--sc-radius-md); font-size: var(--sc-text-xs); }
+.top-sites a small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--sc-text-xs); }

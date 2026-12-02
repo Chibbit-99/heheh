@@ -1,8 +1,8 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 529 files. **9 complete**, **45 in progress**, and **475 pending**.
-The 86 VPN- or Terra Code-specific files are listed at the end for inventory verification.
+This checklist tracks 514 files. **12 complete**, **45 in progress**, and **457 pending**.
+The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
 A shared-scope row covers the browser behavior in a file that also references an excluded feature.
@@ -181,7 +181,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/components/Favicon.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Native find field, match count and navigation.
 - [ ] `apps/desktop/src/renderer/src/components/NowPlaying.tsx`
-- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Native address field with keyboard selection of local suggestions.
+- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — shared scope · in progress · Address entry and an anchored overlay with calculator and scoped suggestions. Inline autofill is implemented in the shared Rust module and still needs desktop wiring.
 - [ ] `apps/desktop/src/renderer/src/components/PageSlot.tsx` → [`src/desktop/chrome.rs`](src/desktop/chrome.rs) — in progress · Chromium views hosted in the browser shell.
 - [ ] `apps/desktop/src/renderer/src/components/SidebarSites.tsx`
 - [ ] `apps/desktop/src/renderer/src/components/SidebarTimer.tsx`
@@ -218,7 +218,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/internal/pages/HighlightsPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Searchable history, item removal and clear confirmation.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/MarkupPage.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · Search, bookmarked shortcuts and a private-window variant.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · The clock, date, centered search and most-visited shortcuts use the original styles. Customization and assistant widgets are pending.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PasswordsPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx`
@@ -296,7 +296,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/build/icons/32x32.png`
 - [ ] `apps/desktop/build/icons/48x48.png`
 - [ ] `apps/desktop/build/icons/512x512.png`
-- [x] `apps/desktop/build/icons/64x64.png` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — The native window loads the original PNG with CEF.
+- [x] `apps/desktop/build/icons/64x64.png` → [`assets/icon.png`](assets/icon.png) — The native window loads this original application icon.
 - [ ] `apps/desktop/electron-builder.yml` — shared scope
 - [ ] `apps/desktop/electron.vite.config.ts`
 - [ ] `apps/desktop/package.json` — shared scope
@@ -423,8 +423,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/messageSearch.ts` — shared scope
 - [ ] `packages/shared/src/newtab.test.ts`
 - [ ] `packages/shared/src/newtab.ts`
-- [ ] `packages/shared/src/omnibox.test.ts`
-- [ ] `packages/shared/src/omnibox.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Local tabs, bookmarks and history suggestions and default keyword routing.
+- [x] `packages/shared/src/omnibox.test.ts` → [`tests/omnibox.rs`](tests/omnibox.rs) — The original suggestion and autofill cases pass.
+- [x] `packages/shared/src/omnibox.ts` → [`src/omnibox.rs`](src/omnibox.rs) — Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows.
 - [ ] `packages/shared/src/onboarding.ts`
 - [ ] `packages/shared/src/overlay.test.ts`
 - [ ] `packages/shared/src/overlay.ts` — shared scope
@@ -449,7 +449,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/release046.test.ts` — shared scope
 - [ ] `packages/shared/src/release051.test.ts`
 - [ ] `packages/shared/src/release052.test.ts` — shared scope
-- [ ] `packages/shared/src/release064.test.ts`
+- [ ] `packages/shared/src/release064.test.ts` → [`src/units.rs`](src/units.rs) — in progress · The original unit-conversion cases pass. The rest of the release tests are pending.
 - [ ] `packages/shared/src/release090.test.ts`
 - [ ] `packages/shared/src/release092.test.ts` — shared scope
 - [ ] `packages/shared/src/release093.test.ts` — shared scope
@@ -486,7 +486,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/tabs.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native tab and split state.
 - [ ] `packages/shared/src/totp.test.ts`
 - [ ] `packages/shared/src/totp.ts`
-- [ ] `packages/shared/src/units.ts`
+- [x] `packages/shared/src/units.ts` → [`src/units.rs`](src/units.rs) — Original units, aliases, conversions and six-significant-figure output.
 - [ ] `packages/shared/src/updates.ts` — shared scope
 - [x] `packages/shared/src/url.test.ts` → [`tests/navigation.rs`](tests/navigation.rs) — All original test cases ported.
 - [x] `packages/shared/src/url.ts` → [`src/navigation.rs`](src/navigation.rs) — URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts.
@@ -511,7 +511,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/ui/src/index.ts`
 - [x] `packages/ui/src/native-theme.ts` → [`src/native_theme.rs`](src/native_theme.rs) — Exact light and dark colors feed the Rust desktop shell.
 - [ ] `packages/ui/src/theme.css`
-- [ ] `packages/ui/src/tokens.css` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — in progress · The Rust internal pages load the original tokens and Geist font. The native toolbar and tab layout still need visual comparison, including icons and control geometry.
+- [ ] `packages/ui/src/tokens.css` → [`assets/tokens.css`](assets/tokens.css) — in progress · Original design values are reused by the Rust pages. The remaining interface ports still need visual checks.
 - [ ] `packages/ui/tsconfig.json`
 
 ## Hosted assistant service
@@ -539,39 +539,42 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 ## Assets
 
 - [x] `assets/geist-latin.woff2` → [`assets/geist-latin.woff2`](assets/geist-latin.woff2) — The Rust internal pages use the original font.
-- [ ] `assets/land.js`
-- [ ] `assets/shots/ai.webp`
-- [ ] `assets/shots/briefs.webp`
-- [ ] `assets/shots/sidebar.webp`
-- [ ] `assets/shots/vault.webp`
-- [ ] `assets/shots/world.webp`
 
 ## Documentation and site
 
-- [ ] `docs/auto-update.md` — shared scope
-- [ ] `docs/index.html` — shared scope
 
 ## CI, workspace and root files
 
-- [ ] `.github/workflows/ci.yml` → [`README.md`](README.md#rust-rewrite) — in progress · Automatic builds are paused during the rewrite. The Rust verification commands are documented in the README.
+- [ ] `.github/workflows/ci.yml` → [`README.md`](README.md#rust-rewrite) — in progress · The Electron workflow lives on original. Add automatic Rust builds after the rewrite reaches parity.
 - [ ] `.github/workflows/macos.yml`
 - [ ] `.github/workflows/release.yml` — shared scope
 - [x] `.gitignore` → [`.gitignore`](.gitignore) — Added Cargo build output to the ignore rules.
-- [ ] `.npmrc`
-- [ ] `CONTEXT.md` — shared scope
 - [x] `LICENSE` → [`LICENSE`](LICENSE) — Original license retained.
-- [ ] `PLS_FIX_OR_ELSE.md`
-- [ ] `Plan.md` — shared scope
 - [ ] `README.md` → [`README.md`](README.md#rust-rewrite) — shared scope · in progress · Rust build and scope documented; the full browser and release instructions are pending.
-- [ ] `SUGGESTIONS.md` — shared scope
-- [ ] `TESTING.md` — shared scope
-- [ ] `index.html` — shared scope
 - [ ] `package.json`
 - [ ] `playwright.config.ts`
 - [ ] `pnpm-lock.yaml`
 - [ ] `pnpm-workspace.yaml`
 - [ ] `tsconfig.base.json`
 - [ ] `vitest.config.ts`
+
+## Reference-only files
+
+- `.npmrc`
+- `CONTEXT.md`
+- `PLS_FIX_OR_ELSE.md`
+- `Plan.md`
+- `SUGGESTIONS.md`
+- `TESTING.md`
+- `assets/land.js`
+- `assets/shots/ai.webp`
+- `assets/shots/briefs.webp`
+- `assets/shots/sidebar.webp`
+- `assets/shots/vault.webp`
+- `assets/shots/world.webp`
+- `docs/auto-update.md`
+- `docs/index.html`
+- `index.html`
 
 ## Excluded VPN files
 

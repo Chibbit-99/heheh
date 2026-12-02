@@ -1,14 +1,1 @@
-node_modules/
-out/
-dist/
-release/
-*.log
-.DS_Store
-.vite/
-coverage/
-test-results/
-playwright-report/
-apps/desktop/resources/
-apps/desktop/src/renderer/public/
-
 /target/

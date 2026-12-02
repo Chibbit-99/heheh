@@ -1,9 +1,0 @@
-{
-  "manifest_version": 3,
-  "name": "Side panel extension",
-  "version": "1.0.0",
-  "permissions": ["sidePanel"],
-  "background": { "service_worker": "background.js" },
-  "action": { "default_title": "Open the panel" },
-  "side_panel": { "default_path": "panel.html" }
-}

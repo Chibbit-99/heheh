@@ -274,7 +274,7 @@ pub fn valid_search_template(template: &str) -> bool {
         && is_web(&template.replacen("%s", "search", 1))
 }
 
-fn search(template: &str, query: &str) -> String {
+pub(crate) fn search(template: &str, query: &str) -> String {
     template.replacen("%s", &utf8_percent_encode(query, QUERY).to_string(), 1)
 }
 

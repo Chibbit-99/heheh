@@ -157,15 +157,15 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
 
     // Click a web page's attempted link to a privileged page, then a normal link.
     // These clicks also verify that the Chromium view is visible next to the tab sidebar.
-    xdotool(&["mousemove", "--window", &window, "305", "165", "click", "1"]);
+    xdotool(&["mousemove", "--window", &window, "305", "132", "click", "1"]);
     thread::sleep(Duration::from_millis(200));
     expect_title(&window, "Rust browser smoke");
-    xdotool(&["mousemove", "--window", &window, "287", "183", "click", "1"]);
+    xdotool(&["mousemove", "--window", &window, "287", "150", "click", "1"]);
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "alt+Left"]);
     expect_title(&window, "Rust browser smoke");
 
-    enter(&second);
+    enter("@history Second");
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+d"]);
     wait_for("bookmark saved", || {

@@ -1,8 +1,8 @@
-use std::cell::Cell;
+use std::cell::{Cell, RefCell};
 
 use cef::*;
 
-use super::{Command, TabId, WindowId, dispatch, enqueue};
+use super::{Command, TabId, WindowId, dispatch, enqueue, keyword_fill};
 use scterra::{
     native_theme::{DARK, LIGHT},
     profile::{Bookmark, Settings},
@@ -27,6 +27,7 @@ pub struct Chrome {
     top: Panel,
     bookmarks: Panel,
     suggestions: Panel,
+    suggestion_overlay: RefCell<Option<OverlayController>>,
     back: LabelButton,
     forward: LabelButton,
     reload: LabelButton,
@@ -56,18 +57,29 @@ impl Chrome {
         let (root, layout) = panel(false, 0, 0);
         let (top, _) = panel(true, 3, 4);
         top.set_background_color(SURFACE);
-        let (toolbar, toolbar_layout) = panel(true, 4, 5);
+        let toolbar = panel_create(Some(&mut PanelSize::new(Size {
+            width: 0,
+            height: 44,
+        })))
+        .expect("CEF toolbar");
+        let toolbar_layout = toolbar
+            .set_to_box_layout(Some(&BoxLayoutSettings {
+                horizontal: 1,
+                between_child_spacing: 4,
+                inside_border_insets: Insets {
+                    top: 5,
+                    right: 6,
+                    bottom: 5,
+                    left: 6,
+                },
+                cross_axis_alignment: AxisAlignment::STRETCH,
+                ..Default::default()
+            }))
+            .expect("CEF toolbar layout");
         toolbar.set_background_color(TOOLBAR);
         let back = button(id, "←", "Back (Alt+Left)", Command::Back, false);
         let forward = button(id, "→", "Forward (Alt+Right)", Command::Forward, false);
         let reload = button(id, "↻", "Reload (Ctrl+R)", Command::Reload(false), false);
-        let home = button(
-            id,
-            "⌂",
-            "Home (Alt+Home)",
-            Command::Page("sc://newtab/"),
-            false,
-        );
         let address = field(id, false, "Search or enter address");
         let star = button(
             id,
@@ -79,22 +91,42 @@ impl Chrome {
         let split = button(id, "◫", "Toggle split view", Command::Split, false);
         let library = button(
             id,
-            "Library",
+            "▤",
             "Open bookmarks",
             Command::Page("sc://bookmarks/"),
             false,
         );
-        let config = button(id, "☰", "Browser commands (Ctrl+K)", Command::Menu, false);
+        let config = button(id, "⋮", "Browser commands (Ctrl+K)", Command::Menu, false);
         for child in [
             View::from(&back),
             View::from(&forward),
             View::from(&reload),
-            View::from(&home),
             View::from(&address),
             View::from(&star),
             View::from(&split),
             View::from(&library),
             View::from(&config),
+            View::from(&button(
+                id,
+                "–",
+                "Minimize window",
+                Command::Minimize,
+                false,
+            )),
+            View::from(&button(
+                id,
+                "□",
+                "Maximize or restore window",
+                Command::Maximize,
+                false,
+            )),
+            View::from(&button(
+                id,
+                "×",
+                "Close window",
+                Command::CloseWindow,
+                false,
+            )),
         ] {
             add(&toolbar, child);
         }
@@ -104,7 +136,6 @@ impl Chrome {
         bookmarks.set_background_color(TOOLBAR);
         let (suggestions, _) = panel(false, 1, 6);
         suggestions.set_background_color(TOOLBAR);
-        suggestions.set_visible(0);
 
         let (body, body_layout) = panel(true, 0, 0);
         let side = panel_create(Some(&mut SidebarSize::new())).expect("CEF sidebar");
@@ -153,7 +184,7 @@ impl Chrome {
         add(&body, View::from(&side));
         add(&body, View::from(&pages));
         flex(&body_layout, View::from(&pages), 1);
-        for child in [&top, &toolbar, &bookmarks, &suggestions, &body, &find_bar] {
+        for child in [&top, &toolbar, &bookmarks, &find_bar, &body] {
             add(&root, View::from(child));
         }
         flex(&layout, View::from(&body), 1);
@@ -171,6 +202,7 @@ impl Chrome {
             top,
             bookmarks,
             suggestions,
+            suggestion_overlay: RefCell::new(None),
             back,
             forward,
             reload,
@@ -305,20 +337,9 @@ impl Chrome {
 
     pub fn bookmarks(&self, id: WindowId, settings: &Settings, entries: &[Bookmark]) {
         self.bookmarks
-            .set_visible(i32::from(settings.bookmarks_bar));
+            .set_visible(i32::from(settings.bookmarks_bar && !entries.is_empty()));
         self.bookmarks.remove_all_child_views();
         if settings.bookmarks_bar {
-            if entries.is_empty() {
-                let hint = button(
-                    id,
-                    "Press Ctrl D to bookmark a page",
-                    "Bookmark this page",
-                    Command::Bookmark,
-                    false,
-                );
-                hint.set_focusable(0);
-                add(&self.bookmarks, View::from(&hint));
-            }
             for bookmark in entries.iter().take(8) {
                 let title = if bookmark.title.is_empty() {
                     &bookmark.url
@@ -389,15 +410,52 @@ impl Chrome {
         self.root.layout();
     }
 
+    pub fn attach_suggestions(&self, window: &Window) {
+        let overlay = window.add_overlay_view(
+            Some(&mut View::from(&self.suggestions)),
+            DockingMode::CUSTOM,
+            0,
+        );
+        if let Some(overlay) = overlay.as_ref() {
+            overlay.set_visible(0);
+        }
+        self.suggestion_overlay.replace(overlay);
+    }
+
+    pub fn layout_suggestions(&self) {
+        let Some(overlay) = self.suggestion_overlay.borrow().clone() else {
+            return;
+        };
+        if overlay.is_valid() == 0 || overlay.is_visible() == 0 {
+            return;
+        }
+        let address = self.address.size();
+        let mut origin = Point {
+            x: 0,
+            y: address.height + 2,
+        };
+        self.address.convert_point_to_window(Some(&mut origin));
+        overlay.set_bounds(Some(&Rect {
+            x: origin.x,
+            y: origin.y,
+            width: address.width,
+            height: self.suggestions.preferred_size().height,
+        }));
+        self.suggestions.layout();
+    }
+
     pub fn suggestions(&self, id: WindowId, entries: &[Suggestion], selected: Option<usize>) {
-        self.suggestions.set_visible(i32::from(!entries.is_empty()));
         self.suggestions.remove_all_child_views();
         for (index, row) in entries.iter().enumerate() {
-            let title = format!(
-                "{}   ·   {}",
-                truncate(&row.label, 42),
-                truncate(&row.detail, 75)
-            );
+            let title = if row.detail.is_empty() {
+                truncate(&row.label, 102)
+            } else {
+                format!(
+                    "{}   ·   {}",
+                    truncate(&row.label, 42),
+                    truncate(&row.detail, 75)
+                )
+            };
             add(
                 &self.suggestions,
                 View::from(&button(
@@ -409,7 +467,10 @@ impl Chrome {
                 )),
             );
         }
-        self.root.layout();
+        if let Some(overlay) = self.suggestion_overlay.borrow().as_ref() {
+            overlay.set_visible(i32::from(!entries.is_empty()));
+        }
+        self.layout_suggestions();
     }
 
     pub fn show_toolbar(&self, visible: bool) {
@@ -513,7 +574,12 @@ wrap_textfield_delegate! {
             let action = match (self.find, event.windows_key_code) {
                 (true, 13) => Command::FindNext(event.modifiers & 2 == 0),
                 (true, 27) => Command::CloseFind,
-                (false, 13) => Command::AddressEnter(CefString::from(&field.text()).to_string()),
+                (false, 13) => Command::AddressEnter(CefString::from(&field.text()).to_string(), event.modifiers & 4 != 0),
+                (false, 9) => {
+                    let text = CefString::from(&field.text()).to_string();
+                    let Some(fill) = keyword_fill(self.id, &text) else { return 0 };
+                    Command::FillAddress(fill)
+                }
                 (false, 27) => Command::CancelAddressEdit,
                 (false, 38) => Command::SuggestStep(-1),
                 (false, 40) => Command::SuggestStep(1),
@@ -539,6 +605,14 @@ wrap_panel_delegate! {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: SIDEBAR_WIDTH, height: 200 }
         }
+    }
+    impl PanelDelegate {}
+}
+
+wrap_panel_delegate! {
+    struct PanelSize { size: Size }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size { self.size.clone() }
     }
     impl PanelDelegate {}
 }

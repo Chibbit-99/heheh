@@ -1,8 +1,0 @@
-packages:
-  - apps/*
-  - packages/*
-
-# pnpm 10 blocks install scripts by default; these need theirs to fetch native binaries.
-onlyBuiltDependencies:
-  - electron
-  - esbuild

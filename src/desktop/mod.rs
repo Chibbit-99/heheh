@@ -19,6 +19,7 @@ use scterra::{
         NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
         is_new_tab, is_web, openable, resolve,
     },
+    omnibox::{self, Action, OpenTab, Options},
     profile::{Profile, SavedTab, Session},
 };
 use url::Url;
@@ -59,8 +60,9 @@ enum Command {
     InternalAction(TabId, Url),
     TabError(TabId, String, String),
     Page(&'static str),
-    AddressEnter(String),
-    Calculation(String),
+    AddressEnter(String, bool),
+    CopyCalculation(String),
+    FillAddress(String),
     FocusAddress,
     CancelAddressEdit,
     Suggest(String),
@@ -71,6 +73,8 @@ enum Command {
     Reload(bool),
     NewWindow(bool),
     CloseWindow,
+    Minimize,
+    Maximize,
     Quit,
     Fullscreen,
     StartFind,
@@ -246,6 +250,42 @@ wrap_browser_process_handler! {
                 create_window(context.clone(), profile.clone(), session);
             }
             persist_sessions();
+            post_delayed_task(ThreadId::UI, Some(&mut UpdateNewTabClocks::new()), 10_000);
+        }
+    }
+}
+
+wrap_task! {
+    struct UpdateNewTabClocks;
+
+    impl Task {
+        fn execute(&self) {
+            let windows = APP.with(|state| state.borrow().as_ref().map(|app| {
+                app.windows.values().cloned().collect::<Vec<_>>()
+            }));
+            let Some(windows) = windows else { return };
+            if windows.is_empty() {
+                return;
+            }
+            let (time, date) = pages::clock_text();
+            let Ok(time) = serde_json::to_string(&time) else { return };
+            let Ok(date) = serde_json::to_string(&date) else { return };
+            // Only update the two text nodes on the browser-owned new tab page.
+            let script = CefString::from(format!(
+                "document.getElementById('clock-time')?.replaceChildren({time}); document.getElementById('clock-date')?.replaceChildren({date});"
+            ).as_str());
+            for window in windows {
+                let views = window.borrow().tabs.iter().filter(|tab| is_new_tab(&tab.saved.url))
+                    .filter_map(|tab| tab.view.clone()).collect::<Vec<_>>();
+                for view in views {
+                    if let Some(frame) = view.browser().and_then(|browser| browser.main_frame())
+                        && is_new_tab(&CefString::from(&frame.url()).to_string())
+                    {
+                        frame.execute_java_script(Some(&script), None, 0);
+                    }
+                }
+            }
+            post_delayed_task(ThreadId::UI, Some(&mut UpdateNewTabClocks::new()), 10_000);
         }
     }
 }
@@ -406,9 +446,22 @@ wrap_window_delegate! {
     impl WindowDelegate {
         fn window_runtime_style(&self) -> RuntimeStyle { RuntimeStyle::ALLOY }
 
+        fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
+
         fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
-            let [width, height] = state(self.id).and_then(|window| window.borrow().initial_size).unwrap_or([1160, 800]);
-            Rect { x: 0, y: 0, width: width.clamp(540, 3840), height: height.clamp(360, 2160) }
+            let area = display_get_primary().map_or(Rect { x: 0, y: 0, width: 1320, height: 860 }, |display| display.work_area());
+            let [width, height] = state(self.id).and_then(|window| window.borrow().initial_size).unwrap_or([1320, 860]);
+            let width = width.clamp(540, area.width.max(540));
+            let height = height.clamp(360, area.height.max(360));
+            Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height }
+        }
+
+        fn on_window_bounds_changed(&self, native: Option<&mut Window>, _bounds: Option<&Rect>) {
+            let Some(native) = native else { return };
+            set_drag_area(native);
+            if let Some(state) = state(self.id) && let Some(chrome) = active_chrome(&state) {
+                chrome.layout_suggestions();
+            }
         }
 
         fn on_window_created(&self, window: Option<&mut Window>) {
@@ -424,8 +477,10 @@ wrap_window_delegate! {
             }
             window.set_to_fill_layout();
             chrome::add(window, View::from(&chrome.root));
+            chrome.attach_suggestions(window);
+            set_drag_area(window);
             if let Some(mut icon) = image_create() {
-                icon.add_png(1.0, Some(include_bytes!("../../apps/desktop/build/icons/64x64.png")));
+                icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
                 window.set_window_icon(Some(&mut icon));
             }
             for (index, (key, shift, ctrl, alt, _)) in SHORTCUTS.iter().enumerate() {
@@ -461,6 +516,18 @@ wrap_window_delegate! {
             remove_window(self.id);
         }
     }
+}
+
+fn set_drag_area(window: &Window) {
+    window.set_draggable_regions(Some(&[DraggableRegion {
+        bounds: Rect {
+            x: 0,
+            y: 0,
+            width: window.size().width,
+            height: 4,
+        },
+        draggable: 1,
+    }]));
 }
 
 fn remove_window(id: WindowId) {
@@ -978,72 +1045,85 @@ fn set_suggestions(window: &BrowserWindow, suggestions: Vec<Suggestion>, selecti
     }
 }
 
-fn suggest(window: &BrowserWindow, query: &str) {
-    let calculation = scterra::calc::calculate(query).map(scterra::calc::format_calculation);
-    let query = query.trim().to_lowercase();
-    if query.is_empty() {
-        set_suggestions(window, Vec::new(), None);
-        return;
-    }
-    let mut seen = HashSet::new();
-    let mut rows = Vec::new();
-    if let Some(answer) = calculation {
-        rows.push(Suggestion {
-            label: answer.clone(),
-            detail: "Calculator · Use result".into(),
-            action: Command::Calculation(answer),
-        });
-    }
-    let matches = |title: &str, url: &str| {
-        title.to_lowercase().contains(&query) || url.to_lowercase().contains(&query)
-    };
-    let mut add = |label: &str, kind: &str, url: &str, action: Command| {
-        if rows.len() < 6 && matches(label, url) && seen.insert(url.to_owned()) {
-            rows.push(Suggestion {
-                label: if label.is_empty() {
-                    url.into()
-                } else {
-                    label.into()
-                },
-                detail: format!("{kind} · {url}"),
-                action,
-            });
-        }
-    };
-    {
+fn suggest(window: &BrowserWindow, input: &str) {
+    let (scope, query) = omnibox::scope_from_input(input)
+        .map_or((None, input), |(scope, query)| (Some(scope), query));
+    let needle = query.trim().to_lowercase();
+    let rows = {
         let state = window.borrow();
-        for tab in state
+        let Ok(profile) = state.profile.lock() else {
+            return;
+        };
+        let history = profile
+            .data
+            .history
+            .iter()
+            .filter(|visit| {
+                !needle.is_empty()
+                    && (visit.url.to_lowercase().contains(&needle)
+                        || visit.title.to_lowercase().contains(&needle))
+            })
+            .collect::<Vec<_>>();
+        let tabs = state
             .tabs
             .iter()
-            .filter(|tab| tab.id != state.active && is_web(&tab.saved.url))
-        {
-            add(
-                &tab.saved.title,
-                "Open tab",
-                &tab.saved.url,
-                Command::Activate(tab.id),
-            );
-        }
-        if let Ok(profile) = state.profile.lock() {
-            for bookmark in &profile.data.bookmarks {
-                add(
-                    &bookmark.title,
-                    "Bookmark",
-                    &bookmark.url,
-                    Command::Go(bookmark.url.clone()),
-                );
-            }
-            for entry in &profile.data.history {
-                add(
-                    &entry.title,
-                    "History",
-                    &entry.url,
-                    Command::Go(entry.url.clone()),
-                );
-            }
-        }
-    }
+            .map(|tab| OpenTab {
+                id: tab.id,
+                url: &tab.saved.url,
+                title: &tab.saved.title,
+            })
+            .collect::<Vec<_>>();
+        let template = profile.data.settings.search_template.as_str();
+        let name = SEARCH_ENGINES
+            .iter()
+            .find(|(_, url)| *url == template)
+            .map_or("the web", |(name, _)| *name);
+        let keywords = scterra::navigation::default_search_keywords();
+        omnibox::build_suggestions(
+            query,
+            &Options {
+                history: &history,
+                bookmarks: &profile.data.bookmarks,
+                tabs: &tabs,
+                active_tab: Some(state.active),
+                engine: (name, template),
+                scope,
+                keywords: &keywords,
+                ..Options::default()
+            },
+        )
+        .into_iter()
+        .filter_map(|row| {
+            let action = match row.action {
+                Action::Navigate(address) => {
+                    if scterra::navigation::is_javascript_address(&address) {
+                        Command::AddressEnter(address, false)
+                    } else {
+                        Command::Go(address)
+                    }
+                }
+                Action::SwitchTab(tab) => Command::Activate(tab),
+                Action::Copy(answer) => Command::CopyCalculation(answer),
+                Action::Scope(scope) => Command::FillAddress(format!("@{} ", scope.keyword())),
+                Action::Fill(text) => Command::FillAddress(text),
+                Action::Ask(_) | Action::AskPage(_) => return None,
+            };
+            Some(Suggestion {
+                label: row.title,
+                detail: row.detail.unwrap_or_default(),
+                action,
+            })
+        })
+        .collect()
+    };
     set_suggestions(window, rows, None);
+}
+
+fn keyword_fill(window: WindowId, input: &str) -> Option<String> {
+    state(window)?;
+    let keywords = scterra::navigation::default_search_keywords();
+    let keyword = scterra::navigation::keyword_named(input, &keywords)?;
+    Some(format!("{} ", keyword.keyword))
 }
 
 fn split(window: &BrowserWindow) {
@@ -1269,7 +1349,15 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::MoveTab(step) => move_tab(&window, step),
-        Command::Go(url) => navigate(&window, &url),
+        Command::Go(url) => {
+            let clean = window
+                .borrow()
+                .profile
+                .lock()
+                .is_ok_and(|profile| profile.data.settings.strip_tracking);
+            let url = if clean { clean_address(&url) } else { url };
+            navigate(&window, &url);
+        }
         Command::OpenLink(url, foreground) => {
             if is_web(&url) || url == "about:blank" {
                 add_tab(
@@ -1302,7 +1390,8 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Page(url) => navigate(&window, url),
-        Command::AddressEnter(raw) => {
+        Command::AddressEnter(raw, complete) => {
+            let completed = complete.then(|| omnibox::complete_domain(&raw)).flatten();
             let selected = {
                 let state = window.borrow();
                 state
@@ -1310,20 +1399,49 @@ fn dispatch(id: WindowId, command: Command) {
                     .and_then(|index| state.suggestions.get(index))
                     .map(|row| row.action.clone())
             };
-            if let Some(selected) = selected {
+            if let Some(address) = completed {
+                navigate(&window, &address);
+            } else if let Some(selected) = selected {
                 set_suggestions(&window, Vec::new(), None);
                 dispatch(id, selected);
+            } else if omnibox::scope_from_input(&raw).is_some() || raw.starts_with('@') {
+                let suggested = window
+                    .borrow()
+                    .suggestions
+                    .first()
+                    .map(|row| row.action.clone());
+                if let Some(action) = suggested {
+                    set_suggestions(&window, Vec::new(), None);
+                    dispatch(id, action);
+                }
             } else {
                 navigate_input(&window, active_id(&window), &raw);
             }
         }
-        Command::Calculation(answer) => {
+        Command::CopyCalculation(answer) => {
             if let Some(chrome) = active_chrome(&window) {
+                let before = chrome.address.text();
+                chrome.address.request_focus();
                 chrome
                     .address
                     .set_text(Some(&CefString::from(answer.as_str())));
-                chrome.address.request_focus();
+                chrome.address.select_all(0);
+                chrome.address.execute_command(TextFieldCommands::COPY);
+                chrome.address.set_text(Some(&CefString::from(&before)));
                 set_suggestions(&window, Vec::new(), None);
+            }
+        }
+        Command::FillAddress(text) => {
+            if let Some(chrome) = active_chrome(&window) {
+                chrome
+                    .address
+                    .set_text(Some(&CefString::from(text.as_str())));
+                let end = text.encode_utf16().count() as u32;
+                chrome
+                    .address
+                    .select_range(Some(&Range { from: end, to: end }));
+                chrome.address.request_focus();
+                suggest(&window, &text);
             }
         }
         Command::FocusAddress => {
@@ -1387,6 +1505,22 @@ fn dispatch(id: WindowId, command: Command) {
         }
         Command::NewWindow(private) => new_window(&window, private),
         Command::CloseWindow => close_window(&window),
+        Command::Minimize => {
+            let native = window.borrow().window.clone();
+            if let Some(native) = native {
+                native.minimize();
+            }
+        }
+        Command::Maximize => {
+            let native = window.borrow().window.clone();
+            if let Some(native) = native {
+                if native.is_maximized() == 0 {
+                    native.maximize();
+                } else {
+                    native.restore();
+                }
+            }
+        }
         Command::Quit => {
             persist_sessions();
             let windows = APP.with(|state| {
