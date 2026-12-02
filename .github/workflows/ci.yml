@@ -1,9 +1,7 @@
 name: CI
 
 on:
-  push:
-    branches: [main]
-  pull_request:
+  # The Rust rewrite is in progress on main. Run the Electron checks manually.
   workflow_dispatch:
     inputs:
       installers:
