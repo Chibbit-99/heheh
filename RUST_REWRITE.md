@@ -1,0 +1,666 @@
+# Rust rewrite checklist
+
+The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
+This checklist tracks 529 files. 3 are complete, 47 are in progress, and 479 are pending.
+The 86 VPN- or Terra Code-specific files are listed at the end for inventory verification.
+
+Check off a file after its in-scope behavior has a verified Rust equivalent. Several original files can map to one Rust module.
+A shared-scope row covers the browser behavior in a file that also references an excluded feature.
+Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
+
+## Desktop process
+
+- [ ] `apps/desktop/src/main/actions.ts` — shared scope · in progress · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands.
+- [ ] `apps/desktop/src/main/ai/agent.ts`
+- [ ] `apps/desktop/src/main/ai/chatTools.ts` — shared scope
+- [ ] `apps/desktop/src/main/ai/googleTranslate.ts`
+- [ ] `apps/desktop/src/main/ai/pageText.ts`
+- [ ] `apps/desktop/src/main/ai/pageTools.ts`
+- [ ] `apps/desktop/src/main/ai/pageView.ts`
+- [ ] `apps/desktop/src/main/ai/pdfText.ts`
+- [ ] `apps/desktop/src/main/ai/pdfWorker.ts`
+- [ ] `apps/desktop/src/main/ai/reportCall.test.ts`
+- [ ] `apps/desktop/src/main/ai/reportCall.ts`
+- [ ] `apps/desktop/src/main/ai/service.ts` — shared scope
+- [ ] `apps/desktop/src/main/ai/siteTweak.ts`
+- [ ] `apps/desktop/src/main/ai/store.ts`
+- [ ] `apps/desktop/src/main/ai/voice.ts`
+- [ ] `apps/desktop/src/main/ai/webSearch.test.ts`
+- [ ] `apps/desktop/src/main/ai/webSearch.ts` — shared scope
+- [ ] `apps/desktop/src/main/appLinks.ts`
+- [ ] `apps/desktop/src/main/blocker.ts`
+- [ ] `apps/desktop/src/main/briefs.test.ts`
+- [ ] `apps/desktop/src/main/briefs.ts`
+- [ ] `apps/desktop/src/main/browserCore.ts` — shared scope · in progress · Window and profile lifecycle, internal pages and download callbacks.
+- [ ] `apps/desktop/src/main/certificates.ts`
+- [ ] `apps/desktop/src/main/chatExport.ts`
+- [ ] `apps/desktop/src/main/citations.ts`
+- [ ] `apps/desktop/src/main/clearData.ts` — shared scope
+- [ ] `apps/desktop/src/main/closedGroups.ts`
+- [ ] `apps/desktop/src/main/cookieBanners.ts`
+- [ ] `apps/desktop/src/main/crashGuards.test.ts`
+- [ ] `apps/desktop/src/main/crashReload.ts`
+- [ ] `apps/desktop/src/main/downloads.ts` — in progress · Native Save dialog and transfer records.
+- [ ] `apps/desktop/src/main/drm.ts`
+- [ ] `apps/desktop/src/main/env.d.ts`
+- [ ] `apps/desktop/src/main/extensionPanel.ts`
+- [ ] `apps/desktop/src/main/extensionPopover.ts`
+- [ ] `apps/desktop/src/main/extensions.ts`
+- [ ] `apps/desktop/src/main/filePreview.ts`
+- [ ] `apps/desktop/src/main/flags.ts`
+- [ ] `apps/desktop/src/main/focusTimer.test.ts`
+- [ ] `apps/desktop/src/main/focusTimer.ts`
+- [ ] `apps/desktop/src/main/forceDark.ts`
+- [ ] `apps/desktop/src/main/googleSignIn.test.ts`
+- [ ] `apps/desktop/src/main/googleSignIn.ts`
+- [ ] `apps/desktop/src/main/hiddenPage.ts`
+- [ ] `apps/desktop/src/main/highlights.ts`
+- [ ] `apps/desktop/src/main/httpAuth.ts`
+- [ ] `apps/desktop/src/main/imageAsk.ts`
+- [ ] `apps/desktop/src/main/import/browsers.test.ts`
+- [ ] `apps/desktop/src/main/import/browsers.ts`
+- [ ] `apps/desktop/src/main/index.ts` — shared scope · in progress · Linux entry point, Chromium subprocess lifecycle and startup URLs.
+- [ ] `apps/desktop/src/main/internal/background.ts`
+- [ ] `apps/desktop/src/main/internal/error.ts` — shared scope · in progress · Escaped internal error page with retry.
+- [ ] `apps/desktop/src/main/internal/missing.ts`
+- [ ] `apps/desktop/src/main/internal/pdf.ts`
+- [ ] `apps/desktop/src/main/internal/protocol.ts` — in progress · CEF custom scheme, native routing and isolated internal pages.
+- [ ] `apps/desktop/src/main/internal/reader.ts`
+- [ ] `apps/desktop/src/main/internal/shell.ts`
+- [ ] `apps/desktop/src/main/internalIpc.ts` — shared scope · in progress · Native handlers for browser-owned history, bookmark and settings actions.
+- [ ] `apps/desktop/src/main/ipc.ts` — shared scope
+- [ ] `apps/desktop/src/main/ipcRouter.ts`
+- [ ] `apps/desktop/src/main/jsonViewer.ts`
+- [ ] `apps/desktop/src/main/linkCheck.ts` — shared scope
+- [ ] `apps/desktop/src/main/linkHints.ts`
+- [ ] `apps/desktop/src/main/linkPreview.ts`
+- [ ] `apps/desktop/src/main/macUpdate.test.ts`
+- [ ] `apps/desktop/src/main/macUpdate.ts`
+- [ ] `apps/desktop/src/main/media.ts`
+- [ ] `apps/desktop/src/main/memorySaver.test.ts`
+- [ ] `apps/desktop/src/main/memorySaver.ts`
+- [ ] `apps/desktop/src/main/menus.ts` — shared scope · in progress · Native browser command menu.
+- [ ] `apps/desktop/src/main/miniApps.ts`
+- [ ] `apps/desktop/src/main/omnibox/searchSuggestions.ts`
+- [ ] `apps/desktop/src/main/onboarding.ts`
+- [ ] `apps/desktop/src/main/overlay.ts` — shared scope
+- [ ] `apps/desktop/src/main/pageErrors.ts` — shared scope · in progress · Top-level error pages and renderer crash recovery path.
+- [ ] `apps/desktop/src/main/pageWatch.ts`
+- [ ] `apps/desktop/src/main/passwordFill.ts`
+- [ ] `apps/desktop/src/main/passwords.test.ts`
+- [ ] `apps/desktop/src/main/passwords.ts`
+- [ ] `apps/desktop/src/main/permissions.ts`
+- [ ] `apps/desktop/src/main/printing.ts` — in progress · Chromium print entry point.
+- [ ] `apps/desktop/src/main/privacy/service.ts`
+- [ ] `apps/desktop/src/main/privacyAndPasswords.test.ts`
+- [ ] `apps/desktop/src/main/privacyStats.test.ts`
+- [ ] `apps/desktop/src/main/privacyStats.ts`
+- [ ] `apps/desktop/src/main/private.ts` — in progress · Diskless CEF context and in-memory browser state.
+- [ ] `apps/desktop/src/main/profiles.ts`
+- [ ] `apps/desktop/src/main/projects.test.ts`
+- [ ] `apps/desktop/src/main/projects.ts`
+- [ ] `apps/desktop/src/main/readAloud.ts`
+- [ ] `apps/desktop/src/main/readingList.ts`
+- [ ] `apps/desktop/src/main/recap.ts`
+- [ ] `apps/desktop/src/main/refinements.test.ts`
+- [ ] `apps/desktop/src/main/release0100.test.ts` — shared scope
+- [ ] `apps/desktop/src/main/release080.test.ts`
+- [ ] `apps/desktop/src/main/release090.test.ts`
+- [ ] `apps/desktop/src/main/release091.test.ts`
+- [ ] `apps/desktop/src/main/release092.test.ts` — shared scope
+- [ ] `apps/desktop/src/main/release093.test.ts`
+- [ ] `apps/desktop/src/main/release103.test.ts` — shared scope
+- [ ] `apps/desktop/src/main/reportDocx.ts`
+- [ ] `apps/desktop/src/main/reportExport.ts`
+- [ ] `apps/desktop/src/main/reportNotes.ts`
+- [ ] `apps/desktop/src/main/reportPptx.test.ts`
+- [ ] `apps/desktop/src/main/reportPptx.ts`
+- [ ] `apps/desktop/src/main/reporter.test.ts`
+- [ ] `apps/desktop/src/main/reporter.ts`
+- [ ] `apps/desktop/src/main/savePage.ts`
+- [ ] `apps/desktop/src/main/savedPages.test.ts`
+- [ ] `apps/desktop/src/main/selfLaunch.ts`
+- [ ] `apps/desktop/src/main/session.ts` — in progress · Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending.
+- [ ] `apps/desktop/src/main/sessionCookies.test.ts`
+- [ ] `apps/desktop/src/main/sessionCookies.ts`
+- [ ] `apps/desktop/src/main/settings.ts` — in progress · Persistent search engine, tab layout, bookmarks bar, startup and tracking-parameter settings.
+- [ ] `apps/desktop/src/main/shortcuts.ts` — in progress · Core browser accelerators in the CEF window.
+- [ ] `apps/desktop/src/main/sidebarSites.ts`
+- [ ] `apps/desktop/src/main/siteData.ts`
+- [ ] `apps/desktop/src/main/siteIcons.ts` — shared scope
+- [ ] `apps/desktop/src/main/siteNotifications.ts`
+- [ ] `apps/desktop/src/main/siteTweaks.ts`
+- [ ] `apps/desktop/src/main/smokeTest.ts`
+- [ ] `apps/desktop/src/main/snooze.test.ts`
+- [ ] `apps/desktop/src/main/snooze.ts`
+- [ ] `apps/desktop/src/main/storage/bookmarks.ts` — in progress · Add and remove page bookmarks, search and list.
+- [ ] `apps/desktop/src/main/storage/chats.ts` — shared scope
+- [ ] `apps/desktop/src/main/storage/database.ts` — in progress · Atomic Rust profile persistence and single-writer locking.
+- [ ] `apps/desktop/src/main/storage/downloads.ts` — in progress · Transfer records with saved paths, progress and completion status.
+- [ ] `apps/desktop/src/main/storage/history.test.ts`
+- [ ] `apps/desktop/src/main/storage/history.ts` — in progress · Record visits and titles, search and clear.
+- [ ] `apps/desktop/src/main/storage/kv.ts`
+- [ ] `apps/desktop/src/main/storage/library.test.ts`
+- [ ] `apps/desktop/src/main/storage/permissions.ts`
+- [ ] `apps/desktop/src/main/study.test.ts`
+- [ ] `apps/desktop/src/main/study.ts`
+- [ ] `apps/desktop/src/main/sync.test.ts`
+- [ ] `apps/desktop/src/main/sync.ts`
+- [ ] `apps/desktop/src/main/tabArchive.ts`
+- [ ] `apps/desktop/src/main/tabText.ts`
+- [ ] `apps/desktop/src/main/tabs/TabManager.ts` — in progress · Tab lifecycle, delayed restore, pinning, reorder commands and split view.
+- [ ] `apps/desktop/src/main/tasks.ts` — shared scope
+- [ ] `apps/desktop/src/main/totp.ts`
+- [ ] `apps/desktop/src/main/updater.test.ts`
+- [ ] `apps/desktop/src/main/updater.ts` — shared scope
+- [ ] `apps/desktop/src/main/webApps.test.ts`
+- [ ] `apps/desktop/src/main/webApps.ts`
+- [ ] `apps/desktop/src/main/window.ts` — shared scope · in progress · Native CEF Views chrome and browser-owned commands.
+- [ ] `apps/desktop/src/main/workspaceSchedule.test.ts`
+
+## Preload
+
+- [ ] `apps/desktop/src/preload/bridge.ts`
+- [ ] `apps/desktop/src/preload/extensions.ts`
+- [ ] `apps/desktop/src/preload/index.ts`
+- [ ] `apps/desktop/src/preload/internal.ts` — shared scope
+- [ ] `apps/desktop/src/preload/overlay.ts`
+- [ ] `apps/desktop/src/preload/pageExtras.ts`
+- [ ] `apps/desktop/src/preload/theme.ts`
+
+## Desktop interface
+
+- [ ] `apps/desktop/src/renderer/index.html`
+- [ ] `apps/desktop/src/renderer/internal.html`
+- [ ] `apps/desktop/src/renderer/overlay.html`
+- [ ] `apps/desktop/src/renderer/src/App.tsx` — in progress · Rust desktop shell, tabs and toolbar.
+- [ ] `apps/desktop/src/renderer/src/components/AppWindowBar.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` — in progress · Toggleable bar with saved bookmark links.
+- [ ] `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/Favicon.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/components/FindBar.tsx` — in progress · Native find field, match count and navigation.
+- [ ] `apps/desktop/src/renderer/src/components/NowPlaying.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/Omnibox.tsx` — shared scope · in progress · Native address field with keyboard selection of local suggestions.
+- [ ] `apps/desktop/src/renderer/src/components/PageSlot.tsx` — in progress · Chromium views hosted in the browser shell.
+- [ ] `apps/desktop/src/renderer/src/components/SidebarSites.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/SidebarTimer.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/Tab.tsx` — in progress · Selectable tabs with loading and pin indicators.
+- [ ] `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/TabStrip.tsx` — in progress · Horizontal tab strip.
+- [ ] `apps/desktop/src/renderer/src/components/Toolbar.tsx` — shared scope · in progress · Native navigation, address and library controls.
+- [ ] `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx`
+- [ ] `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` — in progress · Scrollable vertical tab list.
+- [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx`
+- [ ] `apps/desktop/src/renderer/src/env.d.ts`
+- [ ] `apps/desktop/src/renderer/src/index.css`
+- [ ] `apps/desktop/src/renderer/src/internal/ColorPicker.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/ConfirmButton.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/EmptyState.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/InternalApp.tsx` — shared scope · in progress · Rust-rendered internal pages with shared navigation.
+- [ ] `apps/desktop/src/renderer/src/internal/api.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/internal.css`
+- [ ] `apps/desktop/src/renderer/src/internal/main.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/AiPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ArchivePage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ArtifactsView.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/AssistantPage.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/internal/pages/BlockedPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/BlockerPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/BookmarksPage.tsx` — in progress · Searchable bookmark list with removal.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/BriefsPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ChatSidebar.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ChatStart.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/DownloadsPage.tsx` — in progress · Download list and status.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/FlagsPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/FocusPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/HighlightsPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` — in progress · Searchable history, item removal and clear confirmation.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/MarkupPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` — in progress · Search, bookmarked shortcuts and a private-window variant.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/PasswordsPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` — shared scope · in progress · Core settings view.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/scan.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/settingsGroups.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/settingsParts.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/welcome/WelcomePage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/welcome/globe.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/welcome/land.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/welcome/sound.ts`
+- [ ] `apps/desktop/src/renderer/src/internal/welcome/welcome.css`
+- [ ] `apps/desktop/src/renderer/src/main.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/AnswerCard.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/AppLinkPrompt.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/AuthPopup.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/BookmarkEditor.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/CleanupPopup.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/CommandPalette.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/DownloadsPanel.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/ExtensionsPopup.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/LinkPreviewCard.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/OverlayApp.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/PasswordPrompt.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/PasswordSuggest.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/SiteControls.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` — in progress · Keyboard and pointer selection of local suggestions.
+- [ ] `apps/desktop/src/renderer/src/overlay/TabSearch.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/overlay/main.tsx`
+- [ ] `apps/desktop/src/renderer/src/overlay/overlay.css`
+- [ ] `apps/desktop/src/renderer/src/shared/ChoiceList.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/CodePane.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/PresentMode.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/PresetGallery.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/QuestionCard.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/shared/ReplyContent.tsx` — shared scope
+- [ ] `apps/desktop/src/renderer/src/shared/ReportPane.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/TabPicker.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/VoiceButton.tsx`
+- [ ] `apps/desktop/src/renderer/src/shared/chime.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/funFlags.css`
+- [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/highlight.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/markFound.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/pasteCleanly.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/pastedPicture.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/speak.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/stopNotes.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/useAutofill.ts`
+- [ ] `apps/desktop/src/renderer/src/state/app.ts`
+- [ ] `apps/desktop/src/renderer/src/state/assistant.ts` — shared scope
+- [ ] `apps/desktop/src/renderer/src/state/files.ts`
+- [ ] `apps/desktop/src/renderer/src/state/overlay.ts`
+- [ ] `apps/desktop/src/renderer/src/state/tabDrag.ts`
+- [ ] `apps/desktop/src/renderer/src/state/tabs.ts`
+
+## Desktop build and packaging
+
+- [ ] `apps/desktop/build/apparmor-profile.tpl`
+- [ ] `apps/desktop/build/icon.ico`
+- [ ] `apps/desktop/build/icon.png`
+- [ ] `apps/desktop/build/icons/128x128.png`
+- [ ] `apps/desktop/build/icons/16x16.png`
+- [ ] `apps/desktop/build/icons/24x24.png`
+- [ ] `apps/desktop/build/icons/256x256.png`
+- [ ] `apps/desktop/build/icons/32x32.png`
+- [ ] `apps/desktop/build/icons/48x48.png`
+- [ ] `apps/desktop/build/icons/512x512.png`
+- [x] `apps/desktop/build/icons/64x64.png` — The native window loads the original PNG with CEF.
+- [ ] `apps/desktop/electron-builder.yml` — shared scope
+- [ ] `apps/desktop/electron.vite.config.ts`
+- [ ] `apps/desktop/package.json` — shared scope
+- [ ] `apps/desktop/scripts/after-pack.cjs`
+- [ ] `apps/desktop/scripts/after-sign.cjs`
+- [ ] `apps/desktop/scripts/merge-mac-update.mjs`
+- [ ] `apps/desktop/scripts/vmp-sign.cjs`
+- [ ] `apps/desktop/tsconfig.node.json`
+- [ ] `apps/desktop/tsconfig.web.json`
+
+## End-to-end tests and fixtures
+
+- [ ] `e2e/aiMock.ts`
+- [ ] `e2e/aifiles.spec.ts`
+- [ ] `e2e/app.ts` — shared scope
+- [ ] `e2e/assistant.spec.ts`
+- [ ] `e2e/audit.spec.ts` — shared scope
+- [ ] `e2e/autofill.spec.ts`
+- [ ] `e2e/briefs.spec.ts`
+- [ ] `e2e/browser.spec.ts` — in progress · Rust GUI smoke covers a subset of the original browser assertions.
+- [ ] `e2e/fixtures/action-extension/background.js`
+- [ ] `e2e/fixtures/action-extension/manifest.json`
+- [ ] `e2e/fixtures/action-extension/page.html`
+- [ ] `e2e/fixtures/action-extension/popup.html`
+- [ ] `e2e/fixtures/action-extension/popup.js`
+- [ ] `e2e/fixtures/big-popup-extension/manifest.json`
+- [ ] `e2e/fixtures/big-popup-extension/popup.html`
+- [ ] `e2e/fixtures/big-popup-extension/popup.js`
+- [ ] `e2e/fixtures/extension/content.js`
+- [ ] `e2e/fixtures/extension/manifest.json`
+- [ ] `e2e/fixtures/newtab-extension/manifest.json`
+- [ ] `e2e/fixtures/newtab-extension/newtab.html`
+- [ ] `e2e/fixtures/side-panel-extension/background.js`
+- [ ] `e2e/fixtures/side-panel-extension/manifest.json`
+- [ ] `e2e/fixtures/side-panel-extension/panel.html`
+- [ ] `e2e/hidden.sh`
+- [ ] `e2e/menus-capture.spec.ts` — shared scope
+- [ ] `e2e/newtab.spec.ts`
+- [ ] `e2e/omnibox.spec.ts` — in progress · Rust GUI smoke covers address navigation and local data.
+- [ ] `e2e/performance.spec.ts`
+- [ ] `e2e/phase10.spec.ts` — shared scope
+- [ ] `e2e/phase3.spec.ts`
+- [ ] `e2e/phase4.spec.ts`
+- [ ] `e2e/phase5.spec.ts`
+- [ ] `e2e/phase6.spec.ts` — shared scope
+- [ ] `e2e/phase7.spec.ts` — shared scope
+- [ ] `e2e/phase8.spec.ts` — shared scope
+- [ ] `e2e/phase9.spec.ts` — shared scope
+- [ ] `e2e/privacy.spec.ts`
+- [ ] `e2e/realAi.spec.ts`
+- [ ] `e2e/release0100.spec.ts` — shared scope
+- [ ] `e2e/release043.spec.ts`
+- [ ] `e2e/release044.spec.ts`
+- [ ] `e2e/release045.spec.ts` — shared scope
+- [ ] `e2e/release046.spec.ts` — shared scope
+- [ ] `e2e/release047.spec.ts` — shared scope
+- [ ] `e2e/release048.spec.ts` — shared scope
+- [ ] `e2e/release051.spec.ts` — shared scope
+- [ ] `e2e/release052.spec.ts` — shared scope
+- [ ] `e2e/release054.spec.ts`
+- [ ] `e2e/release055.spec.ts`
+- [ ] `e2e/release060.spec.ts`
+- [ ] `e2e/release061.spec.ts`
+- [ ] `e2e/release062.spec.ts`
+- [ ] `e2e/release063.spec.ts`
+- [ ] `e2e/release064.spec.ts`
+- [ ] `e2e/release080.spec.ts`
+- [ ] `e2e/release090.spec.ts`
+- [ ] `e2e/release091.spec.ts`
+- [ ] `e2e/release092.spec.ts` — shared scope
+- [ ] `e2e/release093.spec.ts`
+- [ ] `e2e/release101.spec.ts`
+- [ ] `e2e/release102.spec.ts` — shared scope
+- [ ] `e2e/release103.spec.ts` — shared scope
+- [ ] `e2e/release104.spec.ts`
+- [ ] `e2e/screens-capture.spec.ts` — shared scope
+- [ ] `e2e/settings.spec.ts`
+
+## AI provider library
+
+- [ ] `packages/ai/package.json`
+- [ ] `packages/ai/src/ai.test.ts` — shared scope
+- [ ] `packages/ai/src/anthropic.ts`
+- [ ] `packages/ai/src/context.ts`
+- [ ] `packages/ai/src/index.ts` — shared scope
+- [ ] `packages/ai/src/openai.ts`
+- [ ] `packages/ai/src/sse.ts`
+- [ ] `packages/ai/src/tasks.test.ts`
+- [ ] `packages/ai/src/tasks.ts`
+- [ ] `packages/ai/src/thinking.test.ts`
+- [ ] `packages/ai/src/types.ts`
+- [ ] `packages/ai/tsconfig.json`
+
+## Shared browser logic
+
+- [ ] `packages/shared/package.json`
+- [ ] `packages/shared/src/ai.ts` — shared scope
+- [ ] `packages/shared/src/archive.ts`
+- [ ] `packages/shared/src/blocker.test.ts`
+- [ ] `packages/shared/src/blocker.ts`
+- [ ] `packages/shared/src/bookmarksHtml.ts`
+- [ ] `packages/shared/src/briefs.ts`
+- [ ] `packages/shared/src/calc.test.ts`
+- [ ] `packages/shared/src/calc.ts`
+- [ ] `packages/shared/src/chatExport.ts`
+- [ ] `packages/shared/src/chatExtras.ts`
+- [ ] `packages/shared/src/citations.test.ts`
+- [ ] `packages/shared/src/citations.ts`
+- [ ] `packages/shared/src/clearData.ts`
+- [ ] `packages/shared/src/containers.ts` — shared scope
+- [ ] `packages/shared/src/downloadRules.ts`
+- [ ] `packages/shared/src/downloadText.test.ts`
+- [ ] `packages/shared/src/downloadText.ts`
+- [ ] `packages/shared/src/files.test.ts`
+- [ ] `packages/shared/src/files.ts`
+- [ ] `packages/shared/src/gestures.ts`
+- [ ] `packages/shared/src/highlights.test.ts`
+- [ ] `packages/shared/src/highlights.ts`
+- [ ] `packages/shared/src/index.ts` — shared scope
+- [ ] `packages/shared/src/ipc.ts` — shared scope
+- [ ] `packages/shared/src/library.ts` — shared scope
+- [ ] `packages/shared/src/memory.ts`
+- [ ] `packages/shared/src/messageSearch.test.ts` — shared scope
+- [ ] `packages/shared/src/messageSearch.ts` — shared scope
+- [ ] `packages/shared/src/newtab.test.ts`
+- [ ] `packages/shared/src/newtab.ts`
+- [ ] `packages/shared/src/omnibox.test.ts`
+- [ ] `packages/shared/src/omnibox.ts` — in progress · Local tabs, bookmarks and history suggestions and default keyword routing.
+- [ ] `packages/shared/src/onboarding.ts`
+- [ ] `packages/shared/src/overlay.test.ts`
+- [ ] `packages/shared/src/overlay.ts` — shared scope
+- [ ] `packages/shared/src/passwords.ts`
+- [ ] `packages/shared/src/paste.test.ts`
+- [ ] `packages/shared/src/paste.ts`
+- [ ] `packages/shared/src/phase3.test.ts`
+- [ ] `packages/shared/src/print.test.ts`
+- [ ] `packages/shared/src/print.ts`
+- [ ] `packages/shared/src/privacy.test.ts`
+- [ ] `packages/shared/src/privacy.ts` — shared scope
+- [ ] `packages/shared/src/projects.ts`
+- [ ] `packages/shared/src/projectsAndLinks.test.ts` — shared scope
+- [ ] `packages/shared/src/qr.ts`
+- [ ] `packages/shared/src/questions.test.ts` — shared scope
+- [ ] `packages/shared/src/questions.ts` — shared scope
+- [ ] `packages/shared/src/quiz.ts`
+- [ ] `packages/shared/src/reader.ts`
+- [ ] `packages/shared/src/readingList.ts`
+- [ ] `packages/shared/src/recap.ts`
+- [ ] `packages/shared/src/release0100.test.ts` — shared scope
+- [ ] `packages/shared/src/release046.test.ts` — shared scope
+- [ ] `packages/shared/src/release051.test.ts`
+- [ ] `packages/shared/src/release052.test.ts` — shared scope
+- [ ] `packages/shared/src/release064.test.ts`
+- [ ] `packages/shared/src/release090.test.ts`
+- [ ] `packages/shared/src/release092.test.ts` — shared scope
+- [ ] `packages/shared/src/release093.test.ts` — shared scope
+- [ ] `packages/shared/src/release101.test.ts`
+- [ ] `packages/shared/src/release102.test.ts` — shared scope
+- [ ] `packages/shared/src/release103.test.ts` — shared scope
+- [ ] `packages/shared/src/release104.test.ts` — shared scope
+- [ ] `packages/shared/src/report.test.ts`
+- [ ] `packages/shared/src/report.ts`
+- [ ] `packages/shared/src/report055.test.ts`
+- [ ] `packages/shared/src/reportDiff.ts`
+- [ ] `packages/shared/src/reportPresets.ts`
+- [ ] `packages/shared/src/reportSlides.ts`
+- [ ] `packages/shared/src/reports.ts`
+- [ ] `packages/shared/src/secrets.ts`
+- [ ] `packages/shared/src/settingCommands.ts` — shared scope
+- [ ] `packages/shared/src/settings.test.ts`
+- [ ] `packages/shared/src/settings.ts` — shared scope · in progress · Rust defaults, parsed preferences and persistence.
+- [ ] `packages/shared/src/settingsFile.ts`
+- [ ] `packages/shared/src/shortcuts.ts` — in progress · Core key bindings.
+- [ ] `packages/shared/src/sidebarSites.ts`
+- [ ] `packages/shared/src/siteAiTweak.test.ts`
+- [ ] `packages/shared/src/siteAiTweak.ts`
+- [ ] `packages/shared/src/siteContent.ts`
+- [ ] `packages/shared/src/siteFont.ts`
+- [ ] `packages/shared/src/siteTweaks.test.ts`
+- [ ] `packages/shared/src/siteTweaks.ts`
+- [ ] `packages/shared/src/snooze.test.ts`
+- [ ] `packages/shared/src/snooze.ts`
+- [ ] `packages/shared/src/study.ts`
+- [ ] `packages/shared/src/sync.test.ts`
+- [ ] `packages/shared/src/sync.ts` — shared scope
+- [ ] `packages/shared/src/tabs.test.ts`
+- [ ] `packages/shared/src/tabs.ts` — shared scope · in progress · Native tab and split state.
+- [ ] `packages/shared/src/totp.test.ts`
+- [ ] `packages/shared/src/totp.ts`
+- [ ] `packages/shared/src/units.ts`
+- [ ] `packages/shared/src/updates.ts` — shared scope
+- [ ] `packages/shared/src/url.test.ts` — in progress · Rust unit cases for resolution and query cleanup.
+- [ ] `packages/shared/src/url.ts` — in progress · URL/search resolution and tracking-parameter removal.
+- [ ] `packages/shared/src/watch.test.ts`
+- [ ] `packages/shared/src/watch.ts`
+- [ ] `packages/shared/tsconfig.json`
+
+## UI primitives and styles
+
+- [ ] `packages/ui/package.json`
+- [ ] `packages/ui/src/components/Button.tsx`
+- [ ] `packages/ui/src/components/Chip.tsx`
+- [ ] `packages/ui/src/components/Field.tsx`
+- [ ] `packages/ui/src/components/IconButton.tsx`
+- [ ] `packages/ui/src/components/Menu.tsx`
+- [ ] `packages/ui/src/components/Notice.tsx`
+- [ ] `packages/ui/src/components/Segmented.tsx`
+- [ ] `packages/ui/src/components/Spinner.tsx`
+- [ ] `packages/ui/src/components/Tooltip.tsx`
+- [ ] `packages/ui/src/content.css`
+- [ ] `packages/ui/src/cx.ts`
+- [ ] `packages/ui/src/index.ts`
+- [ ] `packages/ui/src/native-theme.ts`
+- [ ] `packages/ui/src/theme.css`
+- [ ] `packages/ui/src/tokens.css` — in progress · Palette, spacing and focus styles for the first Rust surfaces.
+- [ ] `packages/ui/tsconfig.json`
+
+## Hosted assistant service
+
+- [ ] `server/.gitignore`
+- [ ] `server/README.md`
+- [ ] `server/deno.json`
+- [ ] `server/deno.lock`
+- [ ] `server/main.ts`
+- [ ] `server/package-lock.json`
+- [ ] `server/package.json`
+- [ ] `server/src/app.ts`
+- [ ] `server/src/app_test.ts`
+- [ ] `server/src/config.ts`
+- [ ] `server/src/deno_kv.ts`
+- [ ] `server/src/limits.ts`
+- [ ] `server/src/routes.ts`
+- [ ] `server/src/routes_test.ts`
+- [ ] `server/src/upstream.ts`
+- [ ] `server/test/worker.test.mjs`
+- [ ] `server/tsconfig.json`
+- [ ] `server/worker.ts`
+- [ ] `server/wrangler.toml`
+
+## Assets
+
+- [ ] `assets/geist-latin.woff2`
+- [ ] `assets/land.js`
+- [ ] `assets/shots/ai.webp`
+- [ ] `assets/shots/briefs.webp`
+- [ ] `assets/shots/sidebar.webp`
+- [ ] `assets/shots/vault.webp`
+- [ ] `assets/shots/world.webp`
+
+## Documentation and site
+
+- [ ] `docs/auto-update.md` — shared scope
+- [ ] `docs/index.html` — shared scope
+
+## CI, workspace and root files
+
+- [ ] `.github/workflows/ci.yml` — in progress · Rust tests run in a separate workflow; legacy test coverage still needs to move.
+- [ ] `.github/workflows/macos.yml`
+- [ ] `.github/workflows/release.yml` — shared scope
+- [x] `.gitignore` — Added Cargo build output to the ignore rules.
+- [ ] `.npmrc`
+- [ ] `CONTEXT.md` — shared scope
+- [x] `LICENSE` — Original license retained.
+- [ ] `PLS_FIX_OR_ELSE.md`
+- [ ] `Plan.md` — shared scope
+- [ ] `README.md` — shared scope · in progress · Rust build and scope documented; the full browser and release instructions are pending.
+- [ ] `SUGGESTIONS.md` — shared scope
+- [ ] `TESTING.md` — shared scope
+- [ ] `index.html` — shared scope
+- [ ] `package.json`
+- [ ] `playwright.config.ts`
+- [ ] `pnpm-lock.yaml`
+- [ ] `pnpm-workspace.yaml`
+- [ ] `tsconfig.base.json`
+- [ ] `vitest.config.ts`
+
+## Excluded VPN files
+
+- `apps/desktop/scripts/fetch-xray.mjs`
+- `apps/desktop/scripts/require-xray.cjs`
+- `apps/desktop/src/main/systemProxy.ts`
+- `apps/desktop/src/main/tun.test.ts`
+- `apps/desktop/src/main/tun.ts`
+- `apps/desktop/src/main/vpn.test.ts`
+- `apps/desktop/src/main/vpn.ts`
+- `apps/desktop/src/renderer/src/internal/VpnInstall.tsx`
+- `apps/desktop/src/renderer/src/internal/pages/VpnPage.tsx`
+- `apps/desktop/src/renderer/src/shared/AiNetworkHelp.tsx`
+- `assets/shots/vpn.webp`
+- `e2e/maintenance.spec.ts`
+- `e2e/vpnRemove.spec.ts`
+- `e2e/xray.spec.ts`
+- `packages/shared/src/vpn.test.ts`
+- `packages/shared/src/vpn.ts`
+
+## Excluded Terra Code files
+
+- `apps/desktop/scripts/build-cloud-runner.mjs`
+- `apps/desktop/src/main/ai/coder.test.ts`
+- `apps/desktop/src/main/ai/coder.ts`
+- `apps/desktop/src/main/ai/coderAutomations.ts`
+- `apps/desktop/src/main/ai/coderBrowser.ts`
+- `apps/desktop/src/main/ai/coderCloud.ts`
+- `apps/desktop/src/main/ai/coderConnect.test.ts`
+- `apps/desktop/src/main/ai/coderDirs.ts`
+- `apps/desktop/src/main/ai/coderDoctor.ts`
+- `apps/desktop/src/main/ai/coderGit.ts`
+- `apps/desktop/src/main/ai/coderGithub.ts`
+- `apps/desktop/src/main/ai/coderGithubProject.test.ts`
+- `apps/desktop/src/main/ai/coderHelpers.test.ts`
+- `apps/desktop/src/main/ai/coderIpc.ts`
+- `apps/desktop/src/main/ai/coderJobs.ts`
+- `apps/desktop/src/main/ai/coderLsp.ts`
+- `apps/desktop/src/main/ai/coderMcp.ts`
+- `apps/desktop/src/main/ai/coderMcpAuth.ts`
+- `apps/desktop/src/main/ai/coderPlugins.ts`
+- `apps/desktop/src/main/ai/coderProject.ts`
+- `apps/desktop/src/main/ai/coderRound.test.ts`
+- `apps/desktop/src/main/ai/coderRound3.test.ts`
+- `apps/desktop/src/main/ai/coderServer.test.ts`
+- `apps/desktop/src/main/ai/coderServer.ts`
+- `apps/desktop/src/main/ai/coderSetup.ts`
+- `apps/desktop/src/main/ai/coderShip.ts`
+- `apps/desktop/src/main/ai/coderStages.test.ts`
+- `apps/desktop/src/main/ai/coderStatusLine.ts`
+- `apps/desktop/src/main/ai/coderStorage.test.ts`
+- `apps/desktop/src/main/ai/coderStorage.ts`
+- `apps/desktop/src/main/ai/coderTerminal.ts`
+- `apps/desktop/src/main/ai/coderTools.test.ts`
+- `apps/desktop/src/main/ai/coderTools.ts`
+- `apps/desktop/src/main/ai/coderTrust.ts`
+- `apps/desktop/src/main/cloud/runner.ts`
+- `apps/desktop/src/main/codeArgs.ts`
+- `apps/desktop/src/main/headless.ts`
+- `apps/desktop/src/renderer/src/internal/code/AutomationsSettings.tsx`
+- `apps/desktop/src/renderer/src/internal/code/CloudCard.tsx`
+- `apps/desktop/src/renderer/src/internal/code/CodePalette.tsx`
+- `apps/desktop/src/renderer/src/internal/code/CodeParts.tsx`
+- `apps/desktop/src/renderer/src/internal/code/CodeSessions.tsx`
+- `apps/desktop/src/renderer/src/internal/code/CodeWorkspace.tsx`
+- `apps/desktop/src/renderer/src/internal/code/Composer.tsx`
+- `apps/desktop/src/renderer/src/internal/code/FilesTab.tsx`
+- `apps/desktop/src/renderer/src/internal/code/GitBar.tsx`
+- `apps/desktop/src/renderer/src/internal/code/GithubSettings.tsx`
+- `apps/desktop/src/renderer/src/internal/code/PanelExtras.tsx`
+- `apps/desktop/src/renderer/src/internal/code/PanelSettings.tsx`
+- `apps/desktop/src/renderer/src/internal/code/ProjectStart.tsx`
+- `apps/desktop/src/renderer/src/internal/code/SessionPanel.tsx`
+- `apps/desktop/src/renderer/src/internal/code/SessionsBoard.tsx`
+- `apps/desktop/src/renderer/src/internal/code/TerminalDrawer.tsx`
+- `apps/desktop/src/renderer/src/internal/code/codeState.ts`
+- `assets/shots/code.webp`
+- `e2e/fixtures/mcp/server.mjs`
+- `e2e/release049.spec.ts`
+- `e2e/terraCode.spec.ts`
+- `e2e/terraConnect.spec.ts`
+- `e2e/terraRound3.spec.ts`
+- `packages/ai/src/coder.test.ts`
+- `packages/ai/src/coder.ts`
+- `packages/ai/src/coderConnect.test.ts`
+- `packages/shared/src/coder.ts`
+- `packages/shared/src/diffHunks.test.ts`
+- `packages/shared/src/diffHunks.ts`
+- `packages/shared/src/githubLink.ts`
+- `packages/shared/src/terminalLinks.ts`
+- `packages/shared/src/testRun.test.ts`
+- `packages/shared/src/testRun.ts`
