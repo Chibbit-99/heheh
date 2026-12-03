@@ -15,7 +15,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/actions.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Shared scope · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands. |
 | `apps/desktop/src/main/ai/agent.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/chatTools.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/ai/googleTranslate.ts` | **In progress** |  | Claimed by Codex (browser services) · Port and verify against the original. |
+| `apps/desktop/src/main/ai/googleTranslate.ts` | **In progress** | [`src/assistant/google_translate.rs`](src/assistant/google_translate.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Ports form requests, language mapping and response parsing with a loopback test. Desktop translation actions and session integration remain. |
 | `apps/desktop/src/main/ai/pageText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageTools.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageView.ts` | **Done** | [`src/page_tools/page_view.rs`](src/page_tools/page_view.rs) | Compared with the original snapshot; preserves article threshold, UTF-16 length semantics, fallback, and output ordering. |
@@ -53,8 +53,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/focusTimer.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Timed and startup end, manual stop, round and break progression, completion and cancellation transitions. |
 | `apps/desktop/src/main/focusTimer.ts` | **In progress** | [`src/tab_tools/focus_timer.rs`](src/tab_tools/focus_timer.rs) | Timer and study transitions with persisted state types. Desktop settings/event-loop integration pending. |
 | `apps/desktop/src/main/forceDark.ts` | **In progress** | [`src/page_tools/force_dark.rs`](src/page_tools/force_dark.rs) | Ports darkening CSS, paint-sampling decisions and apply/remove state. Renderer sampling and lifecycle hooks remain open. |
-| `apps/desktop/src/main/googleSignIn.test.ts` | **In progress** |  | Claimed by Codex (browser services) · Port and verify against the original. |
-| `apps/desktop/src/main/googleSignIn.ts` | **In progress** |  | Claimed by Codex (browser services) · Port and verify against the original. |
+| `apps/desktop/src/main/googleSignIn.test.ts` | **Done** | [`tests/browser_services.rs`](tests/browser_services.rs) | Verified original sign-in host and case-insensitive Chrome Web Store brand cases; CEF integration is tracked separately. |
+| `apps/desktop/src/main/googleSignIn.ts` | **In progress** | [`src/google_sign_in.rs`](src/google_sign_in.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Ports host matching, runtime user-agent cleanup, privacy signal and Web Store request-header policy. CEF request and page-script hooks remain. |
 | `apps/desktop/src/main/hiddenPage.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/highlights.ts` | **In progress** | [`src/library/highlights.rs`](src/library/highlights.rs) | Portable storage, note changes, and reporting text are ported. Chromium selection painting and desktop action wiring remain. |
 | `apps/desktop/src/main/httpAuth.ts` | **In progress** | [`src/http_auth.rs`](src/http_auth.rs) · [`tests/http_auth.rs`](tests/http_auth.rs) | Claimed by Dot (rust-feature-integration) · Non-secret active-tab challenge queue only; no credentials, network, or CEF hooks. Bounded per-tab metadata queue tested; native credential response UI not in this port. |
@@ -73,7 +73,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ipc.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/ipcRouter.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/jsonViewer.ts` | **In progress** | [`src/page_tools/json_viewer.rs`](src/page_tools/json_viewer.rs) | Ports content-type detection, bounded Rust parsing, a foldable syntax-colored tree, and raw rendering. Automatic page replacement and original toolbar controls remain open. |
-| `apps/desktop/src/main/linkCheck.ts` | **In progress** |  | Claimed by Codex (browser services) · Port and verify against the original. |
+| `apps/desktop/src/main/linkCheck.ts` | **In progress** | [`src/link_check.rs`](src/link_check.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Ports bounded concurrent cookie-free checking, HEAD fallback, status classification and offline safeguard. Browser-session proxy and bookmark UI wiring remain. |
 | `apps/desktop/src/main/linkHints.ts` | **In progress** | [`src/page_tools/link_hints.rs`](src/page_tools/link_hints.rs) | Ports prefix-free labels and keyboard matching with background intent. Viewport target collection and in-page overlay remain open. |
 | `apps/desktop/src/main/linkPreview.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/macUpdate.test.ts` | **Pending** |  |  |
@@ -123,7 +123,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/savedPages.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/selfLaunch.ts` | **In progress** | [`src/self_launch.rs`](src/self_launch.rs) · [`tests/self_launch.rs`](tests/self_launch.rs) | Claimed by Dot (rust-feature-integration) · Local launch-path/environment selection only; no spawning or packaging changes. Pure launcher and environment selection tested; native launch hook pending. |
 | `apps/desktop/src/main/session.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending. |
-| `apps/desktop/src/main/sessionCookies.test.ts` | **In progress** |  | Claimed by Codex (browser services) · Port and verify against the original. |
+| `apps/desktop/src/main/sessionCookies.test.ts` | **Done** | [`src/session_cookies.rs`](src/session_cookies.rs) | Verified all original host-only, domain and missing-domain conversion cases. Native cookie observation is tracked separately. |
 | `apps/desktop/src/main/sessionCookies.ts` | **In progress** | [`src/session_cookies.rs`](src/session_cookies.rs) | Session-cookie eligibility and persistent-cookie conversion policy are implemented and unit-tested; CEF cookie-change observation and cookie-store replacement are not wired. |
 | `apps/desktop/src/main/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Persists search, tab layout, bookmarks bar, startup, tracking cleanup, HTTPS-only and privacy signal settings. Remaining settings and original arrangement are pending. |
 | `apps/desktop/src/main/shortcuts.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) | Native core accelerators include Open File, Save Page, Reader view, and Clear Browsing Data. Custom bindings and remaining original commands are pending. |

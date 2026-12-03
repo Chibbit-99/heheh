@@ -1,5 +1,6 @@
 pub mod anthropic;
 pub mod context;
+pub mod google_translate;
 pub mod openai;
 pub mod shared;
 pub mod sse;
