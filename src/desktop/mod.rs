@@ -567,17 +567,22 @@ wrap_window_delegate! {
             show_tabs(&state);
             refresh_bookmarks(&state);
             sidebar_sites::refresh(&state);
-            window.show();
             #[cfg(target_os = "linux")]
-            if self.id == 1 && std::env::var_os("SCTERRA_SMOKE_SIDEBAR_GEOMETRY").is_some() {
-                post_task(ThreadId::UI, Some(&mut SidebarSmokeGeometry::new(self.id)));
+            if sidebar_smoke_enabled(self.id) {
+                window.set_accelerator(SIDEBAR_SMOKE_ACCELERATOR, 119, 1, 1, 0, 1);
             }
+            window.show();
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
             }
         }
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
+            #[cfg(target_os = "linux")]
+            if index == SIDEBAR_SMOKE_ACCELERATOR && sidebar_smoke_enabled(self.id) {
+                let _ = sidebar_smoke_geometry(self.id);
+                return 1;
+            }
             if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
                 enqueue(self.id, command.clone());
                 return 1;
@@ -600,47 +605,53 @@ wrap_window_delegate! {
     }
 }
 
-// Temporary draft-only observation for the isolated smoke process. This uses
-// the laid-out Views; it does not request layout or intercept any mouse events.
+// Temporary, Linux smoke-only Control+Shift+F8 (Windows virtual-key F8 = 119).
+// A startup snapshot can precede native layout. Capture only in response to
+// the explicit diagnostic key after the smoke's real sidebar click times out.
 #[cfg(target_os = "linux")]
-wrap_task! {
-    struct SidebarSmokeGeometry { window: WindowId }
-    impl Task {
-        fn execute(&self) {
-            let _ = sidebar_smoke_geometry(self.window);
-        }
-    }
+const SIDEBAR_SMOKE_ACCELERATOR: i32 = 10_000;
+
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_enabled(id: WindowId) -> bool {
+    id == 1
+        && std::env::var_os("SCTERRA_DATA_DIR").is_some()
+        && std::env::var_os("SCTERRA_SMOKE_SIDEBAR_GEOMETRY").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
 }
 
 #[cfg(target_os = "linux")]
 fn sidebar_smoke_geometry(id: WindowId) -> Option<()> {
+    let state = state(id)?;
+    let chrome = active_chrome(&state)?;
+    let native = state.borrow().window.clone()?;
+    let frame = native.bounds_in_screen();
+    let to_window = |rect: Rect| [rect.x - frame.x, rect.y - frame.y, rect.width, rect.height];
     let snapshot = |view: View| {
         let mut origin = Point { x: 0, y: 0 };
         let has_position = view.convert_point_to_window(Some(&mut origin)) != 0;
         let size = view.size();
         serde_json::json!({
             "position": has_position.then_some([origin.x, origin.y, size.width, size.height]),
+            "from_screen": to_window(view.bounds_in_screen()),
             "enabled": view.is_enabled() != 0,
             "visible": view.is_visible() != 0,
             "drawn": view.is_drawn() != 0,
         })
     };
-    let state = state(id)?;
-    let chrome = active_chrome(&state)?;
-    let native = state.borrow().window.clone()?;
     // Chrome::new adds [top, toolbar, bookmarks, find_bar, body]; the toolbar
-    // starts with [back, forward, reload]. Verify the control glyph before use.
-    let toolbar = chrome.root.child_view_at(1)?.as_panel()?;
+    // starts with [back, forward, reload]. Reject a loading/Stop glyph.
+    let toolbar_view = chrome.root.child_view_at(1)?;
+    let toolbar = toolbar_view.as_panel()?;
     let reload = toolbar.child_view_at(2)?;
     let reload_label = reload.as_button()?.as_label_button()?;
-    let verified_reload = matches!(
-        CefString::from(&reload_label.text()).to_string().as_str(),
-        "↻" | "×"
-    );
+    let verified_reload = CefString::from(&reload_label.text()).to_string() == "↻";
     let body = chrome.root.child_view_at(4)?.as_panel()?;
     let rail = &chrome.sidebar_sites.rail;
     let geometry = serde_json::json!({
         "scale": native.display().map(|display| display.device_scale_factor()),
+        "client": to_window(native.client_area_bounds_in_screen()),
+        "root": snapshot(View::from(&chrome.root)),
+        "toolbar": snapshot(toolbar_view),
         "verified_reload": verified_reload,
         "reload": snapshot(reload),
         "rail_first": rail.child_view_at(0).map(snapshot),

@@ -113,13 +113,75 @@ fn mouse_click<'a>(window: &'a str, x: &'a str, y: &'a str) -> [&'a str; 7] {
     ["mousemove", "--window", window, x, y, "click", "1"]
 }
 
-fn sidebar_reload_control(directory: &Path, window: &str, home: &str) -> Option<bool> {
-    let file = std::fs::File::open(directory.join("sidebar-smoke-geometry.json")).ok()?;
-    let geometry: serde_json::Value = serde_json::from_reader(file.take(4096)).ok()?;
-    eprintln!("sidebar fixture startup geometry: {geometry}");
+fn sidebar_probe_rect(value: &serde_json::Value) -> Option<[i64; 4]> {
+    let [x, y, width, height] = value.as_array()?.as_slice() else {
+        return None;
+    };
+    Some([x.as_i64()?, y.as_i64()?, width.as_i64()?, height.as_i64()?])
+}
 
+fn sidebar_probe_contains(outer: [i64; 4], inner: [i64; 4]) -> bool {
+    let [ox, oy, ow, oh] = outer;
+    let [ix, iy, iw, ih] = inner;
+    ow > 0
+        && oh > 0
+        && iw > 0
+        && ih > 0
+        && ix >= ox
+        && iy >= oy
+        && ix.saturating_add(iw) <= ox.saturating_add(ow)
+        && iy.saturating_add(ih) <= oy.saturating_add(oh)
+}
+
+fn sidebar_probe_geometry(directory: &Path) -> Option<serde_json::Value> {
+    // Ask the first smoke window to snapshot its Views now, not during startup.
+    if !Command::new("xdotool")
+        .args(["key", "ctrl+shift+F8"])
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?
+        .success()
+    {
+        return None;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if let Ok(file) = std::fs::File::open(directory.join("sidebar-smoke-geometry.json"))
+            && let Ok(geometry) = serde_json::from_reader(file.take(4096))
+        {
+            return Some(geometry);
+        }
+        if Instant::now() >= deadline {
+            return None;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn sidebar_reload_control(
+    directory: &Path,
+    window: &str,
+    home: &str,
+    failed_x: &str,
+    failed_y: &str,
+) -> Option<bool> {
+    let geometry = sidebar_probe_geometry(directory)?;
+    eprintln!("sidebar fixture settled geometry: {geometry}");
+
+    let client = sidebar_probe_rect(&geometry["client"])?;
+    let root = sidebar_probe_rect(&geometry["root"]["from_screen"])?;
+    let toolbar = sidebar_probe_rect(&geometry["toolbar"]["from_screen"])?;
     let reload = &geometry["reload"];
+    let target = sidebar_probe_rect(&reload["from_screen"])?;
+    // A wrong/stale snapshot must not turn into an unrelated native click.
     if (geometry["scale"].as_f64()? - 1.0).abs() > f64::EPSILON
+        || root != client
+        || client[2] < 540
+        || client[3] < 360
+        || !sidebar_probe_contains(root, toolbar)
+        || !sidebar_probe_contains(toolbar, target)
+        || sidebar_probe_rect(&reload["position"])? != target
         || !geometry["verified_reload"].as_bool()?
         || !reload["enabled"].as_bool()?
         || !reload["visible"].as_bool()?
@@ -127,16 +189,20 @@ fn sidebar_reload_control(directory: &Path, window: &str, home: &str) -> Option<
     {
         return None;
     }
-    let [x, y, width, height] = reload["position"].as_array()?.as_slice() else {
-        return None;
+    let original_pointer = [failed_x.parse().ok()?, failed_y.parse().ok()?, 1, 1];
+    let covers_original_pointer = |view: &str| {
+        sidebar_probe_rect(&geometry[view]["from_screen"])
+            .map(|bounds| sidebar_probe_contains(bounds, original_pointer))
     };
-    let width = width.as_i64()?;
-    let height = height.as_i64()?;
-    if width <= 0 || height <= 0 {
-        return None;
-    }
-    let x = x.as_i64()?.checked_add(width / 2)?.to_string();
-    let y = y.as_i64()?.checked_add(height / 2)?.to_string();
+    eprintln!(
+        "sidebar fixture measured original point: inside_rail_first={:?} inside_active_web={:?}",
+        covers_original_pointer("rail_first"),
+        covers_original_pointer("active_web"),
+    );
+
+    let [x, y, width, height] = target;
+    let x = x.checked_add(width / 2)?.to_string();
+    let y = y.checked_add(height / 2)?.to_string();
     let visits = || {
         read_profile(directory)?
             .history
@@ -412,8 +478,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     // 8px below the top of the body; the next button is Add.
     let site_button_x = (saved.windows[0].size.unwrap()[0] - 22).to_string();
     let main_tabs = saved.windows[0].tabs.len();
+    let site_button_y = "66";
     let press_site_button = || {
-        xdotool(&mouse_click(&window, &site_button_x, "66"));
+        xdotool(&mouse_click(&window, &site_button_x, site_button_y));
     };
     press_site_button();
     let sidebar_request = sidebar_loads.recv_timeout(Duration::from_secs(10));
@@ -439,7 +506,13 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             saved_site(&sidebar_url),
             saved_site(&home),
         );
-        let control = sidebar_reload_control(profile.path(), &window, &home);
+        let control = sidebar_reload_control(
+            profile.path(),
+            &window,
+            &home,
+            &site_button_x,
+            site_button_y,
+        );
         eprintln!("sidebar fixture native reload control: fresh_home_visit={control:?}");
     }
     sidebar_request.expect("sidebar site requested");
