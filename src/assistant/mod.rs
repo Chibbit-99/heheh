@@ -6,6 +6,7 @@ pub mod shared;
 pub mod sse;
 pub mod tasks;
 pub mod types;
+pub mod web_search;
 
 use async_stream::try_stream;
 use futures_util::{StreamExt, stream::BoxStream};
