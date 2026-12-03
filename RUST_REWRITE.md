@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **95 done**, **139 in progress**, and **278 pending**.
+This checklist tracks 512 files. **98 done**, **141 in progress**, and **273 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -49,7 +49,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/extensionPopover.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/extensions.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/filePreview.ts` | **In progress** | [`src/page_tools/file_preview.rs`](src/page_tools/file_preview.rs) | Ports bounded preview storage, sanitized names, navigation policy and inert source rendering. The active sandboxed preview protocol and save-dialog wiring remain open. |
-| `apps/desktop/src/main/flags.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/flags.ts` | **In progress** | [`src/browser_flags.rs`](src/browser_flags.rs) · [`tests/browser_flags.rs`](tests/browser_flags.rs) | Claimed by Dot (rust-feature-integration) · Local known flag filtering and toggle decisions only; no live restart or Chromium changes. |
 | `apps/desktop/src/main/focusTimer.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Timed and startup end, manual stop, round and break progression, completion and cancellation transitions. |
 | `apps/desktop/src/main/focusTimer.ts` | **In progress** | [`src/tab_tools/focus_timer.rs`](src/tab_tools/focus_timer.rs) | Timer and study transitions with persisted state types. Desktop settings/event-loop integration pending. |
 | `apps/desktop/src/main/forceDark.ts` | **In progress** | [`src/page_tools/force_dark.rs`](src/page_tools/force_dark.rs) | Ports darkening CSS, paint-sampling decisions and apply/remove state. Renderer sampling and lifecycle hooks remain open. |
@@ -136,7 +136,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/snooze.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Wake time/order, retained container in the store and retry with no window. |
 | `apps/desktop/src/main/snooze.ts` | **In progress** | [`src/tab_tools/snooze.rs`](src/tab_tools/snooze.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local profile store, browser timers, host wake, visit action and retry. Group/container restoration awaits the native tab group/container model. |
 | `apps/desktop/src/main/storage/bookmarks.ts` | **Done** | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/profile.rs`](src/profile.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Nested groups and ordered entries persist in Rust and retain compatibility with earlier flat profile JSON. |
-| `apps/desktop/src/main/storage/chats.ts` | **Pending** |  | Shared scope |
+| `apps/desktop/src/main/storage/chats.ts` | **In progress** | [`src/chat_search.rs`](src/chat_search.rs) · [`tests/chat_search.rs`](tests/chat_search.rs) | Shared scope · Claimed by Dot (rust-paste) · Browser chat title/search over caller-supplied synthetic text; no storage or model. |
 | `apps/desktop/src/main/storage/database.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Atomic Rust profile persistence and single-writer locking. |
 | `apps/desktop/src/main/storage/downloads.ts` | **In progress** | [`src/desktop/downloads.rs`](src/desktop/downloads.rs) · [`src/profile.rs`](src/profile.rs) · [`src/library/downloads.rs`](src/library/downloads.rs) | Native records persist with restart recovery and date-based clearing. Full saved record fields and reuse of the portable repository in CEF remain. |
 | `apps/desktop/src/main/storage/history.test.ts` | **Done** | [`tests/library.rs`](tests/library.rs) | The history tests cover navigation eligibility, repeated visits, title lookup, prefix ranking, and literal wildcard characters. |
@@ -151,7 +151,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/tabArchive.ts` | **Done** | [`src/tab_tools/archive.rs`](src/tab_tools/archive.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local archive replaces older entries of the same address, browser right-click archive and page restore/remove/clear wiring. |
 | `apps/desktop/src/main/tabText.ts` | **In progress** | [`src/tab_text.rs`](src/tab_text.rs) · [`tests/tab_text.rs`](tests/tab_text.rs) | Claimed by Dot (rust-paste) · Bounded matching over caller-provided text; no page reads or CEF hooks. Caller-supplied text matching and Unicode offsets tested; CEF extraction and native integration pending. |
 | `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. Removing a workspace moves its live and recently closed tabs to the default workspace. |
-| `apps/desktop/src/main/tasks.ts` | **Pending** |  | Shared scope |
+| `apps/desktop/src/main/tasks.ts` | **In progress** | [`src/task_snapshot.rs`](src/task_snapshot.rs) · [`tests/task_snapshot.rs`](tests/task_snapshot.rs) | Shared scope · Claimed by Dot (rust-snooze) · Task Manager presentation from caller-supplied metrics; no process access or control. |
 | `apps/desktop/src/main/totp.ts` | **Done** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Compared with the original snapshot; preserves RFC 6238 generation, supported hash algorithms, countdown, SHA-1 leak hashing, and range parsing. |
 | `apps/desktop/src/main/updater.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/updater.ts` | **Pending** |  | Shared scope |
@@ -512,11 +512,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | --- | --- | --- | --- |
 | `packages/ui/package.json` | **Pending** |  |  |
 | `packages/ui/src/components/Button.tsx` | **Pending** |  |  |
-| `packages/ui/src/components/Chip.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Chip.tsx` | **In progress** | [`src/ui_chip.rs`](src/ui_chip.rs) · [`tests/ui_chip.rs`](tests/ui_chip.rs) | Claimed by Dot (rust-site-font) · Escaped local toggle presentation only. |
 | `packages/ui/src/components/Field.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/IconButton.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
-| `packages/ui/src/components/Notice.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Notice.tsx` | **In progress** | [`src/ui_notice.rs`](src/ui_notice.rs) · [`tests/ui_notice.rs`](tests/ui_notice.rs) | Claimed by Dot (rust-site-font) · Escaped local note/alert presentation only. |
 | `packages/ui/src/components/Segmented.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Spinner.tsx` | **In progress** | [`src/spinner.rs`](src/spinner.rs) · [`tests/spinner.rs`](tests/spinner.rs) | Claimed by Dot (rust-site-font) · Local status spinner presentation only. Status and reduced-motion presentation tested; native widget adoption pending. |
 | `packages/ui/src/components/Tooltip.tsx` | **Pending** |  |  |
