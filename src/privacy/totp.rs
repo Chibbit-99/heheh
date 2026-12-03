@@ -112,7 +112,6 @@ pub fn parse_leak_range(body: &str) -> std::collections::BTreeMap<String, f64> {
     counts
 }
 
-
 const BASE32: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
 
 /// Normalizes a setup key as sites display it. Rejects keys outside the
@@ -277,8 +276,6 @@ mod tests {
         }
     }
 
-
-
     const RFC_KEY: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
     #[test]
@@ -305,11 +302,23 @@ mod tests {
         );
         assert_eq!(parse_totp("not a key!"), None);
         assert_eq!(parse_totp("ABCDEFGH"), None);
-        assert_eq!(parse_totp(&format!("otpauth://hotp/x?secret={RFC_KEY}&counter=1")), None);
-        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&digits=5")), None);
-        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&algorithm=MD5")), None);
+        assert_eq!(
+            parse_totp(&format!("otpauth://hotp/x?secret={RFC_KEY}&counter=1")),
+            None
+        );
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&digits=5")),
+            None
+        );
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&algorithm=MD5")),
+            None
+        );
         assert_eq!(parse_totp("otpauth://totp/x"), None);
-        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=301")), None);
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=301")),
+            None
+        );
     }
 
     #[test]
