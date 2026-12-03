@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **105 done**, **167 in progress**, and **240 pending**. **20.5% verified**.
+This checklist tracks 512 files. **105 done**, **171 in progress**, and **236 pending**. **20.5% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -213,14 +213,14 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/ArchivePage.tsx` | **In progress** | Not recorded | [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Archived tab search, restore/remove/clear and snoozed tabs actions. Original layout, groups and automatic archive option pending. |
 | `apps/desktop/src/renderer/src/internal/pages/ArtifactsView.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/AssistantPage.tsx` | **Pending** |  |  | Shared scope |
-| `apps/desktop/src/renderer/src/internal/pages/BlockedPage.tsx` | **Pending** |  |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/BlockedPage.tsx` | **In progress** | Dot (rust-feature-integration) | [`src/blocked_page_view.rs`](src/blocked_page_view.rs) · [`tests/blocked_page_view.rs`](tests/blocked_page_view.rs) | Passive blocked-page labels and countdown display only; no bypass, navigation, grace activation or settings API. |
 | `apps/desktop/src/renderer/src/internal/pages/BlockerPage.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/BookmarksPage.tsx` | **In progress** | Not recorded | [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Native page supports nested folders, edit, remove, multi-term search, duplicate detection, and file actions. Dead-link checks and exact styling remain. |
 | `apps/desktop/src/renderer/src/internal/pages/BriefsPage.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/ChatSidebar.tsx` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/internal/pages/ChatStart.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/DownloadsPage.tsx` | **In progress** | Not recorded | [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/downloads.rs`](src/desktop/downloads.rs) · [`src/download_text.rs`](src/download_text.rs) | Transfer rows show size, rate and state with pause, resume, cancel, remove, and show-in-folder actions. Live updates and original layout remain. |
-| `apps/desktop/src/renderer/src/internal/pages/FlagsPage.tsx` | **Pending** |  |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/FlagsPage.tsx` | **In progress** | Dot (rust-snooze) | [`src/flags_page_view.rs`](src/flags_page_view.rs) · [`tests/flags_page_view.rs`](tests/flags_page_view.rs) | Passive settings groups, checked state and restart indication; no flag changes, restart or native wiring. |
 | `apps/desktop/src/renderer/src/internal/pages/FocusPage.tsx` | **In progress** | Dot (rust-feature-integration) | [`src/focus_page_view.rs`](src/focus_page_view.rs) · [`tests/focus_page_view.rs`](tests/focus_page_view.rs) | Passive study calendar view model only; runtime, chart UI and controls unverified. |
 | `apps/desktop/src/renderer/src/internal/pages/HighlightsPage.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` | **In progress** | Not recorded | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Searchable history, item removal and clear confirmation. |
@@ -251,7 +251,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/BookmarkEditor.tsx` | **In progress** | Dot (rust-paste) | [`src/bookmark_editor_view.rs`](src/bookmark_editor_view.rs) · [`tests/bookmark_editor_view.rs`](tests/bookmark_editor_view.rs) | Passive bookmark editor form projection only; saving, focus and native overlay unverified. |
 | `apps/desktop/src/renderer/src/overlay/CleanupPopup.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/CommandPalette.tsx` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/overlay/DownloadsPanel.tsx` | **Pending** |  |  |  |
+| `apps/desktop/src/renderer/src/overlay/DownloadsPanel.tsx` | **In progress** | Dot (rust-paste) | [`src/downloads_panel_view.rs`](src/downloads_panel_view.rs) · [`tests/downloads_panel_view.rs`](tests/downloads_panel_view.rs) | Passive download rows and progress/control availability only; no file, transfer, or native actions. |
 | `apps/desktop/src/renderer/src/overlay/ExtensionsPopup.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/LinkPreviewCard.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/OverlayApp.tsx` | **Pending** |  |  |  |
@@ -266,7 +266,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **In progress** | Dot (rust-site-font) | [`src/choice_list.rs`](src/choice_list.rs) · [`tests/choice_list.rs`](tests/choice_list.rs) | Local choice-list markup and styles only. Escaped single/multiple choice markup tested; interaction wiring pending. |
 | `apps/desktop/src/renderer/src/shared/CodePane.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/PresentMode.tsx` | **In progress** | Dot (rust-snooze) | [`src/presentation_view.rs`](src/presentation_view.rs) · [`tests/presentation_view.rs`](tests/presentation_view.rs) | Passive slide navigation and text presentation only; fullscreen and native controls unverified. |
-| `apps/desktop/src/renderer/src/shared/PresetGallery.tsx` | **Pending** |  |  |  |
+| `apps/desktop/src/renderer/src/shared/PresetGallery.tsx` | **In progress** | Dot (rust-site-font) | [`src/preset_gallery_view.rs`](src/preset_gallery_view.rs) · [`tests/preset_gallery_view.rs`](tests/preset_gallery_view.rs) | Passive built-in/custom preset cards, labels and keyboard intent only; no inference, deletion or native focus. |
 | `apps/desktop/src/renderer/src/shared/QuestionCard.tsx` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/shared/ReplyContent.tsx` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/shared/ReportPane.tsx` | **Pending** |  |  |  |
