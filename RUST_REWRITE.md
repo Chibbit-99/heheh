@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **101 done**, **160 in progress**, and **251 pending**. **19.7% verified**.
+This checklist tracks 512 files. **101 done**, **164 in progress**, and **247 pending**. **19.7% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -220,7 +220,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/ChatStart.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/DownloadsPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/downloads.rs`](src/desktop/downloads.rs) · [`src/download_text.rs`](src/download_text.rs) | Transfer rows show size, rate and state with pause, resume, cancel, remove, and show-in-folder actions. Live updates and original layout remain. |
 | `apps/desktop/src/renderer/src/internal/pages/FlagsPage.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/pages/FocusPage.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/FocusPage.tsx` | **In progress** | [`src/focus_page_view.rs`](src/focus_page_view.rs) · [`tests/focus_page_view.rs`](tests/focus_page_view.rs) | Claimed by Dot (rust-feature-integration) · Passive study calendar view model only; runtime, chart UI and controls unverified. |
 | `apps/desktop/src/renderer/src/internal/pages/HighlightsPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/HistoryPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Searchable history, item removal and clear confirmation. |
 | `apps/desktop/src/renderer/src/internal/pages/MarkupPage.tsx` | **Pending** |  |  |
@@ -247,7 +247,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/AnswerCard.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/AppLinkPrompt.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/AuthPopup.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/overlay/BookmarkEditor.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/overlay/BookmarkEditor.tsx` | **In progress** | [`src/bookmark_editor_view.rs`](src/bookmark_editor_view.rs) · [`tests/bookmark_editor_view.rs`](tests/bookmark_editor_view.rs) | Claimed by Dot (rust-paste) · Passive bookmark editor form projection only; saving, focus and native overlay unverified. |
 | `apps/desktop/src/renderer/src/overlay/CleanupPopup.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/CommandPalette.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/DownloadsPanel.tsx` | **Pending** |  |  |
@@ -264,7 +264,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/overlay.css` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **In progress** | [`src/choice_list.rs`](src/choice_list.rs) · [`tests/choice_list.rs`](tests/choice_list.rs) | Claimed by Dot (rust-site-font) · Local choice-list markup and styles only. Escaped single/multiple choice markup tested; interaction wiring pending. |
 | `apps/desktop/src/renderer/src/shared/CodePane.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/shared/PresentMode.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/shared/PresentMode.tsx` | **In progress** | [`src/presentation_view.rs`](src/presentation_view.rs) · [`tests/presentation_view.rs`](tests/presentation_view.rs) | Claimed by Dot (rust-snooze) · Passive slide navigation and text presentation only; fullscreen and native controls unverified. |
 | `apps/desktop/src/renderer/src/shared/PresetGallery.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/shared/QuestionCard.tsx` | **Pending** |  | Shared scope |
 | `apps/desktop/src/renderer/src/shared/ReplyContent.tsx` | **Pending** |  | Shared scope |
@@ -515,7 +515,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/components/Chip.tsx` | **In progress** | [`src/ui_chip.rs`](src/ui_chip.rs) · [`tests/ui_chip.rs`](tests/ui_chip.rs) | Claimed by Dot (rust-site-font) · Escaped local toggle presentation only. Escaped toggle presentation tested; event wiring pending. |
 | `packages/ui/src/components/Field.tsx` | **In progress** | [`src/ui_field.rs`](src/ui_field.rs) · [`tests/ui_field.rs`](tests/ui_field.rs) | Claimed by Dot (rust-paste) · Script-free field presentation and accessible state only. Native controls, events and styling remain unverified. |
 | `packages/ui/src/components/IconButton.tsx` | **In progress** | [`src/ui_icon_button.rs`](src/ui_icon_button.rs) · [`tests/ui_icon_button.rs`](tests/ui_icon_button.rs) | Claimed by Dot (rust-site-font) · Standalone accessible icon-button presentation only. Accessible labels, compact sizing and escaped markup fixtures; native events and tooltip remain separate. |
-| `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Menu.tsx` | **In progress** | [`src/ui_menu.rs`](src/ui_menu.rs) · [`tests/ui_menu.rs`](tests/ui_menu.rs) | Claimed by Dot (rust-site-font) · Passive presentation and keyboard-state logic only; native focus and actions unverified. |
 | `packages/ui/src/components/Notice.tsx` | **In progress** | [`src/ui_notice.rs`](src/ui_notice.rs) · [`tests/ui_notice.rs`](tests/ui_notice.rs) | Claimed by Dot (rust-site-font) · Escaped local note/alert presentation only. Escaped note/alert presentation tested; native use pending. |
 | `packages/ui/src/components/Segmented.tsx` | **In progress** | [`src/ui_segmented.rs`](src/ui_segmented.rs) · [`tests/ui_segmented.rs`](tests/ui_segmented.rs) | Claimed by Dot (rust-site-font) · Standalone segmented control presentation only. Rendering, selected and disabled semantics, styles and escaping verified; interaction and native settings wiring remain. |
 | `packages/ui/src/components/Spinner.tsx` | **In progress** | [`src/spinner.rs`](src/spinner.rs) · [`tests/spinner.rs`](tests/spinner.rs) | Claimed by Dot (rust-site-font) · Local status spinner presentation only. Status and reduced-motion presentation tested; native widget adoption pending. |
