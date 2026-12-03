@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **101 done**, **152 in progress**, and **259 pending**. **19.7% verified**.
+This checklist tracks 512 files. **101 done**, **156 in progress**, and **255 pending**. **19.7% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -180,13 +180,13 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/internal.html` | **Pending** |  |  |
 | `apps/desktop/src/renderer/overlay.html` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/App.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Rust desktop shell, tabs and toolbar. |
-| `apps/desktop/src/renderer/src/components/AppWindowBar.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/components/AppWindowBar.tsx` | **In progress** | [`src/app_window_policy.rs`](src/app_window_policy.rs) · [`tests/app_window_policy.rs`](tests/app_window_policy.rs) | Claimed by Dot (rust-feature-integration) · Pure installed-site window control metadata and dispatch policy only. |
 | `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` | **Pending** |  | Shared scope |
 | `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | The native bar presents saved pages and top-level folders. Inline folder menus, drag reordering, and overflow parity remain. |
 | `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Favicon.tsx` | **In progress** | [`src/favicon_choice.rs`](src/favicon_choice.rs) · [`tests/favicon_choice.rs`](tests/favicon_choice.rs) | Shared scope · Claimed by Dot (rust-paste) · Pure favicon presentation choice; no image fetch or rendering. Original spinner, glyph and fallback order, ASCII prefix, image size and error handling tested; native tab rendering still pending. |
 | `apps/desktop/src/renderer/src/components/FindBar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Top-right find field, match case, count and previous or next match. Opening the find bar from page-text tab search is pending. |
-| `apps/desktop/src/renderer/src/components/NowPlaying.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/components/NowPlaying.tsx` | **In progress** | [`src/now_playing_view.rs`](src/now_playing_view.rs) · [`tests/now_playing_view.rs`](tests/now_playing_view.rs) | Claimed by Dot (rust-paste) · One selected tab's media presentation only. |
 | `apps/desktop/src/renderer/src/components/Omnibox.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Address entry, inline completion and an anchored overlay with calculator and scoped suggestions. Remote suggestions and assistant integration are pending. |
 | `apps/desktop/src/renderer/src/components/PageSlot.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Chromium views hosted in the browser shell. |
 | `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **In progress** |  | Assigned to Sidebar sites |
@@ -287,7 +287,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/state/assistant.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/renderer/src/state/files.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/state/overlay.ts` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/state/tabDrag.ts` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/state/tabDrag.ts` | **In progress** | [`src/tab_drag_state.rs`](src/tab_drag_state.rs) · [`tests/tab_drag_state.rs`](tests/tab_drag_state.rs) | Claimed by Dot (rust-snooze) · Pure eligibility and preview lifecycle only. |
 | `apps/desktop/src/renderer/src/state/tabs.ts` | **Pending** |  |  |
 
 ## Desktop build and packaging
@@ -514,7 +514,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/components/Button.tsx` | **In progress** | [`src/ui_button.rs`](src/ui_button.rs) · [`tests/ui_button.rs`](tests/ui_button.rs) | Claimed by Dot (rust-site-font) · Standalone button markup and style only. Original variants, sizes and escaped accessible button rendering tested; event wiring still pending. |
 | `packages/ui/src/components/Chip.tsx` | **In progress** | [`src/ui_chip.rs`](src/ui_chip.rs) · [`tests/ui_chip.rs`](tests/ui_chip.rs) | Claimed by Dot (rust-site-font) · Escaped local toggle presentation only. Escaped toggle presentation tested; event wiring pending. |
 | `packages/ui/src/components/Field.tsx` | **Pending** |  |  |
-| `packages/ui/src/components/IconButton.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/IconButton.tsx` | **In progress** | [`src/ui_icon_button.rs`](src/ui_icon_button.rs) · [`tests/ui_icon_button.rs`](tests/ui_icon_button.rs) | Claimed by Dot (rust-site-font) · Standalone accessible icon-button presentation only. |
 | `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Notice.tsx` | **In progress** | [`src/ui_notice.rs`](src/ui_notice.rs) · [`tests/ui_notice.rs`](tests/ui_notice.rs) | Claimed by Dot (rust-site-font) · Escaped local note/alert presentation only. Escaped note/alert presentation tested; native use pending. |
 | `packages/ui/src/components/Segmented.tsx` | **In progress** | [`src/ui_segmented.rs`](src/ui_segmented.rs) · [`tests/ui_segmented.rs`](tests/ui_segmented.rs) | Claimed by Dot (rust-site-font) · Standalone segmented control presentation only. Rendering, selected and disabled semantics, styles and escaping verified; interaction and native settings wiring remain. |
