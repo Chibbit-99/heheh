@@ -364,3 +364,67 @@ async fn cancelled_reply_charges_estimated_tokens() {
     .unwrap();
     assert_eq!(final_status, 503);
 }
+
+#[test]
+fn original_rate_limit_fixtures_cover_minute_daily_and_distinct_addresses() {
+    let now = Arc::new(AtomicU64::new(1_000));
+    let clock = now.clone();
+    let limiter = Limiter::with_clock(
+        Config {
+            requests_per_minute: 2,
+            requests_per_day: 3,
+            concurrent_per_ip: 1,
+            ..Config::default()
+        },
+        move || clock.load(Ordering::Relaxed),
+    );
+    let first: IpAddr = "1.1.1.1".parse().unwrap();
+    let second: IpAddr = "2.2.2.2".parse().unwrap();
+    let permit = limiter.admit(first).unwrap();
+    let concurrent = limiter.admit(first).err().unwrap();
+    assert_eq!(
+        (concurrent.code, concurrent.retry_after_seconds),
+        ("rate_limited", 5)
+    );
+    drop(permit);
+    drop(limiter.admit(first).unwrap());
+    let rate = limiter.admit(first).err().unwrap();
+    assert_eq!((rate.code, rate.retry_after_seconds), ("rate_limited", 60));
+    drop(limiter.admit(second).unwrap());
+    now.store(1_080, Ordering::Relaxed);
+    drop(limiter.admit(first).unwrap());
+    assert_eq!(limiter.admit(first).err().unwrap().code, "daily_limit");
+    now.store(86_400, Ordering::Relaxed);
+    drop(limiter.admit(first).unwrap());
+}
+
+#[test]
+fn original_token_limit_and_proxy_boundary_fixtures() {
+    let address: IpAddr = "1.1.1.1".parse().unwrap();
+    let other: IpAddr = "9.9.9.9".parse().unwrap();
+    let limiter = Limiter::with_clock(
+        Config {
+            tokens_per_day: 15,
+            global_tokens_per_day: 30,
+            ..Config::default()
+        },
+        || 1_000,
+    );
+    let mut permit = limiter.admit(address).unwrap();
+    permit.charge(15);
+    drop(permit);
+    assert_eq!(limiter.admit(address).err().unwrap().code, "daily_limit");
+    let mut permit = limiter.admit(other).unwrap();
+    permit.charge(15);
+    drop(permit);
+    assert_eq!(limiter.admit(other).err().unwrap().code, "busy");
+    assert_eq!(client_address(address, Some("6.6.6.6"), 0), address);
+    assert_eq!(
+        client_address("10.0.0.1".parse().unwrap(), Some("6.6.6.6, 7.7.7.7"), 1),
+        "7.7.7.7".parse::<IpAddr>().unwrap()
+    );
+    assert_eq!(
+        client_address("2001:db8:1:2:aaaa::1".parse().unwrap(), None, 0),
+        client_address("2001:db8:1:2:bbbb::9".parse().unwrap(), None, 0)
+    );
+}

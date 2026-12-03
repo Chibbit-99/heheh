@@ -605,3 +605,91 @@ fn report_export_validates_renderer_input_and_metadata() {
     };
     assert_eq!(report.sources.unwrap().len(), 1);
 }
+
+#[test]
+fn original_browser_question_suite_handles_bare_incomplete_and_malformed_blocks() {
+    let bare = parse_questions(&json!("Tabs or spaces?")).unwrap();
+    assert_eq!(bare[0].question, "Tabs or spaces?");
+    assert_eq!(bare[0].header, "Tabs or");
+    assert!(bare[0].options.is_empty());
+    assert!(!bare[0].multi_select);
+    let many = (0..9).map(|i| json!(format!("Q{i}?"))).collect::<Vec<_>>();
+    assert_eq!(parse_questions(&json!(many)).unwrap().len(), 4);
+    let reply = "I can plan either.\n\n```scterra-question\n{\"questions\":[{\"question\":\"Which trip?\",\"options\":[\"Weekend\",\"Week\"]}]}\n```";
+    let parsed = split_question(reply);
+    assert_eq!(parsed.text, "I can plan either.");
+    assert_eq!(
+        parsed.questions.unwrap()[0]
+            .options
+            .iter()
+            .map(|option| option.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Weekend", "Week"]
+    );
+    let pending = split_question(&reply[..reply.len() - 4]);
+    assert_eq!(pending.text, "I can plan either.");
+    assert!(pending.questions.is_none() && pending.writing);
+    let broken = "Hm.\n```scterra-question\n{nope\n```";
+    let parts = split_question(broken);
+    assert_eq!(parts.text, broken);
+    assert!(parts.questions.is_none() && !parts.writing);
+    let parts = split_question("Plain answer.");
+    assert_eq!(parts.text, "Plain answer.");
+    assert!(parts.questions.is_none() && !parts.writing);
+    let qs = parse_questions(&json!([
+        {"question":"Trip?", "header":"Trip", "options":["Weekend"]},
+        {"question":"Budget?", "header":"Budget", "options":["Low"]}
+    ]))
+    .unwrap();
+    assert_eq!(
+        question_answer_message(&qs, Some(&[vec!["Weekend".into()], vec![]])),
+        "**Trip:** Weekend\n**Budget:** your call"
+    );
+    assert_eq!(
+        question_answer_message(
+            &qs[..1],
+            Some(&[vec!["Weekend".into(), "Somewhere warm".into()]])
+        ),
+        "Weekend, Somewhere warm"
+    );
+    assert!(question_answer_message(&qs, None).contains("Go with what you think is best"));
+}
+
+#[test]
+fn original_project_prompt_fixture_quotes_file_names_and_counts_knowledge() {
+    use scterra::reports::projects::{Project, ProjectFile};
+    let mut project = Project {
+        id: "p1".into(),
+        name: "Kitchen".into(),
+        description: String::new(),
+        instructions: "Answer in metric.".into(),
+        files: vec![ProjectFile {
+            name: "plan \"v2\".md".into(),
+            content: "Bench 2.4 m".into(),
+            added_at: 1,
+        }],
+        created_at: 0,
+        updated_at: 0,
+    };
+    let prompt = project.prompt();
+    assert!(prompt.contains("project \"Kitchen\""));
+    assert!(prompt.contains("<instructions>\nAnswer in metric.\n</instructions>"));
+    assert!(prompt.contains("<file name=\"plan 'v2'.md\">\nBench 2.4 m\n</file>"));
+    project.name = "Empty".into();
+    project.instructions = "  ".into();
+    project.files.clear();
+    assert!(!project.prompt().contains("<instructions>"));
+    project.files = vec![
+        ProjectFile {
+            name: "a".into(),
+            content: "abc".into(),
+            added_at: 1,
+        },
+        ProjectFile {
+            name: "b".into(),
+            content: "de".into(),
+            added_at: 1,
+        },
+    ];
+    assert_eq!(project.knowledge_chars(), 5);
+}

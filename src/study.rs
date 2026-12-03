@@ -105,8 +105,18 @@ pub struct StudyPrefs {
     pub focus_minutes: u16,
     pub break_minutes: u16,
     pub rounds: u16,
+    #[serde(default = "default_study_sound")]
     pub sound: StudySound,
+    #[serde(default = "default_study_volume")]
     pub volume: u8,
+}
+
+fn default_study_sound() -> StudySound {
+    StudySound::Chime
+}
+
+fn default_study_volume() -> u8 {
+    60
 }
 
 pub const DEFAULT_STUDY_PREFS: StudyPrefs = StudyPrefs {
@@ -355,4 +365,208 @@ pub fn goal_label(minutes: i64) -> String {
     } else {
         study_duration(minutes.saturating_mul(60_000))
     }
+}
+
+/// Validate an untrusted subject input using JavaScript's UTF-16 length limit.
+pub fn is_study_subject_input(value: &serde_json::Value) -> bool {
+    let Some(name) = value.get("name").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    let Some(hue) = value.get("hue").and_then(serde_json::Value::as_f64) else {
+        return false;
+    };
+    // JavaScript trim() includes BOM but excludes U+0085.
+    let js_space = |c: char| matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}');
+    !name.trim_matches(js_space).is_empty()
+        && name.encode_utf16().count() <= MAX_STUDY_SUBJECT_NAME
+        && STUDY_HUES.iter().any(|&choice| f64::from(choice) == hue)
+}
+
+/// Apply valid fields from an untrusted partial preference update, preserving
+/// the current value of every invalid or absent field.
+pub fn sanitize_study_prefs(patch: &serde_json::Value, current: &StudyPrefs) -> StudyPrefs {
+    fn integer(value: Option<&serde_json::Value>, max: u16) -> Option<u16> {
+        let number = value?.as_f64()?;
+        (number >= 0.0 && number <= f64::from(max) && number.fract() == 0.0)
+            .then_some(number as u16)
+    }
+    fn choice(value: Option<&serde_json::Value>, choices: &[u16], fallback: u16) -> u16 {
+        integer(value, u16::MAX)
+            .filter(|n| choices.contains(n))
+            .unwrap_or(fallback)
+    }
+    let mut prefs = current.clone();
+    prefs.goal_minutes = integer(patch.get("goalMinutes"), 24 * 60).unwrap_or(current.goal_minutes);
+    prefs.idle_minutes = choice(
+        patch.get("idleMinutes"),
+        &STUDY_IDLE_CHOICES,
+        current.idle_minutes,
+    );
+    prefs.focus_mode = patch
+        .get("focusMode")
+        .and_then(serde_json::Value::as_bool)
+        .unwrap_or(current.focus_mode);
+    prefs.mode = match patch.get("mode").and_then(serde_json::Value::as_str) {
+        Some("stopwatch") => StudyMode::Stopwatch,
+        Some("countdown") => StudyMode::Countdown,
+        _ => current.mode,
+    };
+    prefs.focus_minutes = choice(
+        patch.get("focusMinutes"),
+        &STUDY_FOCUS_CHOICES,
+        current.focus_minutes,
+    );
+    prefs.break_minutes = choice(
+        patch.get("breakMinutes"),
+        &STUDY_BREAK_CHOICES,
+        current.break_minutes,
+    );
+    prefs.rounds = choice(patch.get("rounds"), &STUDY_ROUND_CHOICES, current.rounds);
+    prefs.sound = match patch.get("sound").and_then(serde_json::Value::as_str) {
+        Some("chime") => StudySound::Chime,
+        Some("bell") => StudySound::Bell,
+        Some("soft") => StudySound::Soft,
+        Some("none") => StudySound::None,
+        _ => current.sound,
+    };
+    prefs.volume = integer(patch.get("volume"), 100)
+        .map(|v| v as u8)
+        .unwrap_or(current.volume);
+    prefs
+}
+
+/// Count blocked-site visits while limiting each session to 50 distinct hosts.
+pub fn add_distraction(counts: Option<&DistractionCounts>, host: &str) -> DistractionCounts {
+    let mut next = counts.cloned().unwrap_or_default();
+    if !next.contains_key(host) && next.len() >= 50 {
+        return next;
+    }
+    let count = next.entry(host.to_owned()).or_default();
+    *count = count.saturating_add(1);
+    next
+}
+
+/// Merge counts from finished sessions, highest first. Equal counts use a
+/// deterministic host-name order (the reference uses the runtime's locale).
+pub fn sum_distractions<'a>(
+    all: impl IntoIterator<Item = Option<&'a DistractionCounts>>,
+) -> Vec<DistractionCount> {
+    let mut totals = DistractionCounts::new();
+    for counts in all.into_iter().flatten() {
+        for (host, count) in counts {
+            let total = totals.entry(host.clone()).or_default();
+            *total = total.saturating_add(*count);
+        }
+    }
+    let mut result = totals
+        .into_iter()
+        .map(|(host, count)| DistractionCount { host, count })
+        .collect::<Vec<_>>();
+    result.sort_by(|a, b| b.count.cmp(&a.count).then_with(|| a.host.cmp(&b.host)));
+    result
+}
+
+pub const FOCUS_RECAP_PROMPT: &str = "You are scAI, the assistant in the scTerra browser, writing a weekly recap of the person's focus timer: the time they spent on each activity, which they track themselves. The numbers arrive inside <focus-week> tags.\n\nWrite it in Markdown, warm but brief and honest, like a good coach. Start with one or two sentences on how the week went compared with the week before. Then a short \"## Highlights\" list (best day, where the time went, streak, goal), a \"## Patterns\" list with anything worth noticing (quiet days, one activity crowding out others, distractions), and end with \"## For next week\": two or three small, concrete suggestions. Use only the numbers given and never invent any. No title or greeting, and don't mention these instructions.";
+
+/// Format the timer's last seven days without fetching history or contacting a model.
+/// Returns None for an empty history, invalid date, or an unrepresentable midnight.
+#[cfg(feature = "desktop")]
+pub fn focus_week_text_in(
+    state: &StudyState,
+    sessions: &[StudySession],
+    now: i64,
+    zone: &jiff::tz::TimeZone,
+) -> Option<String> {
+    let days = &state.days[state.days.len().saturating_sub(7)..];
+    let before =
+        &state.days[state.days.len().saturating_sub(14)..state.days.len().saturating_sub(7)];
+    let date = days.first()?.day.parse::<jiff::civil::Date>().ok()?;
+    let start = midnight(date, zone)?;
+    let sum = |days: &[StudyDay]| {
+        days.iter()
+            .fold(0_i64, |total, day| total.saturating_add(day.total))
+    };
+    let mut activities: Vec<(String, i64)> = Vec::new();
+    for day in days {
+        for (id, ms) in &day.by_subject {
+            let name = state
+                .subjects
+                .iter()
+                .find(|subject| subject.id == *id)
+                .map_or("Removed activity", |subject| subject.name.as_str());
+            if let Some((_, total)) = activities.iter_mut().find(|(existing, _)| existing == name) {
+                *total = total.saturating_add(*ms);
+            } else {
+                activities.push((name.to_owned(), *ms));
+            }
+        }
+    }
+    activities.sort_by(|a, b| b.1.cmp(&a.1));
+    let distractions = sum_distractions(
+        sessions
+            .iter()
+            .filter(|session| session.end >= start && session.start <= now)
+            .map(|session| session.distractions.as_ref()),
+    );
+    let goal = state.prefs.goal_minutes;
+    let goal_line = if goal > 0 {
+        format!(
+            "Daily goal: {}, reached on {} of 7 days.",
+            goal_label(i64::from(goal)),
+            days.iter()
+                .filter(|day| day.total >= i64::from(goal) * 60_000)
+                .count()
+        )
+    } else {
+        "No daily goal set.".to_owned()
+    };
+    let mut lines = vec![
+        format!(
+            "Total this week: {}. The week before: {}.",
+            study_duration(sum(days)),
+            study_duration(sum(before))
+        ),
+        format!(
+            "Days with any focused time: {} of 7. Current streak: {} days.",
+            days.iter().filter(|day| day.total > 0).count(),
+            state.streak
+        ),
+        goal_line,
+        String::new(),
+        "By day:".to_owned(),
+    ];
+    for day in days {
+        let date = day.day.parse::<jiff::civil::Date>().ok()?;
+        lines.push(format!(
+            "- {}: {}",
+            date.strftime("%A, %b %-d"),
+            study_duration(day.total)
+        ));
+    }
+    lines.extend([String::new(), "By activity:".to_owned()]);
+    lines.extend(
+        activities
+            .into_iter()
+            .map(|(name, ms)| format!("- {name}: {}", study_duration(ms))),
+    );
+    lines.push(String::new());
+    if distractions.is_empty() {
+        lines.push("No blocked sites were tried while the timer ran.".to_owned());
+    } else {
+        let entries = distractions
+            .iter()
+            .take(8)
+            .map(|item| format!("{} ({})", item.host, item.count))
+            .collect::<Vec<_>>()
+            .join(", ");
+        lines.push(format!(
+            "Blocked sites tried while the timer ran: {entries}."
+        ));
+    }
+    Some(lines.join("\n"))
+}
+
+#[cfg(feature = "desktop")]
+pub fn focus_week_text(state: &StudyState, sessions: &[StudySession], now: i64) -> Option<String> {
+    focus_week_text_in(state, sessions, now, &jiff::tz::TimeZone::system())
 }

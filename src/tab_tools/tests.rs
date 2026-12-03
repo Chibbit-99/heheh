@@ -437,3 +437,50 @@ fn visiting_a_host_wakes_tabs_waiting_for_that_site() {
     );
     assert!(store.list().is_empty());
 }
+
+#[test]
+fn overlay_actions_validate_original_command_boundaries() {
+    use super::overlay::{is_download_action, is_site_action};
+    for action in [
+        "tracking",
+        "content:autoplay",
+        "content:dark",
+        "font:mono",
+        "permission:media:audio",
+        "workspace:",
+        "workspace:work-1",
+    ] {
+        assert!(is_site_action(action), "{action}");
+    }
+    for action in [
+        "content:other",
+        "font:evil",
+        "permission:",
+        "permission:bad/slash",
+        "workspace:space name",
+        "workspace:é",
+        "delete",
+    ] {
+        assert!(!is_site_action(action), "{action}");
+    }
+    assert!(is_site_action(&format!("permission:{}", "a".repeat(64))));
+    assert!(!is_site_action(&format!("permission:{}", "a".repeat(65))));
+    assert!(is_site_action(&format!("workspace:{}", "a".repeat(64))));
+    assert!(!is_site_action(&format!("workspace:{}", "a".repeat(65))));
+    for action in [
+        "pause",
+        "resume",
+        "cancel",
+        "open",
+        "show",
+        "remove",
+        "open-when-done",
+        "copy-image",
+    ] {
+        assert!(is_download_action(action));
+    }
+    assert!(!is_download_action("Pause"));
+    let folded = super::overlay::site_controls_height(0, None, false, 0, Some((4, false)));
+    let expanded = super::overlay::site_controls_height(0, None, false, 0, Some((4, true)));
+    assert!(expanded > folded + 3 * 30);
+}
