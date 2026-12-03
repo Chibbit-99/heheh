@@ -148,7 +148,7 @@ pub fn parse_totp(input: &str) -> Option<TotpConfig> {
     }
 
     let url = Url::parse(text).ok()?;
-    if url.host_str()?.to_ascii_lowercase() != "totp" {
+    if !url.host_str()?.eq_ignore_ascii_case("totp") {
         return None;
     }
     let parameter = |name: &str| {
