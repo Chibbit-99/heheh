@@ -59,35 +59,30 @@ pub fn find_secrets(diff: &str) -> Vec<FoundSecret> {
             file = path.strip_prefix("b/").unwrap_or(path).trim().to_owned();
             continue;
         }
-        if let Some(hunk) = text.strip_prefix("@@ ") {
-            if let Some(start) = hunk
+        if let Some(hunk) = text.strip_prefix("@@ ")
+            && let Some(start) = hunk
                 .split_whitespace()
                 .nth(1)
                 .and_then(|part| part.strip_prefix('+'))
-            {
-                if let Some(number) = start.split(',').next().and_then(|part| part.parse().ok()) {
-                    line = number;
-                    continue;
-                }
-            }
+            && let Some(number) = start.split(',').next().and_then(|part| part.parse().ok())
+        {
+            line = number;
+            continue;
         }
-        if let Some(added) = text.strip_prefix('+') {
-            if !placeholder_pattern().is_match(added) {
-                if let Some((kind, _)) = secret_patterns()
-                    .iter()
-                    .find(|(_, pattern)| pattern.is_match(added))
-                {
-                    if found.len() < 20 {
-                        found.push(FoundSecret {
-                            file: file.clone(),
-                            line,
-                            kind: (*kind).to_owned(),
-                        });
-                    }
-                }
-            }
-            line += 1;
-        } else if !text.starts_with('-') {
+        if let Some(added) = text.strip_prefix('+')
+            && !placeholder_pattern().is_match(added)
+            && let Some((kind, _)) = secret_patterns()
+                .iter()
+                .find(|(_, pattern)| pattern.is_match(added))
+            && found.len() < 20
+        {
+            found.push(FoundSecret {
+                file: file.clone(),
+                line,
+                kind: (*kind).to_owned(),
+            });
+        }
+        if text.starts_with('+') || !text.starts_with('-') {
             line += 1;
         }
     }
@@ -192,6 +187,6 @@ mod tests {
             "--- a/x\n+++ b/x\n@@ -0,0 +1,25 @@\n{}",
             "+AKIA1234567890ABCDEF\n".repeat(25)
         );
-        assert_eq!(find_secrets(&diff).len(), 20);
+        assert_eq!(find_secrets(diff).len(), 20);
     }
 }
