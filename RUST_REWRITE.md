@@ -77,7 +77,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/linkHints.ts` | **In progress** | [`src/page_tools/link_hints.rs`](src/page_tools/link_hints.rs) | Ports prefix-free labels and keyboard matching with background intent. Viewport target collection and in-page overlay remain open. |
 | `apps/desktop/src/main/linkPreview.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/macUpdate.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/macUpdate.ts` | **In progress** | [`src/mac_update_policy.rs`](src/mac_update_policy.rs) · [`tests/mac_update_policy.rs`](tests/mac_update_policy.rs) | Claimed by Dot (rust-feature-integration) · Local update metadata and eligibility only; no launch or mutation. |
+| `apps/desktop/src/main/macUpdate.ts` | **In progress** | [`src/mac_update_policy.rs`](src/mac_update_policy.rs) · [`tests/mac_update_policy.rs`](tests/mac_update_policy.rs) | Claimed by Dot (rust-feature-integration) · Local update metadata and eligibility only; no launch or mutation. Architecture ZIP choice and bundle eligibility tested; native download, signing checks, install and launch remain out of scope for this port. |
 | `apps/desktop/src/main/media.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/memorySaver.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Relative and absolute pressure plus disabled and unknown measurement handling. |
 | `apps/desktop/src/main/memorySaver.ts` | **In progress** | [`src/tab_tools/memory_saver.rs`](src/tab_tools/memory_saver.rs) | Original memory thresholds, cadence and callback contract. Native OS signal and live tab sleep pending. |
@@ -184,13 +184,13 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` | **Pending** |  | Shared scope |
 | `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | The native bar presents saved pages and top-level folders. Inline folder menus, drag reordering, and overflow parity remain. |
 | `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/components/Favicon.tsx` | **In progress** | [`src/favicon_choice.rs`](src/favicon_choice.rs) · [`tests/favicon_choice.rs`](tests/favicon_choice.rs) | Shared scope · Claimed by Dot (rust-paste) · Pure favicon presentation choice; no image fetch or rendering. |
+| `apps/desktop/src/renderer/src/components/Favicon.tsx` | **In progress** | [`src/favicon_choice.rs`](src/favicon_choice.rs) · [`tests/favicon_choice.rs`](tests/favicon_choice.rs) | Shared scope · Claimed by Dot (rust-paste) · Pure favicon presentation choice; no image fetch or rendering. Original spinner, glyph and fallback order, ASCII prefix, image size and error handling tested; native tab rendering still pending. |
 | `apps/desktop/src/renderer/src/components/FindBar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Top-right find field, match case, count and previous or next match. Opening the find bar from page-text tab search is pending. |
 | `apps/desktop/src/renderer/src/components/NowPlaying.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Omnibox.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Address entry, inline completion and an anchored overlay with calculator and scoped suggestions. Remote suggestions and assistant integration are pending. |
 | `apps/desktop/src/renderer/src/components/PageSlot.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Chromium views hosted in the browser shell. |
 | `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **In progress** |  | Assigned to Sidebar sites |
-| `apps/desktop/src/renderer/src/components/SidebarTimer.tsx` | **In progress** | [`src/sidebar_timer_display.rs`](src/sidebar_timer_display.rs) · [`tests/sidebar_timer_display.rs`](tests/sidebar_timer_display.rs) | Claimed by Dot (rust-snooze) · Pure timer clock and accessibility presentation only. |
+| `apps/desktop/src/renderer/src/components/SidebarTimer.tsx` | **In progress** | [`src/sidebar_timer_display.rs`](src/sidebar_timer_display.rs) · [`tests/sidebar_timer_display.rs`](tests/sidebar_timer_display.rs) | Claimed by Dot (rust-snooze) · Pure timer clock and accessibility presentation only. Original timer modes, countdown rounding, progress, goal text and accessible labels tested; live controls and sidebar wiring still pending. |
 | `apps/desktop/src/renderer/src/components/Tab.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | The vertical row uses the original controls, type, icons and active state. Horizontal layout, tab drag, site icons and groups are pending. |
 | `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **In progress** | [`src/tab_group_header.rs`](src/tab_group_header.rs) · [`tests/tab_group_header.rs`](tests/tab_group_header.rs) | Claimed by Dot (rust-site-font) · Header state and presentation metadata only. Fold/rename state and preview count tested; native callbacks/rendering pending. |
 | `apps/desktop/src/renderer/src/components/TabStrip.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Horizontal tab strip. |
@@ -511,7 +511,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | Original file | Status | Rust destination | Notes |
 | --- | --- | --- | --- |
 | `packages/ui/package.json` | **Pending** |  |  |
-| `packages/ui/src/components/Button.tsx` | **In progress** | [`src/ui_button.rs`](src/ui_button.rs) · [`tests/ui_button.rs`](tests/ui_button.rs) | Claimed by Dot (rust-site-font) · Standalone button markup and style only. |
+| `packages/ui/src/components/Button.tsx` | **In progress** | [`src/ui_button.rs`](src/ui_button.rs) · [`tests/ui_button.rs`](tests/ui_button.rs) | Claimed by Dot (rust-site-font) · Standalone button markup and style only. Original variants, sizes and escaped accessible button rendering tested; event wiring still pending. |
 | `packages/ui/src/components/Chip.tsx` | **In progress** | [`src/ui_chip.rs`](src/ui_chip.rs) · [`tests/ui_chip.rs`](tests/ui_chip.rs) | Claimed by Dot (rust-site-font) · Escaped local toggle presentation only. Escaped toggle presentation tested; event wiring pending. |
 | `packages/ui/src/components/Field.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/IconButton.tsx` | **Pending** |  |  |

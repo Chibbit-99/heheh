@@ -74,3 +74,8 @@ pub mod missing_page;
 pub mod site_icon_validation;
 pub mod ui_segmented;
 pub mod web_app_launch;
+
+pub mod favicon_choice;
+pub mod mac_update_policy;
+pub mod sidebar_timer_display;
+pub mod ui_button;
