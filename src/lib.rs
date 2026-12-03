@@ -1,5 +1,7 @@
 pub mod archive;
+pub mod bookmarks_html;
 pub mod calc;
+pub mod chime;
 pub mod citations;
 pub mod clear_data;
 pub mod code_highlight;
@@ -17,6 +19,7 @@ pub mod profile;
 pub mod reading_list;
 pub mod recap;
 pub mod resize_handle;
+pub mod sidebar_sites;
 pub mod site_font;
 pub mod site_tweaks;
 pub mod snooze;
