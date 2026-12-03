@@ -84,3 +84,8 @@ pub mod app_window_policy;
 pub mod now_playing_view;
 pub mod tab_drag_state;
 pub mod ui_icon_button;
+
+pub mod ui_class_names;
+pub mod ui_field;
+pub mod ui_tooltip;
+pub mod vertical_bookmarks_view;
