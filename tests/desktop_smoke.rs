@@ -6,9 +6,9 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
-        mpsc::{self, Sender},
         Arc,
         atomic::{AtomicUsize, Ordering},
+        mpsc::{self, Sender},
     },
     thread,
     time::{Duration, Instant},
@@ -159,7 +159,12 @@ struct FixtureLoads {
     signal_response_written: AtomicUsize,
 }
 
-fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads, sidebar: &Sender<()>) -> io::Result<()> {
+fn serve(
+    mut stream: std::net::TcpStream,
+    port: u16,
+    loads: &FixtureLoads,
+    sidebar: &Sender<()>,
+) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut buffer = [0; 4096];
     let mut received: usize = 0;
@@ -190,7 +195,9 @@ fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads, sideb
         .split_once("\r\n")
         .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
         .unwrap_or_default();
-    if path == "/site-panel" { let _ = sidebar.send(()); }
+    if path == "/site-panel" {
+        let _ = sidebar.send(());
+    }
     if path == "/signal" {
         loads.signal_requested.fetch_add(1, Ordering::Relaxed);
         if !headers_complete {
