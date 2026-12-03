@@ -27,7 +27,7 @@ summary:hover,.row:hover { background:var(--hover); }
 a { color:inherit; text-decoration:underline; text-decoration-color:var(--muted); text-underline-offset:2px; }
 "#;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq)]
 pub struct JsonDocument {
     pub raw: String,
     pub value: Value,

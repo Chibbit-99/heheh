@@ -8,6 +8,9 @@ on:
 permissions:
   contents: read
 
+env:
+  CARGO_TERM_COLOR: never
+
 concurrency:
   group: agent6-validation-${{ github.ref }}
   cancel-in-progress: true
