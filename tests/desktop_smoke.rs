@@ -162,7 +162,11 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let port = listener.local_addr().expect("local address").port();
     thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
-            let _ = serve(stream, port);
+            // Chromium can issue several requests at once. Do not let a slow
+            // connection (for example, a favicon request) block the main page.
+            thread::spawn(move || {
+                let _ = serve(stream, port);
+            });
         }
     });
     let home = format!("http://127.0.0.1:{port}/");
