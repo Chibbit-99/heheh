@@ -235,8 +235,8 @@ fn snooze_limits_titles_and_host_wake() {
         })
         .unwrap();
     }
-    assert!(full
-        .add(SnoozedTab {
+    assert!(
+        full.add(SnoozedTab {
             id: "overflow".into(),
             url: "https://example.test/".into(),
             title: "T".into(),
@@ -246,7 +246,8 @@ fn snooze_limits_titles_and_host_wake() {
             wake_host: None,
             group: None,
         })
-        .is_err());
+        .is_err()
+    );
     assert_eq!(full.take("t0").unwrap().id, "t0");
     assert!(full.take("missing").is_none());
 }

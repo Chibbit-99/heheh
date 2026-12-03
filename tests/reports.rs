@@ -533,7 +533,9 @@ fn diagnostic_log_keeps_fifty_newest_and_clears() {
     use scterra::reports::diagnostics::{CrashKind, Reporter, scrub_stack};
     // Windows paths, file URLs and the eight-frame limit match the original.
     assert_eq!(
-        scrub_stack(Some("Error: x\n    at f (C:\\Users\\alex\\a.js:1:1)\n    at g (file:///home/alex/b.js:2:2)")),
+        scrub_stack(Some(
+            "Error: x\n    at f (C:\\Users\\alex\\a.js:1:1)\n    at g (file:///home/alex/b.js:2:2)"
+        )),
         Some("at f (a.js:1:1)\nat g (b.js:2:2)".into())
     );
     assert_eq!(scrub_stack(Some("Error: only a message")), None);

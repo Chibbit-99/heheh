@@ -684,10 +684,7 @@ mod tests {
             shift: true,
             meta: false,
         };
-        assert_eq!(
-            combo_from_key(&shift_t, false),
-            Some("Ctrl+Shift+T".into())
-        );
+        assert_eq!(combo_from_key(&shift_t, false), Some("Ctrl+Shift+T".into()));
         let meta_t = KeyEvent {
             key: "t",
             code: "KeyT",

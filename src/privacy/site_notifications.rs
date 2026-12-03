@@ -89,10 +89,7 @@ impl SiteNotifications {
 fn clipped(value: &str) -> String {
     // The original collapses whitespace then slices by UTF-16 code units;
     // keep whole characters so surrogate pairs are never split.
-    let collapsed = value
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ");
+    let collapsed = value.split_whitespace().collect::<Vec<_>>().join(" ");
     let mut length = 0;
     collapsed
         .chars()

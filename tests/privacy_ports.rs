@@ -482,23 +482,9 @@ fn notification_list_limits_repeated_messages_and_retains_closed_tabs_history() 
 fn notification_list_falls_back_to_site_and_rejects_non_web() {
     let mut notifications = SiteNotifications::default();
     // Empty title falls back to the site; non-web addresses are ignored.
-    assert!(!notifications.record(
-        "sc://newtab/",
-        "Hi",
-        "Body",
-        None,
-        false,
-        0
-    ));
+    assert!(!notifications.record("sc://newtab/", "Hi", "Body", None, false, 0));
     assert!(notifications.all().next().is_none());
-    assert!(!notifications.record(
-        "https://example.test/",
-        "   ",
-        "Body",
-        None,
-        false,
-        1_000
-    ));
+    assert!(!notifications.record("https://example.test/", "   ", "Body", None, false, 1_000));
     let one = notifications.all().next().unwrap();
     assert_eq!(one.title, "example.test");
     assert_eq!(one.body, "Body");
