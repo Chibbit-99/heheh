@@ -17,6 +17,16 @@ sleep 0.5
 shot page-history-confirm
 go sc://bookmarks
 shot page-bookmarks
+click 1161 201
+sleep 0.5
+shot page-bookmarks-menu
+key Escape
+go sc://bookmarks/?tidy=1
+shot page-bookmarks-tidy
+go sc://bookmarks/?edit=11
+shot page-bookmarks-edit
+go sc://bookmarks/?q=docs
+shot page-bookmarks-search
 go sc://downloads
 shot page-downloads
 go sc://settings

@@ -178,6 +178,16 @@ pub fn empty_state(icon_name: &str, title: &str, help: &str, compact: bool) -> S
     )
 }
 
+/// An [`empty_state`] with a button under it, as the original's `action`. `help` is markup, so it
+/// may hold `<kbd>` keys; callers escape what goes in it.
+pub fn empty_state_action(icon_name: &str, title: &str, help: &str, action: &str) -> String {
+    format!(
+        r#"<div role="status" class="flex flex-col items-center gap-2 rounded-lg border border-dashed border-border px-6 py-10 text-center">{}<p class="font-medium">{}</p><p class="max-w-96 text-xs text-text-muted">{help}</p><div class="flex flex-wrap justify-center gap-1.5 pt-2">{action}</div></div>"#,
+        icon(icon_name, 18, 1.5, "text-text-faint"),
+        escape(title)
+    )
+}
+
 /// A search on a list page that found nothing.
 pub fn no_matches() -> String {
     empty_state(
@@ -197,15 +207,92 @@ pub fn confirm_button(
     disabled: bool,
     class: &str,
 ) -> String {
+    confirm_button_as(Variant::Secondary, label, confirm, href, disabled, class)
+}
+
+/// A [`confirm_button`] drawn as another of the kit's buttons, such as a ghost one.
+pub fn confirm_button_as(
+    variant: Variant,
+    label: &str,
+    confirm: &str,
+    href: &str,
+    disabled: bool,
+    class: &str,
+) -> String {
     format!(
         r#"<button type="button" aria-live="polite" data-confirm="{}" data-href="{}" class="{}"{}>{}</button>"#,
         escape(confirm),
         escape(href),
-        button_class(Variant::Secondary, Size::Md, class),
+        button_class(variant, Size::Md, class),
         if disabled { " disabled" } else { "" },
         escape(label)
     )
 }
+
+/// The original's `Menu`: a button and the panel it opens below it. Rows move with the arrow keys;
+/// Escape or a press elsewhere closes it. `trigger` is the button's look and contents, as from
+/// [`icon_button_class`]; `rows` are [`menu_item`]s, [`menu_label`]s and [`menu_separator`]s.
+pub fn menu(label: &str, trigger_label: &str, trigger: (&str, &str), end: bool, width: &str, rows: &str) -> String {
+    let (class, content) = trigger;
+    format!(
+        r#"<div class="relative" data-menu><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{}"{} class="{class}">{content}</button><div hidden class="{}"><div role="menu" aria-label="{}" tabindex="-1" class="{}">{rows}</div></div></div>"#,
+        escape(trigger_label),
+        tooltip(trigger_label, None),
+        cx(&["absolute top-full z-30 mt-1", if end { "right-0" } else { "left-0" }]),
+        escape(label),
+        cx(&[
+            "sc-glass-strong z-30 flex max-h-[min(28rem,70vh)] flex-col overflow-y-auto rounded-lg p-1 text-text shadow-3 outline-none",
+            width
+        ]),
+    )
+}
+
+/// One row of a [`menu`]: an optional icon, the words, a quieter line under them, and a tick when
+/// `checked` is `Some(true)`. `Some(_)` makes it one of a set of choices. It goes to `href`.
+pub fn menu_item(icon_name: &str, label: &str, hint: &str, danger: bool, checked: Option<bool>, href: &str) -> String {
+    let role = match checked {
+        None => r#"role="menuitem""#.to_owned(),
+        Some(checked) => format!(r#"role="menuitemradio" aria-checked="{checked}""#),
+    };
+    let icon = if icon_name.is_empty() {
+        String::new()
+    } else {
+        format!(
+            r#"<span class="{}">{}</span>"#,
+            cx(&[
+                "flex size-4 shrink-0 items-center justify-center",
+                if danger { "text-danger" } else { "text-text-muted" }
+            ]),
+            self::icon(icon_name, 13, 1.75, "")
+        )
+    };
+    let hint = if hint.is_empty() {
+        String::new()
+    } else {
+        format!(r#"<span class="text-2xs leading-snug text-text-faint">{}</span>"#, escape(hint))
+    };
+    let tick = if checked == Some(true) {
+        r#"<svg aria-hidden="true" viewBox="0 0 16 16" class="size-3.5 shrink-0 text-accent"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
+    } else {
+        ""
+    };
+    format!(
+        r#"<button type="button" {role} data-href="{}" class="{}">{icon}<span class="flex min-w-0 flex-1 flex-col"><span class="truncate">{}</span>{hint}</span>{tick}</button>"#,
+        escape(href),
+        cx(&[
+            "flex min-h-8 w-full shrink-0 items-center gap-2.5 rounded-md px-2 py-1 text-left text-sm outline-none transition-colors enabled:hover:bg-surface-hover focus-visible:bg-surface-hover disabled:opacity-45",
+            if danger { "text-danger" } else { "text-text" }
+        ]),
+        escape(label)
+    )
+}
+
+/// A small heading over a group of a [`menu`]'s rows.
+pub fn menu_label(text: &str) -> String {
+    format!(r#"<p class="px-2 pt-2 pb-1 text-2xs font-medium text-text-faint">{}</p>"#, escape(text))
+}
+
+pub const MENU_SEPARATOR: &str = r#"<div role="separator" class="mx-1 my-1 h-px shrink-0 bg-border"></div>"#;
 
 /// The script every page of ours shares: tooltips, confirm buttons, live search and returning to the
 /// same scroll position after an action. Pages allow only this script, by its hash.

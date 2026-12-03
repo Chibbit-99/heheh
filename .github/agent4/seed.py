@@ -6,8 +6,20 @@ def reading(i, title, url, **extra):
     item = {"id": str(i), "url": url, "title": title, "addedAt": now - i * day, "readAt": None, "summary": None}
     item.update(extra)
     return item
+def mark(i, url, title, group=None):
+    return {"id": i, "url": url, "title": title, "createdAt": now, "groupId": group, "position": i, "icon": None}
 data = {
-    "library": {"reading": {"nextId": 5, "items": [
+    "library": {"bookmarks": {"next_id": 20, "groups": [
+        {"id": 1, "name": "Work", "position": 0, "parentId": None},
+        {"id": 2, "name": "Docs", "position": 1, "parentId": 1},
+        {"id": 3, "name": "Recipes", "position": 2, "parentId": None},
+    ], "entries": [
+        mark(10, "https://github.com/", "GitHub", 1),
+        mark(11, "https://doc.rust-lang.org/std/", "Rust standard library", 2),
+        mark(12, "https://developer.mozilla.org/", "MDN Web Docs", 2),
+        mark(13, "https://www.example.com/", "Example Domain"),
+        mark(14, "https://example.com", "Example again"),
+    ]},"reading": {"nextId": 5, "items": [
         reading(1, "How browsers paint a page", "https://www.example.com/paint", minutes=12, progress=0.4),
         reading(2, "A field guide to CSS layers", "https://example.org/layers", minutes=7,
                 summary="Layers decide which rules win before specificity does.\n\nUnlayered styles beat every layer."),

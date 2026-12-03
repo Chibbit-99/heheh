@@ -2,6 +2,7 @@
 //! sidebar of pages in labelled sections, and the page in a centred column beside it.
 
 pub mod archive;
+pub mod bookmarks;
 pub mod downloads;
 pub mod history;
 

@@ -94,7 +94,54 @@
     button.classList.remove('text-danger')
   }
 
+  // Menus, as the kit's: the button opens its panel, which takes focus so the arrow keys work at
+  // once; a press elsewhere, Escape or picking a row closes it.
+  const menuPanel = (menu) => menu.querySelector(':scope > div')
+  const closeMenu = (menu, focus) => {
+    const button = menu.querySelector(':scope > button')
+    button.setAttribute('aria-expanded', 'false')
+    menuPanel(menu).hidden = true
+    if (focus) button.focus()
+  }
+  const openMenus = () => [...document.querySelectorAll('[data-menu]')].filter((menu) => !menuPanel(menu).hidden)
+  document.addEventListener('mousedown', (event) => {
+    for (const menu of openMenus()) if (!menu.contains(event.target)) closeMenu(menu)
+  })
+  document.addEventListener(
+    'keydown',
+    (event) => {
+      const menu = event.target.closest?.('[data-menu]')
+      if (!menu || menuPanel(menu).hidden) return
+      if (event.key === 'Escape') {
+        event.stopPropagation()
+        event.preventDefault()
+        closeMenu(menu, true)
+        return
+      }
+      if (!['ArrowDown', 'ArrowUp', 'Home', 'End'].includes(event.key)) return
+      const rows = [...menu.querySelectorAll('[role^="menuitem"]:not([disabled])')]
+      if (rows.length === 0) return
+      event.preventDefault()
+      const at = rows.indexOf(document.activeElement)
+      const next = event.key === 'Home' ? 0 : event.key === 'End' ? rows.length - 1 : event.key === 'ArrowDown' ? (at + 1) % rows.length : at <= 0 ? rows.length - 1 : at - 1
+      rows[next].focus()
+    },
+    true
+  )
+
   document.addEventListener('click', (event) => {
+    const trigger = event.target.closest?.('[data-menu] > button')
+    if (trigger) {
+      const menu = trigger.parentElement
+      const open = menuPanel(menu).hidden
+      for (const other of openMenus()) closeMenu(other)
+      if (open) {
+        trigger.setAttribute('aria-expanded', 'true')
+        menuPanel(menu).hidden = false
+        menu.querySelector('[role=menu]').focus({ preventScroll: true })
+      }
+      return
+    }
     const confirm = event.target.closest?.('[data-confirm]')
     if (confirm) {
       event.preventDefault()
@@ -116,7 +163,8 @@
       fold.setAttribute('aria-expanded', String(open))
       label(fold, open)
       if (panel) panel.hidden = !open
-      if (open) sessionStorage.setItem(foldKey(fold.dataset.toggle), '1')
+      // Only a fold left the other way from how it's drawn is remembered.
+      if (open !== fold.hasAttribute('data-open')) sessionStorage.setItem(foldKey(fold.dataset.toggle), '1')
       else sessionStorage.removeItem(foldKey(fold.dataset.toggle))
       return
     }
@@ -139,9 +187,21 @@
   })
   document.addEventListener('focusout', (event) => {
     if (event.target.matches?.('[data-confirm]')) reset(event.target)
+    // A name box, as the original's NameField: leaving it keeps a new name, and an empty or
+    // unchanged one goes back as it was.
+    const name = event.target.closest?.('input[data-submit-on-blur]')
+    if (name && !name.dataset.done) {
+      name.dataset.done = '1'
+      const value = name.value.trim()
+      if (value && value !== name.defaultValue.trim()) {
+        remember()
+        name.form?.requestSubmit()
+      } else if (name.dataset.escapeHref) go(name.dataset.escapeHref, true)
+    }
   })
   document.addEventListener('submit', (event) => {
     if (event.target.action?.includes('/change')) remember()
+    for (const name of event.target.querySelectorAll?.('input[data-submit-on-blur]') ?? []) name.dataset.done = '1'
   })
   document.addEventListener('change', (event) => {
     if (event.target.matches?.('[data-submit-on-change]')) {
@@ -154,6 +214,7 @@
     const cancel = event.target.closest?.('[data-escape-href]')
     if (cancel) {
       event.preventDefault()
+      cancel.dataset.done = '1'
       go(cancel.dataset.escapeHref, true)
     }
   })
@@ -211,10 +272,11 @@
     for (const form of document.forms) syncSubmit(form)
     for (const fold of document.querySelectorAll('[data-toggle]')) {
       if (sessionStorage.getItem(foldKey(fold.dataset.toggle))) {
-        fold.setAttribute('aria-expanded', 'true')
-        label(fold, true)
+        const open = !fold.hasAttribute('data-open')
+        fold.setAttribute('aria-expanded', String(open))
+        label(fold, open)
         const panel = document.getElementById(fold.dataset.toggle)
-        if (panel) panel.hidden = false
+        if (panel) panel.hidden = !open
       }
     }
     const saved = sessionStorage.getItem(scrollKey())
