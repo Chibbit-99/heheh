@@ -8,12 +8,25 @@ use cef::*;
 use scterra::{
     native_theme::Theme,
     navigation::{NEW_TAB, SEARCH_ENGINES, is_web},
-    profile::{Data, DownloadStatus, Profile},
+    profile::{Data, Profile},
 };
 use url::Url;
 
 pub const SCHEME: &str = "sc";
 const SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action sc:; base-uri 'none'; frame-ancestors 'none'";
+/// Pages drawn in the original's frame, with its stylesheet and the one script they share.
+const FRAMED: &[&str] = &["history", "downloads"];
+
+/// The policy for framed pages: as [`SECURITY_POLICY`], plus the shared script, allowed by its hash.
+fn framed_policy() -> &'static str {
+    static POLICY: OnceLock<String> = OnceLock::new();
+    POLICY.get_or_init(|| {
+        format!(
+            "default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; script-src {}; form-action sc:; base-uri 'none'; frame-ancestors 'none'",
+            scterra::web_ui::script_source()
+        )
+    })
+}
 
 pub type SharedProfile = Arc<Mutex<Profile>>;
 
@@ -59,6 +72,9 @@ wrap_scheme_handler_factory! {
                 use scterra::page_tools::reader::{READER_CSP, ReaderStyle};
                 policy = READER_CSP;
                 (200, article.render(ReaderStyle::default()))
+            } else if let Some(page) = framed(&address, &profile.data) {
+                policy = framed_policy();
+                (200, page)
             } else {
                 render(&address, &profile.data, profile.is_private())
             };
@@ -168,46 +184,6 @@ fn link(url: &str, label: &str) -> String {
     format!("<a href=\"{}\">{}</a>", escape(url), escape(label))
 }
 
-fn search_box(action: &str, placeholder: &str, value: &str) -> String {
-    format!(
-        "<form action=\"{}\" method=\"get\"><input aria-label=\"{}\" placeholder=\"{}\" name=\"q\" value=\"{}\" required><button>Search</button></form>",
-        escape(action),
-        escape(placeholder),
-        escape(placeholder),
-        escape(value)
-    )
-}
-
-fn matching(url: &str, title: &str, query: &str) -> bool {
-    url.to_lowercase().contains(query) || title.to_lowercase().contains(query)
-}
-
-fn page_rows(items: impl Iterator<Item = (String, String, String)>, empty: &str) -> String {
-    let mut output = String::new();
-    for (address, title, remove) in items {
-        if !is_web(&address) {
-            continue;
-        }
-        let title = if title.trim().is_empty() {
-            &address
-        } else {
-            &title
-        };
-        let _ = write!(
-            output,
-            "<li><div>{}<small>{}</small></div>{}</li>",
-            link(&address, title),
-            escape(&address),
-            link(&remove, "Remove")
-        );
-    }
-    if output.is_empty() {
-        format!("<p>{}</p>", escape(empty))
-    } else {
-        format!("<ul>{output}</ul>")
-    }
-}
-
 pub fn clock_text() -> (String, String) {
     let now = jiff::Zoned::now();
     (
@@ -259,10 +235,33 @@ fn newtab_shortcuts(data: &Data) -> String {
     }
 }
 
+/// A page drawn as the original drew it, in its frame. `None` for pages still drawn the old way.
+fn framed(url: &Url, data: &Data) -> Option<String> {
+    use scterra::internal_pages::{Look, downloads, framed_page, history, page_info};
+    let section = url.host_str().filter(|section| FRAMED.contains(section))?;
+    let page = page_info(section)?;
+    let look = Look {
+        theme: data.settings.theme.forced_name(),
+        accent: None,
+    };
+    let content = match section {
+        "history" => history::render(
+            &data.history,
+            &parameter(url, "q"),
+            &jiff::tz::TimeZone::system(),
+        ),
+        "downloads" => downloads::render(
+            &data.downloads,
+            parameter(url, "rename").parse().ok(),
+            &parameter(url, "error"),
+        ),
+        _ => return None,
+    };
+    Some(framed_page(page, look, None, &content, ""))
+}
+
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     let section = url.host_str().unwrap_or_default();
-    let query = parameter(url, "q");
-    let needle = query.trim().to_lowercase();
     let (title, content) = match section {
         "newtab" => {
             let intro = if private {
@@ -289,39 +288,6 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 format!("{intro}{clock}{search}{shortcuts}"),
             )
         }
-        "history" => {
-            let controls = if parameter(url, "confirm") == "clear" {
-                format!(
-                    "<p>Remove all recorded visits? {} {}</p>",
-                    link("sc://history/change?clear=1", "Clear all history"),
-                    link("sc://history/", "Cancel")
-                )
-            } else if data.history.is_empty() {
-                String::new()
-            } else {
-                link("sc://history/?confirm=clear", "Clear history")
-            };
-            let rows = page_rows(
-                data.history
-                    .iter()
-                    .filter(|entry| matching(&entry.url, &entry.title, &needle))
-                    .take(250)
-                    .map(|entry| {
-                        let remove = make_url("sc://history/change", &[("remove", &entry.url)]);
-                        (entry.url.clone(), entry.title.clone(), remove)
-                    }),
-                "No matching visits.",
-            );
-            (
-                "History",
-                format!(
-                    "{}{}{}",
-                    search_box("sc://history/", "Search history", &query),
-                    controls,
-                    rows
-                ),
-            )
-        }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
         "reading" => {
             let filter = super::reading_page::ReadingFilter::from_view(url).unwrap_or_default();
@@ -338,57 +304,6 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             "Archived tabs",
             super::tab_utility_actions::archive_page(url, data, private),
         ),
-        "downloads" => {
-            let mut rows = String::new();
-            for download in data.downloads.iter().rev().take(250) {
-                use scterra::download_text::{DownloadState, DownloadText, download_line};
-                let state = match download.status {
-                    DownloadStatus::Running => DownloadState::Progressing,
-                    DownloadStatus::Paused => DownloadState::Paused,
-                    DownloadStatus::Complete => DownloadState::Completed,
-                    DownloadStatus::Cancelled => DownloadState::Cancelled,
-                    DownloadStatus::Interrupted => DownloadState::Interrupted,
-                };
-                let status = download_line(DownloadText {
-                    state,
-                    received_bytes: download.received as f64,
-                    total_bytes: download.total.unwrap_or_default() as f64,
-                    speed: download.speed.map(|speed| speed as f64),
-                });
-                let actions: &[(&str, &str)] = match download.status {
-                    DownloadStatus::Running => &[("pause", "Pause"), ("cancel", "Cancel")],
-                    DownloadStatus::Paused => &[("resume", "Resume"), ("cancel", "Cancel")],
-                    DownloadStatus::Complete => {
-                        &[("folder", "Show in folder"), ("remove", "Remove")]
-                    }
-                    _ => &[("remove", "Remove")],
-                };
-                let id = download.id.to_string();
-                let controls = actions
-                    .iter()
-                    .map(|(action, label)| {
-                        link(
-                            &make_url("sc://downloads/change", &[("id", &id), ("action", action)]),
-                            label,
-                        )
-                    })
-                    .collect::<Vec<_>>()
-                    .join(" · ");
-                let _ = write!(
-                    rows,
-                    "<li><div><strong>{}</strong><small>{}</small><small>{}</small></div><span>{controls}</span></li>",
-                    escape(&download.name),
-                    escape(&download.path),
-                    escape(&status)
-                );
-            }
-            let body = if rows.is_empty() {
-                "<p>Downloads will appear here.</p>".to_owned()
-            } else {
-                format!("<ul>{rows}</ul>")
-            };
-            ("Downloads", body)
-        }
         "settings" => {
             let mut choices = String::new();
             for (name, template) in SEARCH_ENGINES {

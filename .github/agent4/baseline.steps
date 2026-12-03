@@ -5,6 +5,8 @@ key ctrl+t
 go http://127.0.0.1:8765/b.html
 key ctrl+d
 shot window-current
+go http://127.0.0.1:8765/sample.bin
+sleep 2
 go sc://history
 shot page-history
 go sc://bookmarks

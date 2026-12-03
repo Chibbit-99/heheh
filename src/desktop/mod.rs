@@ -1603,10 +1603,25 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         return;
     }
     if section == "downloads" {
-        if let Ok(id) = pages::parameter(route, "id").parse() {
-            downloads::action(window, id, &pages::parameter(route, "action"));
+        let action = pages::parameter(route, "action");
+        let mut back = "sc://downloads/".to_owned();
+        if action == "clear" {
+            downloads::clear_finished(window);
+        } else if let Ok(download) = pages::parameter(route, "id").parse() {
+            if action == "rename" {
+                if let Err(problem) =
+                    downloads::rename(window, download, &pages::parameter(route, "name"))
+                {
+                    back = pages::make_url(
+                        "sc://downloads/",
+                        &[("rename", &download.to_string()), ("error", &problem)],
+                    );
+                }
+            } else {
+                downloads::action(window, download, &action);
+            }
         }
-        load_tab(window, id, "sc://downloads/");
+        load_tab(window, id, &back);
         return;
     }
     if section == "qr" {
@@ -1661,7 +1676,13 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         flush(&mut profile);
     }
     refresh_profile_chrome(&profile);
-    load_tab(window, id, &format!("sc://{section}/"));
+    // History goes back to the search the action was taken from.
+    let back = if section == "history" {
+        scterra::internal_pages::history::page_url(&pages::parameter(route, "q"))
+    } else {
+        format!("sc://{section}/")
+    };
+    load_tab(window, id, &back);
 }
 
 fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {

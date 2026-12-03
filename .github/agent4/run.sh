@@ -15,6 +15,7 @@ while read -r task args; do
   case "$task" in
     ''|'#'*) ;;
     fmt) run_task fmt cargo fmt --all -- --check ;;
+    fmtdiff) run_task fmtdiff bash -c 'cargo fmt --all && git diff' ;;
     clippy) run_task clippy cargo clippy --locked --all-targets -- -D warnings ;;
     check) run_task check cargo check --locked --all-targets ;;
     test) run_task test cargo test --locked $args ;;
