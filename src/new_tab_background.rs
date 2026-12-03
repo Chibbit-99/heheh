@@ -5,7 +5,7 @@ use std::{
     path::{Path, PathBuf},
 };
 
-use crate::page_tools::newtab::{image_type, MAX_BACKGROUND_BYTES};
+use crate::page_tools::newtab::{MAX_BACKGROUND_BYTES, image_type};
 
 const BACKGROUND_FILE: &str = "newtab-background";
 
@@ -80,7 +80,11 @@ mod tests {
 
         let invalid = directory.path().join("not-image.txt");
         fs::write(&invalid, b"<svg></svg>").unwrap();
-        assert!(save_background(&profile, &invalid).unwrap_err().contains("PNG"));
+        assert!(
+            save_background(&profile, &invalid)
+                .unwrap_err()
+                .contains("PNG")
+        );
 
         let oversized = directory.path().join("oversized.png");
         let file = File::create(&oversized).unwrap();

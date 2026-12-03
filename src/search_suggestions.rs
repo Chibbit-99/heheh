@@ -57,10 +57,7 @@ pub fn parse_suggestions(body: &serde_json::Value) -> Vec<String> {
 
 /// Fetches up to eight suggestions. Empty, overlong, unsupported, failed,
 /// timed-out, or superseded requests return an empty list.
-pub async fn fetch_search_suggestions(
-    query: &str,
-    suggest_template: Option<&str>,
-) -> Vec<String> {
+pub async fn fetch_search_suggestions(query: &str, suggest_template: Option<&str>) -> Vec<String> {
     let trimmed = query.trim();
     let mut cancellation = None;
     if let Ok(mut current) = in_flight().lock() {
@@ -123,10 +120,17 @@ mod tests {
 
     #[test]
     fn parses_only_string_suggestions_and_caps_the_result() {
-        let body = serde_json::json!(["query", ["one", 2, "two", null, "three", "four", "five", "six", "seven", "eight", "nine"]]);
+        let body = serde_json::json!([
+            "query",
+            [
+                "one", 2, "two", null, "three", "four", "five", "six", "seven", "eight", "nine"
+            ]
+        ]);
         assert_eq!(
             parse_suggestions(&body),
-            ["one", "two", "three", "four", "five", "six", "seven", "eight"]
+            [
+                "one", "two", "three", "four", "five", "six", "seven", "eight"
+            ]
         );
         assert!(parse_suggestions(&serde_json::json!({})).is_empty());
         assert!(parse_suggestions(&serde_json::json!(["query", "not-an-array"])).is_empty());

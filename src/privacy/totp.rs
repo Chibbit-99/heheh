@@ -285,14 +285,8 @@ mod tests {
 
     #[test]
     fn exposes_base32_and_counter_primitives() {
-        assert_eq!(
-            base32_decode(RFC_KEY).unwrap(),
-            b"12345678901234567890"
-        );
-        assert_eq!(
-            base32_decode("MZXW6YTBOI").unwrap(),
-            b"foobar"
-        );
+        assert_eq!(base32_decode(RFC_KEY).unwrap(), b"12345678901234567890");
+        assert_eq!(base32_decode("MZXW6YTBOI").unwrap(), b"foobar");
         assert_eq!(counter_bytes(1), [0, 0, 0, 0, 0, 0, 0, 1]);
         assert_eq!(counter_bytes(2_u64.pow(33)), [0, 0, 0, 2, 0, 0, 0, 0]);
     }

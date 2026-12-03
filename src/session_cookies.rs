@@ -71,7 +71,9 @@ pub fn persistent_cookie(cookie: &SessionCookie, now_ms: u64) -> Option<Persiste
         path: path.to_owned(),
         secure,
         http_only: cookie.http_only.unwrap_or(false),
-        same_site: cookie.same_site.filter(|value| *value != SameSite::Unspecified),
+        same_site: cookie
+            .same_site
+            .filter(|value| *value != SameSite::Unspecified),
         expiration_date: now_ms / 1_000 + KEEP_DAYS * SECONDS_PER_DAY,
     })
 }
