@@ -31,10 +31,10 @@ fn number_label(value: f64) -> String {
     }
     if value.abs() < 1e-6 || value.abs() >= 1e21 {
         let exponent = format!("{value:e}");
-        if let Some((coefficient, power)) = exponent.split_once('e') {
-            if value.abs() >= 1e21 {
-                return format!("{coefficient}e+{power}");
-            }
+        if let Some((coefficient, power)) = exponent.split_once('e')
+            && value.abs() >= 1e21
+        {
+            return format!("{coefficient}e+{power}");
         }
         return exponent;
     }
