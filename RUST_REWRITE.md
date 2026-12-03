@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **87 in progress**, and **415 pending**.
+This checklist tracks 514 files. **12 complete**, **89 in progress**, and **413 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -100,7 +100,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/projects.test.ts`
 - [ ] `apps/desktop/src/main/projects.ts`
 - [ ] `apps/desktop/src/main/readAloud.ts`
-- [ ] `apps/desktop/src/main/readingList.ts`
+- [ ] `apps/desktop/src/main/readingList.ts` → [`src/reading_library.rs`](src/reading_library.rs) — in progress · Claimed by Dot (rust-snooze) · Pure local collections, canonical matching, and bounded mutations only; existing Codex-owned desktop hooks excluded.
 - [ ] `apps/desktop/src/main/recap.ts`
 - [ ] `apps/desktop/src/main/refinements.test.ts`
 - [ ] `apps/desktop/src/main/release0100.test.ts` — shared scope
@@ -223,7 +223,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx` → [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) — in progress · Claimed by Dot (rust-paste) · Standalone escaped Reading List page and thin route contract only; existing Codex-owned desktop hooks excluded.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Core settings view.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx`
