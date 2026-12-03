@@ -41,7 +41,7 @@ fn leaving_hiding_or_unmounting_before_show_never_unlocks_skip() {
 #[test]
 fn only_a_visible_hide_enables_skip_and_300_ms_is_exclusive() {
     assert_eq!(SKIP_WINDOW, t(300));
-    let after_hide = |wait| {
+    let after_hide = |wait: u64| {
         let mut timing = Timing::default();
         timing.event(1, Event::PointerEnter, t(1000));
         assert_eq!(timing.poll(t(1500)).show, Some(1));
