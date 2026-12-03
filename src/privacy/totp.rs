@@ -62,7 +62,7 @@ pub fn totp_code(config: &TotpConfig, now_ms: u64) -> Result<TotpCode, &'static 
         TotpAlgorithm::Sha256 => &hmac::HMAC_SHA256,
         TotpAlgorithm::Sha512 => &hmac::HMAC_SHA512,
     };
-    let key = hmac::Key::new(algorithm, &secret);
+    let key = hmac::Key::new(*algorithm, &secret);
     let counter = now_ms / 1_000 / u64::from(config.period);
     let signed = hmac::sign(&key, &counter.to_be_bytes());
     let code = truncate_hmac(signed.as_ref(), config.digits)?;
