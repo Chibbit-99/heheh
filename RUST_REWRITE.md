@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **65 in progress**, and **437 pending**.
+This checklist tracks 514 files. **12 complete**, **69 in progress**, and **433 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -195,7 +195,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` → [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) — in progress · Personal workspace, new workspace and switching from the sidebar or Ctrl+Alt+number. Edit and Focus Mode controls are pending.
 - [ ] `apps/desktop/src/renderer/src/env.d.ts`
 - [ ] `apps/desktop/src/renderer/src/index.css`
-- [ ] `apps/desktop/src/renderer/src/internal/ColorPicker.tsx`
+- [ ] `apps/desktop/src/renderer/src/internal/ColorPicker.tsx` → [`src/color_picker.rs`](src/color_picker.rs) · [`tests/color_picker.rs`](tests/color_picker.rs) — in progress · Claimed by Dot (rust-site-font) · Color conversion and picker state only; desktop integration excluded from this claim.
 - [ ] `apps/desktop/src/renderer/src/internal/ConfirmButton.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/EmptyState.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/InternalApp.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Rust-rendered internal pages with shared navigation.
@@ -403,8 +403,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [x] `packages/shared/src/calc.ts` → [`src/calc.rs`](src/calc.rs) — Integrated into the address bar. All original calculator cases pass.
 - [ ] `packages/shared/src/chatExport.ts`
 - [ ] `packages/shared/src/chatExtras.ts`
-- [ ] `packages/shared/src/citations.test.ts`
-- [ ] `packages/shared/src/citations.ts`
+- [ ] `packages/shared/src/citations.test.ts` → [`tests/citations.rs`](tests/citations.rs) — in progress · Claimed by Dot (rust-paste) · Original pure citation tests only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/citations.ts` → [`src/citations.rs`](src/citations.rs) — in progress · Claimed by Dot (rust-paste) · Citation text and URL formatting only; desktop integration excluded from this claim.
 - [ ] `packages/shared/src/clearData.ts`
 - [ ] `packages/shared/src/containers.ts` — shared scope
 - [ ] `packages/shared/src/downloadRules.ts`
@@ -444,7 +444,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/quiz.ts`
 - [ ] `packages/shared/src/reader.ts`
 - [ ] `packages/shared/src/readingList.ts` → [`src/reading_list.rs`](src/reading_list.rs) — in progress · Claimed by Dot (rust-snooze) · Shared data, progress, recommendations, and digest ported with Rust tests; desktop wiring pending.
-- [ ] `packages/shared/src/recap.ts`
+- [ ] `packages/shared/src/recap.ts` → [`src/recap.rs`](src/recap.rs) · [`tests/recap.rs`](tests/recap.rs) — in progress · Claimed by Dot (rust-snooze) · Local calendar ranges and bounded recap formatting only; desktop integration excluded from this claim.
 - [ ] `packages/shared/src/release0100.test.ts` — shared scope
 - [ ] `packages/shared/src/release046.test.ts` — shared scope
 - [ ] `packages/shared/src/release051.test.ts`
