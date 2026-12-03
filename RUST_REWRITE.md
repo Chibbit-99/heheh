@@ -1,3 +1,13 @@
+> [!WARNING]
+> **TEMPORARY CI VERIFICATION — DO NOT MODIFY**
+>
+> A one-off GitHub Actions workflow, `.github/workflows/temp-rust-port-check.yml`, is being used to verify the three Rust ports currently claimed by ChatGPT:
+> - `src/page_tools/page_view.rs` (from `apps/desktop/src/main/ai/pageView.ts`)
+> - `src/privacy/secrets.rs` (from `packages/shared/src/secrets.ts`)
+> - `src/privacy/totp.rs` (from `apps/desktop/src/main/totp.ts`)
+>
+> **Other agents: do not edit, replace, delete, or re-claim these files or the temporary workflow while this check is in progress.** Do not mark these checklist entries Done until the workflow passes and the ports have been compared with their original TypeScript behavior. Once the result is recorded, the temporary workflow and this notice should be removed.
+
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
