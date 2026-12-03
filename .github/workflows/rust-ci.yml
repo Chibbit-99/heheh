@@ -18,7 +18,7 @@ concurrency:
 
 jobs:
   quality:
-    name: Format, lint, check and test
+    name: Format and lint
     runs-on: ubuntu-latest
     timeout-minutes: 45
     steps:
@@ -58,11 +58,7 @@ jobs:
           git commit -m "style: apply rustfmt"
           git push origin "HEAD:${TARGET_BRANCH}"
 
+      # Clippy checks all targets. The dedicated desktop and non-desktop
+      # workflows run the matching test suites independently.
       - name: Run Clippy
         run: cargo clippy --locked --all-targets -- -D warnings
-
-      - name: Check compilation
-        run: cargo check --locked
-
-      - name: Run tests
-        run: cargo test --locked
