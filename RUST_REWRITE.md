@@ -1,10 +1,10 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **91 complete**, **111 in progress**, and **310 pending**.
+This checklist tracks 512 files. **91 done**, **120 in progress**, and **301 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
-A file is **Complete** once its in-scope behavior and appearance match the reference and the replacement has been verified. **In progress** means a replacement exists and parity or verification is still pending. The destination column links to the Rust code, test, or retained resource. Several original files can map to the same destination.
+**Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
 A shared-scope row covers the browser behavior in a file that also references an excluded feature.
 Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
 
@@ -21,8 +21,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ai/pageView.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pdfText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pdfWorker.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/ai/reportCall.test.ts` | **Complete** | [`tests/reports.rs`](tests/reports.rs) | Exercises incremental reports whole-call fallback empty calls and multiple reports. |
-| `apps/desktop/src/main/ai/reportCall.ts` | **Complete** | [`src/reports/report_call.rs`](src/reports/report_call.rs) | Ports provider report tool calls into streaming fenced report text. |
+| `apps/desktop/src/main/ai/reportCall.test.ts` | **Done** | [`tests/reports.rs`](tests/reports.rs) | Exercises incremental reports whole-call fallback empty calls and multiple reports. |
+| `apps/desktop/src/main/ai/reportCall.ts` | **Done** | [`src/reports/report_call.rs`](src/reports/report_call.rs) | Ports provider report tool calls into streaming fenced report text. |
 | `apps/desktop/src/main/ai/service.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/ai/siteTweak.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/store.ts` | **Pending** |  |  |
@@ -50,7 +50,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/extensions.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/filePreview.ts` | **In progress** | [`src/page_tools/file_preview.rs`](src/page_tools/file_preview.rs) | Ports bounded preview storage, sanitized names, navigation policy and inert source rendering. The active sandboxed preview protocol and save-dialog wiring remain open. |
 | `apps/desktop/src/main/flags.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/focusTimer.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Timed and startup end, manual stop, round and break progression, completion and cancellation transitions. |
+| `apps/desktop/src/main/focusTimer.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Timed and startup end, manual stop, round and break progression, completion and cancellation transitions. |
 | `apps/desktop/src/main/focusTimer.ts` | **In progress** | [`src/tab_tools/focus_timer.rs`](src/tab_tools/focus_timer.rs) | Timer and study transitions with persisted state types. Desktop settings/event-loop integration pending. |
 | `apps/desktop/src/main/forceDark.ts` | **In progress** | [`src/page_tools/force_dark.rs`](src/page_tools/force_dark.rs) | Ports darkening CSS, paint-sampling decisions and apply/remove state. Renderer sampling and lifecycle hooks remain open. |
 | `apps/desktop/src/main/googleSignIn.test.ts` | **Pending** |  |  |
@@ -59,8 +59,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/highlights.ts` | **In progress** | [`src/library/highlights.rs`](src/library/highlights.rs) | Portable storage, note changes, and reporting text are ported. Chromium selection painting and desktop action wiring remain. |
 | `apps/desktop/src/main/httpAuth.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/imageAsk.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/import/browsers.test.ts` | **Complete** | [`tests/library.rs`](tests/library.rs) | Chromium roots and timestamps, live WAL history, and Firefox profile and folders passed against SQLite fixtures. |
-| `apps/desktop/src/main/import/browsers.ts` | **Complete** | [`src/library/browser_import.rs`](src/library/browser_import.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Settings imports Chromium or Firefox bookmark hierarchies and visited addresses through read-only SQLite snapshots and shows per-source totals. |
+| `apps/desktop/src/main/import/browsers.test.ts` | **Done** | [`tests/library.rs`](tests/library.rs) | Chromium roots and timestamps, live WAL history, and Firefox profile and folders passed against SQLite fixtures. |
+| `apps/desktop/src/main/import/browsers.ts` | **Done** | [`src/library/browser_import.rs`](src/library/browser_import.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Settings imports Chromium or Firefox bookmark hierarchies and visited addresses through read-only SQLite snapshots and shows per-source totals. |
 | `apps/desktop/src/main/index.ts` | **In progress** | [`src/main.rs`](src/main.rs) | Shared scope · Linux entry point, Chromium subprocess lifecycle and startup URLs. |
 | `apps/desktop/src/main/internal/background.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/internal/error.ts` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) | Shared scope · Escaped load error page has retry and an explicit HTTP fallback after a failed HTTPS upgrade. Original styling and other actions remain. |
@@ -79,7 +79,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/macUpdate.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/macUpdate.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/media.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/memorySaver.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Relative and absolute pressure plus disabled and unknown measurement handling. |
+| `apps/desktop/src/main/memorySaver.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Relative and absolute pressure plus disabled and unknown measurement handling. |
 | `apps/desktop/src/main/memorySaver.ts` | **In progress** | [`src/tab_tools/memory_saver.rs`](src/tab_tools/memory_saver.rs) | Original memory thresholds, cadence and callback contract. Native OS signal and live tab sleep pending. |
 | `apps/desktop/src/main/menus.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) | Shared scope · Native commands expose page files, Reader, QR sharing, Reading List and Archived Tabs. Full original menus and their styling remain. |
 | `apps/desktop/src/main/miniApps.ts` | **Pending** |  |  |
@@ -95,11 +95,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/printing.ts` | **In progress** | [`src/page_tools/print.rs`](src/page_tools/print.rs) · [`src/desktop/mod.rs`](src/desktop/mod.rs) | Plans print ranges, PDFs, printer availability, copies and duplex, with the existing system print action in the browser. The browser-specific print dialog and custom PDF/native printer choice dispatch remain open. · Assigned to Print dialog |
 | `apps/desktop/src/main/privacy/service.ts` | **In progress** | [`src/privacy/service.rs`](src/privacy/service.rs) | Ported HTTPS upgrades, falling back to HTTP where explicitly allowed, tracking exception policies, and image rules, while filter-list loading and cosmetic enforcement remain pending. |
 | `apps/desktop/src/main/privacyAndPasswords.test.ts` | **In progress** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both multilingual cookie banner wording cases from this mixed suite. |
-| `apps/desktop/src/main/privacyStats.test.ts` | **Complete** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both seven-day summary and fourteen-day retention cases, including hydration after serialization. |
+| `apps/desktop/src/main/privacyStats.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both seven-day summary and fourteen-day retention cases, including hydration after serialization. |
 | `apps/desktop/src/main/privacyStats.ts` | **In progress** | [`src/privacy/stats.rs`](src/privacy/stats.rs) | Ported calendar week aggregation, tracker host limits, and retained snapshot data, with event capture and periodic flushing pending. |
 | `apps/desktop/src/main/private.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Diskless CEF context and in-memory browser state. |
 | `apps/desktop/src/main/profiles.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/projects.test.ts` | **Complete** | [`tests/reports.rs`](tests/reports.rs) | Exercises create update ordering fallback names deletion bounded files replacement and persistence. |
+| `apps/desktop/src/main/projects.test.ts` | **Done** | [`tests/reports.rs`](tests/reports.rs) | Exercises create update ordering fallback names deletion bounded files replacement and persistence. |
 | `apps/desktop/src/main/projects.ts` | **In progress** | [`src/reports/projects.rs`](src/reports/projects.rs) | Ports project CRUD and bounded file import with an atomic JSON store while browser profile and desktop action integration remain pending. |
 | `apps/desktop/src/main/readAloud.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/readingList.ts` | **In progress** | [`src/reading_library.rs`](src/reading_library.rs) · [`src/profile.rs`](src/profile.rs) · [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) · [`src/desktop/mod.rs`](src/desktop/mod.rs) | Save, open, mark, remove, and visit tracking are wired. CEF scroll capture and restore, local-file support, and summarization remain. |
@@ -112,11 +112,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/release092.test.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/release093.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/release103.test.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/reportDocx.ts` | **Pending** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportDocx.ts` | **In progress** |  | Assigned to Office export |
 | `apps/desktop/src/main/reportExport.ts` | **In progress** | [`src/reports/export.rs`](src/reports/export.rs) | Ports save validation source checks notes selection and file writing with desktop dialog PDF and structured document rendering still pending. |
-| `apps/desktop/src/main/reportNotes.ts` | **Complete** | [`src/reports/notes.rs`](src/reports/notes.rs) | Ports model-independent speaker notes prompts and parsing with slide count normalization. |
-| `apps/desktop/src/main/reportPptx.test.ts` | **Pending** |  | Assigned to Office export |
-| `apps/desktop/src/main/reportPptx.ts` | **Pending** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportNotes.ts` | **Done** | [`src/reports/notes.rs`](src/reports/notes.rs) | Ports model-independent speaker notes prompts and parsing with slide count normalization. |
+| `apps/desktop/src/main/reportPptx.test.ts` | **In progress** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportPptx.ts` | **In progress** |  | Assigned to Office export |
 | `apps/desktop/src/main/reporter.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Exercises log scrubbing opt-in behavior daily deduplication and unclean restart with actual telemetry dispatch and profile storage tests pending. |
 | `apps/desktop/src/main/reporter.ts` | **In progress** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports crash logs unclean-exit detection and consent-gated usage payloads with native persistence timer and telemetry delivery pending. |
 | `apps/desktop/src/main/savePage.ts` | **In progress** | [`src/desktop/file_actions.rs`](src/desktop/file_actions.rs) · [`src/page_tools/save.rs`](src/page_tools/save.rs) | Ctrl+S opens a native chooser and saves current HTML. Complete page bundles and MHTML export remain. |
@@ -127,28 +127,28 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/sessionCookies.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Persists search, tab layout, bookmarks bar, startup, tracking cleanup, HTTPS-only and privacy signal settings. Remaining settings and original arrangement are pending. |
 | `apps/desktop/src/main/shortcuts.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) | Native core accelerators include Open File, Save Page, Reader view, and Clear Browsing Data. Custom bindings and remaining original commands are pending. |
-| `apps/desktop/src/main/sidebarSites.ts` | **Pending** |  | Assigned to Sidebar sites |
+| `apps/desktop/src/main/sidebarSites.ts` | **In progress** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/main/siteData.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/siteIcons.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/siteNotifications.ts` | **In progress** | [`src/privacy/site_notifications.rs`](src/privacy/site_notifications.rs) | Ported the rate-limited notification inbox, read states and labels, with runtime permission events and menu wiring pending. |
-| `apps/desktop/src/main/siteTweaks.ts` | **Pending** |  | Assigned to Site appearance |
+| `apps/desktop/src/main/siteTweaks.ts` | **In progress** |  | Assigned to Site appearance |
 | `apps/desktop/src/main/smokeTest.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/snooze.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Wake time/order, retained container in the store and retry with no window. |
+| `apps/desktop/src/main/snooze.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Wake time/order, retained container in the store and retry with no window. |
 | `apps/desktop/src/main/snooze.ts` | **In progress** | [`src/tab_tools/snooze.rs`](src/tab_tools/snooze.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local profile store, browser timers, host wake, visit action and retry. Group/container restoration awaits the native tab group/container model. |
-| `apps/desktop/src/main/storage/bookmarks.ts` | **Complete** | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/profile.rs`](src/profile.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Nested groups and ordered entries persist in Rust and retain compatibility with earlier flat profile JSON. |
+| `apps/desktop/src/main/storage/bookmarks.ts` | **Done** | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/profile.rs`](src/profile.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Nested groups and ordered entries persist in Rust and retain compatibility with earlier flat profile JSON. |
 | `apps/desktop/src/main/storage/chats.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/storage/database.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Atomic Rust profile persistence and single-writer locking. |
 | `apps/desktop/src/main/storage/downloads.ts` | **In progress** | [`src/desktop/downloads.rs`](src/desktop/downloads.rs) · [`src/profile.rs`](src/profile.rs) · [`src/library/downloads.rs`](src/library/downloads.rs) | Native records persist with restart recovery and date-based clearing. Full saved record fields and reuse of the portable repository in CEF remain. |
-| `apps/desktop/src/main/storage/history.test.ts` | **Complete** | [`tests/library.rs`](tests/library.rs) | The history tests cover navigation eligibility, repeated visits, title lookup, prefix ranking, and literal wildcard characters. |
-| `apps/desktop/src/main/storage/history.ts` | **Complete** | [`src/library/history.rs`](src/library/history.rs) · [`src/profile.rs`](src/profile.rs) | Visit recording and title updates use the Rust store, which also supports imports, ranking, date queries, and deletion. |
-| `apps/desktop/src/main/storage/kv.ts` | **Complete** | [`src/library/storage.rs`](src/library/storage.rs) · [`src/profile.rs`](src/profile.rs) | Typed profile JSON stores, reads, and deletes arbitrary settings values by key. |
+| `apps/desktop/src/main/storage/history.test.ts` | **Done** | [`tests/library.rs`](tests/library.rs) | The history tests cover navigation eligibility, repeated visits, title lookup, prefix ranking, and literal wildcard characters. |
+| `apps/desktop/src/main/storage/history.ts` | **Done** | [`src/library/history.rs`](src/library/history.rs) · [`src/profile.rs`](src/profile.rs) | Visit recording and title updates use the Rust store, which also supports imports, ranking, date queries, and deletion. |
+| `apps/desktop/src/main/storage/kv.ts` | **Done** | [`src/library/storage.rs`](src/library/storage.rs) · [`src/profile.rs`](src/profile.rs) | Typed profile JSON stores, reads, and deletes arbitrary settings values by key. |
 | `apps/desktop/src/main/storage/library.test.ts` | **In progress** | [`tests/library.rs`](tests/library.rs) | Tests exercise bookmark groups, downloads, profile reload, key-value state, and permission decisions. Chat cases need separate mapping. |
 | `apps/desktop/src/main/storage/permissions.ts` | **In progress** | [`src/privacy/permissions.rs`](src/privacy/permissions.rs) | Ported deterministic lookup, listing, revoke and serializable decision storage, with profile persistence wiring pending. |
 | `apps/desktop/src/main/study.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/study.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/sync.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/sync.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/tabArchive.ts` | **Complete** | [`src/tab_tools/archive.rs`](src/tab_tools/archive.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local archive replaces older entries of the same address, browser right-click archive and page restore/remove/clear wiring. |
+| `apps/desktop/src/main/tabArchive.ts` | **Done** | [`src/tab_tools/archive.rs`](src/tab_tools/archive.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local archive replaces older entries of the same address, browser right-click archive and page restore/remove/clear wiring. |
 | `apps/desktop/src/main/tabText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. Removing a workspace moves its live and recently closed tabs to the default workspace. |
 | `apps/desktop/src/main/tasks.ts` | **Pending** |  | Shared scope |
@@ -158,7 +158,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/webApps.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/webApps.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/window.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/profile.rs`](src/profile.rs) | Shared scope · Native CEF Views chrome and browser-owned commands. Workspace renames and removals persist and update windows sharing the same profile. |
-| `apps/desktop/src/main/workspaceSchedule.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original weekday windows, overnight, validation and human-readable label cases. |
+| `apps/desktop/src/main/workspaceSchedule.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original weekday windows, overnight, validation and human-readable label cases. |
 
 ## Preload
 
@@ -189,7 +189,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/NowPlaying.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Omnibox.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Address entry, inline completion and an anchored overlay with calculator and scoped suggestions. Remote suggestions and assistant integration are pending. |
 | `apps/desktop/src/renderer/src/components/PageSlot.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Chromium views hosted in the browser shell. |
-| `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **Pending** |  | Assigned to Sidebar sites |
+| `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **In progress** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/renderer/src/components/SidebarTimer.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Tab.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | The vertical row uses the original controls, type, icons and active state. Horizontal layout, tab drag, site icons and groups are pending. |
 | `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **Pending** |  |  |
@@ -227,12 +227,12 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | The clock, date, centered search and most-visited shortcuts use the original styles. Customization and assistant widgets are pending. |
 | `apps/desktop/src/renderer/src/internal/pages/PasswordsPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx` | **Pending** |  | Assigned to Print dialog |
+| `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx` | **In progress** |  | Assigned to Print dialog |
 | `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx` | **In progress** | [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) | Rust renders unread and all views and read-state controls. Summary, timed selection, digest actions, and exact styling remain. |
 | `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx` | **In progress** | [`src/desktop/clear_data.rs`](src/desktop/clear_data.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/pages.css`](src/desktop/pages.css) | Ctrl+Shift+Delete opens the clear-data form with original time ranges. Remaining panels and exact appearance are pending. |
 | `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Shared scope · Core settings view. |
-| `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx` | **Pending** |  | Assigned to Site appearance |
+| `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx` | **In progress** |  | Assigned to Site appearance |
 | `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/scan.ts` | **Pending** |  |  |
@@ -304,7 +304,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/build/icons/32x32.png` | **Pending** |  |  |
 | `apps/desktop/build/icons/48x48.png` | **Pending** |  |  |
 | `apps/desktop/build/icons/512x512.png` | **Pending** |  |  |
-| `apps/desktop/build/icons/64x64.png` | **Complete** | [`assets/icon.png`](assets/icon.png) | The native window loads this original application icon. |
+| `apps/desktop/build/icons/64x64.png` | **Done** | [`assets/icon.png`](assets/icon.png) | The native window loads this original application icon. |
 | `apps/desktop/electron-builder.yml` | **Pending** |  | Shared scope |
 | `apps/desktop/electron.vite.config.ts` | **Pending** |  |  |
 | `apps/desktop/package.json` | **Pending** |  | Shared scope |
@@ -359,7 +359,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/realAi.spec.ts` | **Pending** |  |  |
 | `e2e/release0100.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release043.spec.ts` | **Pending** |  |  |
-| `e2e/release044.spec.ts` | **Pending** |  | Assigned to Sidebar sites |
+| `e2e/release044.spec.ts` | **In progress** |  | Assigned to Sidebar sites |
 | `e2e/release045.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release046.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release047.spec.ts` | **Pending** |  | Shared scope |
@@ -391,15 +391,15 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | --- | --- | --- | --- |
 | `packages/ai/package.json` | **Pending** |  |  |
 | `packages/ai/src/ai.test.ts` | **In progress** | [`tests/assistant.rs`](tests/assistant.rs) | Shared scope · Rust loopback tests cover SSE and chat formatting/context including streamed tools. Status variants and remaining provider fixtures need coverage. |
-| `packages/ai/src/anthropic.ts` | **Complete** | [`src/assistant/anthropic.rs`](src/assistant/anthropic.rs) | Ports requests paginated model discovery streaming thinking and tool calls. |
-| `packages/ai/src/context.ts` | **Complete** | [`src/assistant/context.rs`](src/assistant/context.rs) | Ports prompts with bounded page context citations reports and attachment instructions. |
-| `packages/ai/src/index.ts` | **Complete** | [`src/assistant/mod.rs`](src/assistant/mod.rs) | Shared scope · Exports provider clients and portable assistant modules. |
-| `packages/ai/src/openai.ts` | **Complete** | [`src/assistant/openai.rs`](src/assistant/openai.rs) | Ports compatible message formatting models streaming replies tool calls and reasoning. |
-| `packages/ai/src/sse.ts` | **Complete** | [`src/assistant/sse.rs`](src/assistant/sse.rs) | Decodes incremental SSE across UTF-8 and line boundaries. |
+| `packages/ai/src/anthropic.ts` | **Done** | [`src/assistant/anthropic.rs`](src/assistant/anthropic.rs) | Ports requests paginated model discovery streaming thinking and tool calls. |
+| `packages/ai/src/context.ts` | **Done** | [`src/assistant/context.rs`](src/assistant/context.rs) | Ports prompts with bounded page context citations reports and attachment instructions. |
+| `packages/ai/src/index.ts` | **Done** | [`src/assistant/mod.rs`](src/assistant/mod.rs) | Shared scope · Exports provider clients and portable assistant modules. |
+| `packages/ai/src/openai.ts` | **Done** | [`src/assistant/openai.rs`](src/assistant/openai.rs) | Ports compatible message formatting models streaming replies tool calls and reasoning. |
+| `packages/ai/src/sse.ts` | **Done** | [`src/assistant/sse.rs`](src/assistant/sse.rs) | Decodes incremental SSE across UTF-8 and line boundaries. |
 | `packages/ai/src/tasks.test.ts` | **In progress** | [`tests/assistant.rs`](tests/assistant.rs) | Tests cover tab grouping and commands, translation, date range parsing, site categories and rejected browser actions. |
 | `packages/ai/src/tasks.ts` | **In progress** | [`src/assistant/tasks.rs`](src/assistant/tasks.rs) | Ports assistant task prompt builders and parsers with desktop model invocation and task execution pending. |
 | `packages/ai/src/thinking.test.ts` | **In progress** | [`tests/assistant.rs`](tests/assistant.rs) | Loopback fixtures cover OpenAI effort and streaming plus Anthropic signed reasoning replay metadata. |
-| `packages/ai/src/types.ts` | **Complete** | [`src/assistant/types.rs`](src/assistant/types.rs) | Defines typed chat messages stream events provider options tool calls and API errors. |
+| `packages/ai/src/types.ts` | **Done** | [`src/assistant/types.rs`](src/assistant/types.rs) | Defines typed chat messages stream events provider options tool calls and API errors. |
 | `packages/ai/tsconfig.json` | **Pending** |  |  |
 
 ## Shared browser logic
@@ -407,56 +407,56 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | Original file | Status | Rust destination | Notes |
 | --- | --- | --- | --- |
 | `packages/shared/package.json` | **Pending** |  |  |
-| `packages/shared/src/ai.ts` | **Complete** | [`src/assistant/shared.rs`](src/assistant/shared.rs) | Shared scope · Ports provider and skill defaults, usage pricing, request and session types, image limits, and language, summary and endpoint helpers. The Terra Code folder field is excluded. |
-| `packages/shared/src/archive.ts` | **Complete** | [`src/archive.rs`](src/archive.rs) · [`tests/archive.rs`](tests/archive.rs) | Archive and closed-group data shapes and bounds. Retained Dots port and tests. |
-| `packages/shared/src/blocker.test.ts` | **Complete** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported exact and subdomain matching, day and overnight schedules, focus, allowlist, categories and validation cases. |
-| `packages/shared/src/blocker.ts` | **Complete** | [`src/privacy/blocker.rs`](src/privacy/blocker.rs) | Ported rule normalization, scheduling, focus, allowlisting, category candidate checks, validation, blocked URLs and messages. |
-| `packages/shared/src/bookmarksHtml.ts` | **Complete** | [`src/bookmarks_html.rs`](src/bookmarks_html.rs) · [`src/library/bookmarks_html.rs`](src/library/bookmarks_html.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Netscape import and export follow the file size limit, preserve folder paths, and use native file dialogs. |
+| `packages/shared/src/ai.ts` | **Done** | [`src/assistant/shared.rs`](src/assistant/shared.rs) | Shared scope · Ports provider and skill defaults, usage pricing, request and session types, image limits, and language, summary and endpoint helpers. The Terra Code folder field is excluded. |
+| `packages/shared/src/archive.ts` | **Done** | [`src/archive.rs`](src/archive.rs) · [`tests/archive.rs`](tests/archive.rs) | Archive and closed-group data shapes and bounds. Retained Dots port and tests. |
+| `packages/shared/src/blocker.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported exact and subdomain matching, day and overnight schedules, focus, allowlist, categories and validation cases. |
+| `packages/shared/src/blocker.ts` | **Done** | [`src/privacy/blocker.rs`](src/privacy/blocker.rs) | Ported rule normalization, scheduling, focus, allowlisting, category candidate checks, validation, blocked URLs and messages. |
+| `packages/shared/src/bookmarksHtml.ts` | **Done** | [`src/bookmarks_html.rs`](src/bookmarks_html.rs) · [`src/library/bookmarks_html.rs`](src/library/bookmarks_html.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Netscape import and export follow the file size limit, preserve folder paths, and use native file dialogs. |
 | `packages/shared/src/briefs.ts` | **Pending** |  |  |
-| `packages/shared/src/calc.test.ts` | **Complete** | [`tests/calc.rs`](tests/calc.rs) | All original test cases ported. |
-| `packages/shared/src/calc.ts` | **Complete** | [`src/calc.rs`](src/calc.rs) | Integrated into the address bar. All original calculator cases pass. |
-| `packages/shared/src/chatExport.ts` | **Complete** | [`src/reports/chat_export.rs`](src/reports/chat_export.rs) | Ports chat titles Markdown chat files and report or question formatting in exports. |
-| `packages/shared/src/chatExtras.ts` | **Complete** | [`src/reports/chat_extras.rs`](src/reports/chat_extras.rs) | Ports memorable-note parsing chat compaction context and token estimates plus Markdown note formatting. |
-| `packages/shared/src/citations.test.ts` | **Complete** | [`tests/citations.rs`](tests/citations.rs) | Exercises quote and timestamp citation markers URL generation and validation with the merged upstream tests. |
-| `packages/shared/src/citations.ts` | **Complete** | [`src/citations.rs`](src/citations.rs) | Ports citation markers and validation plus text-fragment and video links using the merged upstream implementation. |
-| `packages/shared/src/clearData.ts` | **Complete** | [`src/clear_data.rs`](src/clear_data.rs) · [`tests/clear_data.rs`](tests/clear_data.rs) | Original time ranges, clear targets, labels, and cutoff calculations are covered by Rust tests and used by the browser. |
-| `packages/shared/src/containers.ts` | **Complete** | [`src/privacy/containers.rs`](src/privacy/containers.rs) | Shared scope · Ported scoped container definitions, toolbar ordering, flags, extension metadata and import data types in Rust. |
-| `packages/shared/src/downloadRules.ts` | **Complete** | [`src/download_rules.rs`](src/download_rules.rs) | The shared rule matcher implements file type and origin matching and normalizes suggested names. |
-| `packages/shared/src/downloadText.test.ts` | **Complete** | [`tests/download_text.rs`](tests/download_text.rs) · [`tests/library.rs`](tests/library.rs) | The focused tests exercise compact sizes, byte rounding, rates, statuses, and ETA. |
-| `packages/shared/src/downloadText.ts` | **Complete** | [`src/download_text.rs`](src/download_text.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | The shared formatter supplies binary sizes, rate and ETA, and end states to the Downloads page. |
-| `packages/shared/src/files.test.ts` | **Complete** | [`tests/files.rs`](tests/files.rs) | Keeps the upstream Rust tests for fenced replies, streaming, edits, history, filename validation and previews. |
-| `packages/shared/src/files.ts` | **Complete** | [`src/files.rs`](src/files.rs) | Keeps the upstream Rust assistant-file syntax, version history, edit application, file names and preview type classifiers. |
-| `packages/shared/src/gestures.ts` | **Complete** | [`src/gestures.rs`](src/gestures.rs) · [`tests/gestures.rs`](tests/gestures.rs) | Gesture path and labels, arrow presentation, validation and page preference schema. Retained Dots port and tests. |
-| `packages/shared/src/highlights.test.ts` | **Complete** | [`tests/highlights.rs`](tests/highlights.rs) · [`tests/library.rs`](tests/library.rs) | Focused tests cover grouping, selection escaping, Markdown, and note inclusion. |
-| `packages/shared/src/highlights.ts` | **Complete** | [`src/highlights.rs`](src/highlights.rs) | Highlights preserve query, remove fragment, and build bounded prompts, note summaries, and Markdown. |
+| `packages/shared/src/calc.test.ts` | **Done** | [`tests/calc.rs`](tests/calc.rs) | All original test cases ported. |
+| `packages/shared/src/calc.ts` | **Done** | [`src/calc.rs`](src/calc.rs) | Integrated into the address bar. All original calculator cases pass. |
+| `packages/shared/src/chatExport.ts` | **Done** | [`src/reports/chat_export.rs`](src/reports/chat_export.rs) | Ports chat titles Markdown chat files and report or question formatting in exports. |
+| `packages/shared/src/chatExtras.ts` | **Done** | [`src/reports/chat_extras.rs`](src/reports/chat_extras.rs) | Ports memorable-note parsing chat compaction context and token estimates plus Markdown note formatting. |
+| `packages/shared/src/citations.test.ts` | **Done** | [`tests/citations.rs`](tests/citations.rs) | Exercises quote and timestamp citation markers URL generation and validation with the merged upstream tests. |
+| `packages/shared/src/citations.ts` | **Done** | [`src/citations.rs`](src/citations.rs) | Ports citation markers and validation plus text-fragment and video links using the merged upstream implementation. |
+| `packages/shared/src/clearData.ts` | **Done** | [`src/clear_data.rs`](src/clear_data.rs) · [`tests/clear_data.rs`](tests/clear_data.rs) | Original time ranges, clear targets, labels, and cutoff calculations are covered by Rust tests and used by the browser. |
+| `packages/shared/src/containers.ts` | **Done** | [`src/privacy/containers.rs`](src/privacy/containers.rs) | Shared scope · Ported scoped container definitions, toolbar ordering, flags, extension metadata and import data types in Rust. |
+| `packages/shared/src/downloadRules.ts` | **Done** | [`src/download_rules.rs`](src/download_rules.rs) | The shared rule matcher implements file type and origin matching and normalizes suggested names. |
+| `packages/shared/src/downloadText.test.ts` | **Done** | [`tests/download_text.rs`](tests/download_text.rs) · [`tests/library.rs`](tests/library.rs) | The focused tests exercise compact sizes, byte rounding, rates, statuses, and ETA. |
+| `packages/shared/src/downloadText.ts` | **Done** | [`src/download_text.rs`](src/download_text.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | The shared formatter supplies binary sizes, rate and ETA, and end states to the Downloads page. |
+| `packages/shared/src/files.test.ts` | **Done** | [`tests/files.rs`](tests/files.rs) | Keeps the upstream Rust tests for fenced replies, streaming, edits, history, filename validation and previews. |
+| `packages/shared/src/files.ts` | **Done** | [`src/files.rs`](src/files.rs) | Keeps the upstream Rust assistant-file syntax, version history, edit application, file names and preview type classifiers. |
+| `packages/shared/src/gestures.ts` | **Done** | [`src/gestures.rs`](src/gestures.rs) · [`tests/gestures.rs`](tests/gestures.rs) | Gesture path and labels, arrow presentation, validation and page preference schema. Retained Dots port and tests. |
+| `packages/shared/src/highlights.test.ts` | **Done** | [`tests/highlights.rs`](tests/highlights.rs) · [`tests/library.rs`](tests/library.rs) | Focused tests cover grouping, selection escaping, Markdown, and note inclusion. |
+| `packages/shared/src/highlights.ts` | **Done** | [`src/highlights.rs`](src/highlights.rs) | Highlights preserve query, remove fragment, and build bounded prompts, note summaries, and Markdown. |
 | `packages/shared/src/index.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/ipc.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/library.ts` | **In progress** | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/library/downloads.rs`](src/library/downloads.rs) · [`src/library/storage.rs`](src/library/storage.rs) | Shared scope · Bookmark and download types and permission prompts are ported. Shared task and Web App types remain. |
-| `packages/shared/src/memory.ts` | **Complete** | [`src/memory.rs`](src/memory.rs) · [`tests/memory.rs`](tests/memory.rs) | Opt-in memory note schema and rendering, whitespace, and remember command. Retained Dots port and tests. |
+| `packages/shared/src/memory.ts` | **Done** | [`src/memory.rs`](src/memory.rs) · [`tests/memory.rs`](tests/memory.rs) | Opt-in memory note schema and rendering, whitespace, and remember command. Retained Dots port and tests. |
 | `packages/shared/src/newtab.test.ts` | **In progress** | [`tests/page_tools.rs`](tests/page_tools.rs) | Ports the new-tab defaults, invalid customizations, background image signatures and contrast assertions. Combined scrubStack and settings sanitizer checks live outside this slice. |
-| `packages/shared/src/newtab.ts` | **Complete** | [`src/page_tools/newtab.rs`](src/page_tools/newtab.rs) | Ports widget settings, scheduling, defaults, input validation, image signature detection, and contrast detection. |
-| `packages/shared/src/omnibox.test.ts` | **Complete** | [`tests/omnibox.rs`](tests/omnibox.rs) | The original suggestion and autofill cases pass. |
-| `packages/shared/src/omnibox.ts` | **Complete** | [`src/omnibox.rs`](src/omnibox.rs) | Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows. |
-| `packages/shared/src/onboarding.ts` | **Complete** | [`src/onboarding.rs`](src/onboarding.rs) | Keeps the upstream Rust onboarding checklist, item validation, and state model with persisted transitions. |
-| `packages/shared/src/overlay.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original tooltip, overlay priority / empty, download panel, and link-preview dimensions and footprint cases. |
+| `packages/shared/src/newtab.ts` | **Done** | [`src/page_tools/newtab.rs`](src/page_tools/newtab.rs) | Ports widget settings, scheduling, defaults, input validation, image signature detection, and contrast detection. |
+| `packages/shared/src/omnibox.test.ts` | **Done** | [`tests/omnibox.rs`](tests/omnibox.rs) | The original suggestion and autofill cases pass. |
+| `packages/shared/src/omnibox.ts` | **Done** | [`src/omnibox.rs`](src/omnibox.rs) | Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows. |
+| `packages/shared/src/onboarding.ts` | **Done** | [`src/onboarding.rs`](src/onboarding.rs) | Keeps the upstream Rust onboarding checklist, item validation, and state model with persisted transitions. |
+| `packages/shared/src/overlay.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original tooltip, overlay priority / empty, download panel, and link-preview dimensions and footprint cases. |
 | `packages/shared/src/overlay.ts` | **In progress** | [`src/tab_tools/overlay.rs`](src/tab_tools/overlay.rs) | Shared scope · Tooltip, popup, link preview, z-order footprint and hit-test geometry. Renderer-specific data and native overlay wiring remain. |
 | `packages/shared/src/passwords.ts` | **Pending** |  |  |
-| `packages/shared/src/paste.test.ts` | **Complete** | [`tests/paste.rs`](tests/paste.rs) | Keeps the upstream Rust paste tests for prose, code, whitespace, and entities. |
-| `packages/shared/src/paste.ts` | **Complete** | [`src/paste.rs`](src/paste.rs) | Keeps the upstream Rust paste cleanup and entity decoding, including preservation of code-like pasted content. |
+| `packages/shared/src/paste.test.ts` | **Done** | [`tests/paste.rs`](tests/paste.rs) | Keeps the upstream Rust paste tests for prose, code, whitespace, and entities. |
+| `packages/shared/src/paste.ts` | **Done** | [`src/paste.rs`](src/paste.rs) | Keeps the upstream Rust paste cleanup and entity decoding, including preservation of code-like pasted content. |
 | `packages/shared/src/phase3.test.ts` | **Pending** |  |  |
-| `packages/shared/src/print.test.ts` | **Complete** | [`tests/print.rs`](tests/print.rs) | Keeps the upstream Rust range and choice regression tests. |
-| `packages/shared/src/print.ts` | **Complete** | [`src/print.rs`](src/print.rs) | Keeps the upstream Rust print choices, default, validator and range parser with ascending unique page enumeration. |
-| `packages/shared/src/privacy.test.ts` | **Complete** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported local/public host, HTTPS upgrade and command matching cases. |
-| `packages/shared/src/privacy.ts` | **Complete** | [`src/privacy/mod.rs`](src/privacy/mod.rs) | Shared scope · Ported HTTPS upgrade and local-host checks, accent choices, scoped command palette metadata and search, and shortcut labels. |
-| `packages/shared/src/projects.ts` | **Complete** | [`src/reports/projects.rs`](src/reports/projects.rs) | Ports project limits summaries and prompts plus report and file artifacts folded to their newest drafts. |
+| `packages/shared/src/print.test.ts` | **Done** | [`tests/print.rs`](tests/print.rs) | Keeps the upstream Rust range and choice regression tests. |
+| `packages/shared/src/print.ts` | **Done** | [`src/print.rs`](src/print.rs) | Keeps the upstream Rust print choices, default, validator and range parser with ascending unique page enumeration. |
+| `packages/shared/src/privacy.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported local/public host, HTTPS upgrade and command matching cases. |
+| `packages/shared/src/privacy.ts` | **Done** | [`src/privacy/mod.rs`](src/privacy/mod.rs) | Shared scope · Ported HTTPS upgrade and local-host checks, accent choices, scoped command palette metadata and search, and shortcut labels. |
+| `packages/shared/src/projects.ts` | **Done** | [`src/reports/projects.rs`](src/reports/projects.rs) | Ports project limits summaries and prompts plus report and file artifacts folded to their newest drafts. |
 | `packages/shared/src/projectsAndLinks.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises project prompts and report or file artifact discovery while notification and tab-sync fixtures are outside this module. |
-| `packages/shared/src/qr.ts` | **Complete** | [`src/page_tools/qr.rs`](src/page_tools/qr.rs) | Uses the Rust QR engine for local UTF-8 byte mode, version and error correction selection, automatic masks, and an SVG path with a quiet zone. |
+| `packages/shared/src/qr.ts` | **Done** | [`src/page_tools/qr.rs`](src/page_tools/qr.rs) | Uses the Rust QR engine for local UTF-8 byte mode, version and error correction selection, automatic masks, and an SVG path with a quiet zone. |
 | `packages/shared/src/questions.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises browser question handling and export with some individual browser fixtures unported and Terra Code cases excluded. |
-| `packages/shared/src/questions.ts` | **Complete** | [`src/reports/questions.rs`](src/reports/questions.rs) | Shared scope · Ports browser assistant question blocks unfinished streams and answer summaries without importing Terra Code. |
-| `packages/shared/src/quiz.ts` | **Complete** | [`src/reports/quiz.rs`](src/reports/quiz.rs) | Ports Leitner scheduling and stable question IDs plus quiz worksheets and Anki CSV. |
-| `packages/shared/src/reader.ts` | **Complete** | [`src/page_tools/reader.rs`](src/page_tools/reader.rs) | Ports reader style options, validation, defaults, and choice labels. |
-| `packages/shared/src/readingList.ts` | **Complete** | [`src/reading_list.rs`](src/reading_list.rs) | The shared helpers preserve reading time estimates, selection priority, and safe digest material formatting. |
-| `packages/shared/src/recap.ts` | **Complete** | [`src/recap.rs`](src/recap.rs) | Ports bounded browsing recap text with local daily and weekly date ranges using the merged upstream implementation. |
+| `packages/shared/src/questions.ts` | **Done** | [`src/reports/questions.rs`](src/reports/questions.rs) | Shared scope · Ports browser assistant question blocks unfinished streams and answer summaries without importing Terra Code. |
+| `packages/shared/src/quiz.ts` | **Done** | [`src/reports/quiz.rs`](src/reports/quiz.rs) | Ports Leitner scheduling and stable question IDs plus quiz worksheets and Anki CSV. |
+| `packages/shared/src/reader.ts` | **Done** | [`src/page_tools/reader.rs`](src/page_tools/reader.rs) | Ports reader style options, validation, defaults, and choice labels. |
+| `packages/shared/src/readingList.ts` | **Done** | [`src/reading_list.rs`](src/reading_list.rs) | The shared helpers preserve reading time estimates, selection priority, and safe digest material formatting. |
+| `packages/shared/src/recap.ts` | **Done** | [`src/recap.rs`](src/recap.rs) | Ports bounded browsing recap text with local daily and weekly date ranges using the merged upstream implementation. |
 | `packages/shared/src/release0100.test.ts` | **In progress** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported per-site content rules, CSP preservation, DRM status and notification hold cases from this mixed release suite. |
 | `packages/shared/src/release046.test.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/release051.test.ts` | **Pending** |  |  |
@@ -470,40 +470,40 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/release103.test.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/release104.test.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/report.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization and streaming with escaped HTML exports and editing while some individual original fixtures remain unported. |
-| `packages/shared/src/report.ts` | **Complete** | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
+| `packages/shared/src/report.ts` | **Done** | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
 | `packages/shared/src/report055.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output draft rendering continuation recovery changed report names report diffs slides and quiz CSV with some individual original fixtures unported. |
-| `packages/shared/src/reportDiff.ts` | **Complete** | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
-| `packages/shared/src/reportPresets.ts` | **Complete** | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
-| `packages/shared/src/reportSlides.ts` | **Complete** | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |
-| `packages/shared/src/reports.ts` | **Complete** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports diagnostic payload types and filters stacks to scrub private messages and directory paths. |
+| `packages/shared/src/reportDiff.ts` | **Done** | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
+| `packages/shared/src/reportPresets.ts` | **Done** | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
+| `packages/shared/src/reportSlides.ts` | **Done** | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |
+| `packages/shared/src/reports.ts` | **Done** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports diagnostic payload types and filters stacks to scrub private messages and directory paths. |
 | `packages/shared/src/secrets.ts` | **Pending** |  |  |
 | `packages/shared/src/settingCommands.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/settings.test.ts` | **Pending** |  |  |
 | `packages/shared/src/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Shared scope · Rust defaults, parsed preferences and persistence. |
 | `packages/shared/src/settingsFile.ts` | **Pending** |  |  |
 | `packages/shared/src/shortcuts.ts` | **In progress** | [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) · [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original definitions and key validation/remapping/labels, fixed bindings and palette mapping. Native menu and Settings behavior remain to be driven by this table. |
-| `packages/shared/src/sidebarSites.ts` | **Complete** | [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) | Rail site schema and input validation. Retained Dots port and tests. |
-| `packages/shared/src/siteAiTweak.test.ts` | **Complete** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported command matching, safe CSS rejection and stacked undo cases. |
-| `packages/shared/src/siteAiTweak.ts` | **Complete** | [`src/privacy/site_ai_tweak.rs`](src/privacy/site_ai_tweak.rs) | Ported slash command, CSS prompt, response validation and bounded history with undo. |
-| `packages/shared/src/siteContent.ts` | **Complete** | [`src/privacy/site_content.rs`](src/privacy/site_content.rs) | Ported per-site content, autoplay and dark-mode settings, CSP merging, notification quieting and DRM status text. |
-| `packages/shared/src/siteFont.ts` | **Complete** | [`src/site_font.rs`](src/site_font.rs) | Ported the font choices and CSS marker detection and replacement. |
-| `packages/shared/src/siteTweaks.test.ts` | **Complete** | [`tests/site_tweaks.rs`](tests/site_tweaks.rs) | Ported site matching, constraint validation and generated stylesheet cases. |
-| `packages/shared/src/siteTweaks.ts` | **Complete** | [`src/site_tweaks.rs`](src/site_tweaks.rs) | Ported site matching, selector validation and site stylesheet composition. |
+| `packages/shared/src/sidebarSites.ts` | **Done** | [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) | Rail site schema and input validation. Retained Dots port and tests. |
+| `packages/shared/src/siteAiTweak.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported command matching, safe CSS rejection and stacked undo cases. |
+| `packages/shared/src/siteAiTweak.ts` | **Done** | [`src/privacy/site_ai_tweak.rs`](src/privacy/site_ai_tweak.rs) | Ported slash command, CSS prompt, response validation and bounded history with undo. |
+| `packages/shared/src/siteContent.ts` | **Done** | [`src/privacy/site_content.rs`](src/privacy/site_content.rs) | Ported per-site content, autoplay and dark-mode settings, CSP merging, notification quieting and DRM status text. |
+| `packages/shared/src/siteFont.ts` | **Done** | [`src/site_font.rs`](src/site_font.rs) | Ported the font choices and CSS marker detection and replacement. |
+| `packages/shared/src/siteTweaks.test.ts` | **Done** | [`tests/site_tweaks.rs`](tests/site_tweaks.rs) | Ported site matching, constraint validation and generated stylesheet cases. |
+| `packages/shared/src/siteTweaks.ts` | **Done** | [`src/site_tweaks.rs`](src/site_tweaks.rs) | Ported site matching, selector validation and site stylesheet composition. |
 | `packages/shared/src/snooze.test.ts` | **In progress** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze date cases ported. The two unrelated Brief helpers are tracked with Briefs. |
-| `packages/shared/src/snooze.ts` | **Complete** | [`src/snooze.rs`](src/snooze.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze choice and label mapping, host normalization, local scheduling, and time-zone tests. Retained Dots port and enabled time helpers in the core build. |
+| `packages/shared/src/snooze.ts` | **Done** | [`src/snooze.rs`](src/snooze.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze choice and label mapping, host normalization, local scheduling, and time-zone tests. Retained Dots port and enabled time helpers in the core build. |
 | `packages/shared/src/study.ts` | **In progress** | [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) | Session contracts, calendar splitting, statistics, streaks and labels ported. Preference sanitizers, distraction helpers and recap prompts remain pending. |
 | `packages/shared/src/sync.test.ts` | **Pending** |  |  |
 | `packages/shared/src/sync.ts` | **Pending** |  | Shared scope |
-| `packages/shared/src/tabs.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
+| `packages/shared/src/tabs.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
 | `packages/shared/src/tabs.ts` | **In progress** | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
 | `packages/shared/src/totp.test.ts` | **Pending** |  |  |
 | `packages/shared/src/totp.ts` | **Pending** |  |  |
-| `packages/shared/src/units.ts` | **Complete** | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
+| `packages/shared/src/units.ts` | **Done** | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
 | `packages/shared/src/updates.ts` | **Pending** |  | Shared scope |
-| `packages/shared/src/url.test.ts` | **Complete** | [`tests/navigation.rs`](tests/navigation.rs) | All original test cases ported. |
-| `packages/shared/src/url.ts` | **Complete** | [`src/navigation.rs`](src/navigation.rs) | URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts. |
-| `packages/shared/src/watch.test.ts` | **Complete** | [`tests/watch.rs`](tests/watch.rs) | Keeps the upstream Rust normalization, text diffs, price targets and history tests. |
-| `packages/shared/src/watch.ts` | **Complete** | [`src/watch.rs`](src/watch.rs) | Merges the upstream shared watch model and text/price differencing with serialized persisted watch state for desktop use. |
+| `packages/shared/src/url.test.ts` | **Done** | [`tests/navigation.rs`](tests/navigation.rs) | All original test cases ported. |
+| `packages/shared/src/url.ts` | **Done** | [`src/navigation.rs`](src/navigation.rs) | URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts. |
+| `packages/shared/src/watch.test.ts` | **Done** | [`tests/watch.rs`](tests/watch.rs) | Keeps the upstream Rust normalization, text diffs, price targets and history tests. |
+| `packages/shared/src/watch.ts` | **Done** | [`src/watch.rs`](src/watch.rs) | Merges the upstream shared watch model and text/price differencing with serialized persisted watch state for desktop use. |
 | `packages/shared/tsconfig.json` | **Pending** |  |  |
 
 ## UI primitives and styles
@@ -523,7 +523,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/content.css` | **Pending** |  |  |
 | `packages/ui/src/cx.ts` | **Pending** |  |  |
 | `packages/ui/src/index.ts` | **Pending** |  |  |
-| `packages/ui/src/native-theme.ts` | **Complete** | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
+| `packages/ui/src/native-theme.ts` | **Done** | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
 | `packages/ui/src/theme.css` | **Pending** |  |  |
 | `packages/ui/src/tokens.css` | **In progress** | [`assets/tokens.css`](assets/tokens.css) | Original design values are reused by the Rust pages. The remaining interface ports still need visual checks. |
 | `packages/ui/tsconfig.json` | **Pending** |  |  |
@@ -539,14 +539,14 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `server/main.ts` | **In progress** | [`src/hosted_ai/main.rs`](src/hosted_ai/main.rs) | Provides an executable entry point and HTTP listener with in-memory accounting; Deno KV configuration remains pending. |
 | `server/package-lock.json` | **Pending** |  |  |
 | `server/package.json` | **Pending** |  |  |
-| `server/src/app.ts` | **Complete** | [`src/hosted_ai/app.rs`](src/hosted_ai/app.rs) | Serves hosted chat, health, discovery and opt-in diagnostics with bounded bodies and SSE streams. |
+| `server/src/app.ts` | **Done** | [`src/hosted_ai/app.rs`](src/hosted_ai/app.rs) | Serves hosted chat, health, discovery and opt-in diagnostics with bounded bodies and SSE streams. |
 | `server/src/app_test.ts` | **In progress** | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify HTTP discovery, tool and usage SSE, limits, cancellation, reports and secret-redacted failures. |
-| `server/src/config.ts` | **Complete** | [`src/hosted_ai/config.rs`](src/hosted_ai/config.rs) | Rust environment configuration retains hosted API default limits. |
+| `server/src/config.ts` | **Done** | [`src/hosted_ai/config.rs`](src/hosted_ai/config.rs) | Rust environment configuration retains hosted API default limits. |
 | `server/src/deno_kv.ts` | **Pending** |  |  |
 | `server/src/limits.ts` | **In progress** | [`src/hosted_ai/limits.rs`](src/hosted_ai/limits.rs) | Provides time-window and per-IP token/concurrency limits with private IPv6 prefixes and cancellation accounting. Distributed counters remain pending. |
-| `server/src/routes.ts` | **Complete** | [`src/hosted_ai/routes.rs`](src/hosted_ai/routes.rs) | Loads numbered secrets and route settings with weighted selection and fallback order. |
-| `server/src/routes_test.ts` | **Complete** | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify numbered routes, validation and weights, failover before output, and outgoing route model, authorization and reasoning. |
-| `server/src/upstream.ts` | **Complete** | [`src/hosted_ai/upstream.rs`](src/hosted_ai/upstream.rs) | Reuses the Anthropic and OpenAI REST clients with per-route effort overrides and retries before sending output. |
+| `server/src/routes.ts` | **Done** | [`src/hosted_ai/routes.rs`](src/hosted_ai/routes.rs) | Loads numbered secrets and route settings with weighted selection and fallback order. |
+| `server/src/routes_test.ts` | **Done** | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify numbered routes, validation and weights, failover before output, and outgoing route model, authorization and reasoning. |
+| `server/src/upstream.ts` | **Done** | [`src/hosted_ai/upstream.rs`](src/hosted_ai/upstream.rs) | Reuses the Anthropic and OpenAI REST clients with per-route effort overrides and retries before sending output. |
 | `server/test/worker.test.mjs` | **In progress** | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Rust HTTP fixtures cover shared hosted API responses; Cloudflare worker execution and the Durable Object are pending. |
 | `server/tsconfig.json` | **Pending** |  |  |
 | `server/worker.ts` | **Pending** |  |  |
@@ -556,7 +556,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 | Original file | Status | Rust destination | Notes |
 | --- | --- | --- | --- |
-| `assets/geist-latin.woff2` | **Complete** | [`assets/geist-latin.woff2`](assets/geist-latin.woff2) | The Rust internal pages use the original font. |
+| `assets/geist-latin.woff2` | **Done** | [`assets/geist-latin.woff2`](assets/geist-latin.woff2) | The Rust internal pages use the original font. |
 
 ## CI, workspace and root files
 
@@ -565,8 +565,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `.github/workflows/ci.yml` | **In progress** | [`README.md`](README.md#rust-rewrite) | The Electron workflow lives on original. Add automatic Rust builds after the rewrite reaches parity. |
 | `.github/workflows/macos.yml` | **Pending** |  |  |
 | `.github/workflows/release.yml` | **Pending** |  | Shared scope |
-| `.gitignore` | **Complete** | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
-| `LICENSE` | **Complete** | [`LICENSE`](LICENSE) | Original license retained. |
+| `.gitignore` | **Done** | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
+| `LICENSE` | **Done** | [`LICENSE`](LICENSE) | Original license retained. |
 | `README.md` | **In progress** | [`README.md`](README.md#rust-rewrite) | Shared scope · Rust build and scope documented; the full browser and release instructions are pending. |
 | `package.json` | **Pending** |  |  |
 | `playwright.config.ts` | **Pending** |  |  |
