@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **49 in progress**, and **453 pending**.
+This checklist tracks 514 files. **12 complete**, **54 in progress**, and **448 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -429,8 +429,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/overlay.test.ts`
 - [ ] `packages/shared/src/overlay.ts` — shared scope
 - [ ] `packages/shared/src/passwords.ts`
-- [ ] `packages/shared/src/paste.test.ts`
-- [ ] `packages/shared/src/paste.ts`
+- [ ] `packages/shared/src/paste.test.ts` — in progress · Claimed by Dot (rust-paste) · Planned: `tests/paste.rs`.
+- [ ] `packages/shared/src/paste.ts` — in progress · Claimed by Dot (rust-paste) · Planned: `src/paste.rs`.
 - [ ] `packages/shared/src/phase3.test.ts`
 - [ ] `packages/shared/src/print.test.ts`
 - [ ] `packages/shared/src/print.ts`
@@ -474,11 +474,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/siteAiTweak.test.ts`
 - [ ] `packages/shared/src/siteAiTweak.ts`
 - [ ] `packages/shared/src/siteContent.ts`
-- [ ] `packages/shared/src/siteFont.ts`
+- [ ] `packages/shared/src/siteFont.ts` — in progress · Claimed by Dot (rust-site-font) · Planned: `src/site_font.rs and tests/site_font.rs`.
 - [ ] `packages/shared/src/siteTweaks.test.ts`
 - [ ] `packages/shared/src/siteTweaks.ts`
-- [ ] `packages/shared/src/snooze.test.ts`
-- [ ] `packages/shared/src/snooze.ts`
+- [ ] `packages/shared/src/snooze.test.ts` — in progress · Claimed by Dot (rust-snooze) · Planned: `tests/snooze.rs; snooze cases only, not briefs`.
+- [ ] `packages/shared/src/snooze.ts` — in progress · Claimed by Dot (rust-snooze) · Planned: `src/snooze.rs`.
 - [ ] `packages/shared/src/study.ts`
 - [ ] `packages/shared/src/sync.test.ts`
 - [ ] `packages/shared/src/sync.ts` — shared scope
