@@ -79,3 +79,8 @@ pub mod favicon_choice;
 pub mod mac_update_policy;
 pub mod sidebar_timer_display;
 pub mod ui_button;
+
+pub mod app_window_policy;
+pub mod now_playing_view;
+pub mod tab_drag_state;
+pub mod ui_icon_button;
