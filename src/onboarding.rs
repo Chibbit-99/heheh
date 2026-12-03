@@ -1,8 +1,12 @@
-//! The onboarding checklist and proposed key/value mutations. No profile or
-//! renderer is required to calculate the next state.
+//! The onboarding checklist, state transitions and profile-backed storage.
+//! The caller decides when onboarding runs; there is no desktop wiring here.
+
+use std::io;
 
 use serde::Serialize;
 use serde_json::Value;
+
+use crate::profile::Profile;
 
 pub const SHOW_KEY: &str = "onboarding:show";
 pub const DONE_KEY: &str = "onboarding:done";
@@ -144,4 +148,65 @@ pub fn mark_onboarding_done(
     }
     done.push(id);
     Some(OnboardingWrite::Done(done))
+}
+
+/// Key/value adapter for the onboarding checklist in a caller-supplied profile.
+/// An explicit mutation uses the profile's normal flush boundary; private
+/// profiles keep their values in memory.
+pub struct Onboarding<'a> {
+    profile: &'a mut Profile,
+}
+
+impl<'a> Onboarding<'a> {
+    pub fn new(profile: &'a mut Profile) -> Self {
+        Self { profile }
+    }
+
+    pub fn state(&self) -> OnboardingState {
+        let values = &self.profile.data.library.values;
+        onboarding_state(values.get(SHOW_KEY), values.get(DONE_KEY))
+    }
+
+    /// Returns true if a new visibility choice was saved.
+    pub fn begin(&mut self) -> io::Result<bool> {
+        let write = begin_onboarding(self.profile.data.library.values.get(SHOW_KEY));
+        self.save_if_changed(write)
+    }
+
+    pub fn set_shown(&mut self, show: bool) -> io::Result<()> {
+        self.save(set_onboarding_shown(show))
+    }
+
+    /// Returns true if the checklist item was newly recorded.
+    pub fn mark(&mut self, id: GettingStartedId) -> io::Result<bool> {
+        let write = mark_onboarding_done(self.profile.data.library.values.get(DONE_KEY), id);
+        self.save_if_changed(write)
+    }
+
+    fn save_if_changed(&mut self, write: Option<OnboardingWrite>) -> io::Result<bool> {
+        let Some(write) = write else {
+            return Ok(false);
+        };
+        self.save(write)?;
+        Ok(true)
+    }
+
+    fn save(&mut self, write: OnboardingWrite) -> io::Result<()> {
+        let (key, value) = write.into_key_value();
+        let values = &mut self.profile.data.library.values;
+        let previous = values.get(key).cloned();
+        values.set(key, value);
+        self.profile.changed();
+        if let Err(error) = self.profile.flush() {
+            // Keep failed changes from making a retry look like a no-op.
+            let values = &mut self.profile.data.library.values;
+            if let Some(previous) = previous {
+                values.set(key, previous);
+            } else {
+                values.delete(key);
+            }
+            return Err(error);
+        }
+        Ok(())
+    }
 }
