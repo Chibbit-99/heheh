@@ -227,9 +227,13 @@ fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io
     );
     if response.is_ok() {
         if path == "/article" {
-            loads.article_response_written.fetch_add(1, Ordering::Relaxed);
+            loads
+                .article_response_written
+                .fetch_add(1, Ordering::Relaxed);
         } else if path == "/signal" {
-            loads.signal_response_written.fetch_add(1, Ordering::Relaxed);
+            loads
+                .signal_response_written
+                .fetch_add(1, Ordering::Relaxed);
         }
     }
     response
@@ -515,7 +519,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         eprintln!(
             "reader fixture timeout: article_requests={} article_responses_written={} title_kind={title_kind} active_kind={active_kind} focus_matches={focus_matches:?}",
             fixture_loads.article_requested.load(Ordering::Relaxed),
-            fixture_loads.article_response_written.load(Ordering::Relaxed),
+            fixture_loads
+                .article_response_written
+                .load(Ordering::Relaxed),
         );
     });
     let article_visits = || {
@@ -576,7 +582,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             fixture_loads.signal_incomplete.load(Ordering::Relaxed),
             fixture_loads.signal_with_header.load(Ordering::Relaxed),
             fixture_loads.signal_without_header.load(Ordering::Relaxed),
-            fixture_loads.signal_response_written.load(Ordering::Relaxed),
+            fixture_loads
+                .signal_response_written
+                .load(Ordering::Relaxed),
         );
     });
     let mut qr = url::Url::parse("sc://qr/").unwrap();
