@@ -100,7 +100,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/projects.test.ts`
 - [ ] `apps/desktop/src/main/projects.ts`
 - [ ] `apps/desktop/src/main/readAloud.ts`
-- [ ] `apps/desktop/src/main/readingList.ts` → [`src/reading_library.rs`](src/reading_library.rs) — in progress · Claimed by Dot (rust-snooze) · Pure local collections, canonical matching, and bounded mutations only; existing Codex-owned desktop hooks excluded.
+- [ ] `apps/desktop/src/main/readingList.ts` → [`src/reading_library.rs`](src/reading_library.rs) — in progress · Claimed by Dot (rust-snooze) · Pure local collections, canonical matching, and bounded mutations only; existing Codex-owned desktop hooks excluded. Local validated collection mutations and private-profile exclusion have Rust tests. Persistence and native commands pending.
 - [ ] `apps/desktop/src/main/recap.ts`
 - [ ] `apps/desktop/src/main/refinements.test.ts`
 - [ ] `apps/desktop/src/main/release0100.test.ts` — shared scope
@@ -223,7 +223,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx`
-- [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx` → [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) — in progress · Claimed by Dot (rust-paste) · Standalone escaped Reading List page and thin route contract only; existing Codex-owned desktop hooks excluded.
+- [ ] `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx` → [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) — in progress · Claimed by Dot (rust-paste) · Standalone escaped Reading List page and thin route contract only; existing Codex-owned desktop hooks excluded. Escaped list rendering, filters and ID-only actions have Rust tests. Navigation, native display and original optional features pending.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx`
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` → [`src/desktop/pages.rs`](src/desktop/pages.rs) — shared scope · in progress · Core settings view.
 - [ ] `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx`

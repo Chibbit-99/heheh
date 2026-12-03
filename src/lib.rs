@@ -21,6 +21,7 @@ pub mod onboarding;
 pub mod paste;
 pub mod print;
 pub mod profile;
+pub mod reading_library;
 pub mod reading_list;
 pub mod recap;
 pub mod resize_handle;
