@@ -27,7 +27,7 @@ pub struct TotpCode {
     pub remaining: u32,
 }
 
-fn base32_decode(secret: &str) -> Result<Vec<u8>, &'static str> {
+pub fn base32_decode(secret: &str) -> Result<Vec<u8>, &'static str> {
     let mut bytes = Vec::with_capacity(secret.len() * 5 / 8);
     let mut buffer = 0u32;
     let mut bits = 0u32;
@@ -47,7 +47,7 @@ fn base32_decode(secret: &str) -> Result<Vec<u8>, &'static str> {
     Ok(bytes)
 }
 
-fn truncate_hmac(bytes: &[u8], digits: u8) -> Result<String, &'static str> {
+pub fn truncate_hmac(bytes: &[u8], digits: u8) -> Result<String, &'static str> {
     let offset = (*bytes.last().ok_or("Empty HMAC")? & 0x0f) as usize;
     let slice = bytes.get(offset..offset + 4).ok_or("Invalid HMAC length")?;
     let value = (u32::from(slice[0] & 0x7f) << 24)
@@ -60,6 +60,11 @@ fn truncate_hmac(bytes: &[u8], digits: u8) -> Result<String, &'static str> {
         value % modulus,
         width = digits as usize
     ))
+}
+
+/// The eight-byte big-endian counter signed by HOTP.
+pub fn counter_bytes(counter: u64) -> [u8; 8] {
+    counter.to_be_bytes()
 }
 
 /// Generates an RFC 6238 code for the supplied configuration and Unix time in milliseconds.
@@ -75,7 +80,7 @@ pub fn totp_code(config: &TotpConfig, now_ms: u64) -> Result<TotpCode, &'static 
     };
     let key = hmac::Key::new(*algorithm, &secret);
     let counter = now_ms / 1_000 / u64::from(config.period);
-    let signed = hmac::sign(&key, &counter.to_be_bytes());
+    let signed = hmac::sign(&key, &counter_bytes(counter));
     let code = truncate_hmac(signed.as_ref(), config.digits)?;
     let elapsed = (now_ms / 1_000) % u64::from(config.period);
     Ok(TotpCode {
@@ -277,6 +282,20 @@ mod tests {
     }
 
     const RFC_KEY: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+    #[test]
+    fn exposes_base32_and_counter_primitives() {
+        assert_eq!(
+            base32_decode(RFC_KEY).unwrap(),
+            b"12345678901234567890"
+        );
+        assert_eq!(
+            base32_decode("MZXW6YTBOI").unwrap(),
+            b"foobar"
+        );
+        assert_eq!(counter_bytes(1), [0, 0, 0, 0, 0, 0, 0, 1]);
+        assert_eq!(counter_bytes(2_u64.pow(33)), [0, 0, 0, 2, 0, 0, 0, 0]);
+    }
 
     #[test]
     fn parses_setup_keys_and_otpauth_uris() {
