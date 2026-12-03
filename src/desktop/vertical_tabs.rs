@@ -10,7 +10,7 @@ use url::Url;
 
 use super::{Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue, pages, state};
 
-const ACTION_HOST: &str = "sc-sidebar.invalid";
+pub(super) const ACTION_HOST: &str = "sc-sidebar.invalid";
 
 pub struct SidebarView {
     pub view: BrowserView,
@@ -211,6 +211,9 @@ wrap_browser_view_delegate! {
 wrap_client! {
     struct SidebarClient { window: WindowId }
     impl Client {
+        fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
+            Some(super::tab_utility_actions::SidebarContextMenu::new(self.window))
+        }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(client::LifespanEvents::new(0, 0))
         }

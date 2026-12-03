@@ -99,6 +99,14 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
+        "/article" => (
+            "Reader smoke article",
+            format!(
+                "<article><h1>Reader smoke article</h1><p>{}</p><p>{}</p></article>",
+                "A known article is served from the loopback server for the reader view to extract after Chromium has rendered it.",
+                "A second paragraph supplies enough text for the article extraction algorithm and lets this check distinguish an article from a navigation page.",
+            ),
+        ),
         _ => (
             "Rust browser smoke",
             format!(
@@ -119,7 +127,21 @@ fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
     }
-    let (title, html) = local_page(port, path);
+    let (title, html) = if path == "/signal" {
+        let gpc = request
+            .lines()
+            .any(|line| line.eq_ignore_ascii_case("sec-gpc: 1"));
+        (
+            if gpc {
+                "Privacy signal received"
+            } else {
+                "Privacy signal missing"
+            },
+            String::new(),
+        )
+    } else {
+        local_page(port, path)
+    };
     let page = format!("<!doctype html><meta charset=utf-8><title>{title}</title>{html}");
     write!(
         stream,
@@ -292,6 +314,44 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
 
     let mut restored = launch(profile.path(), None);
     let window = wait_for("restored page", || window_with_title("^Second smoke page"));
+    xdotool(&["windowfocus", &window]);
+    let article = format!("{home}article");
+    enter(&article);
+    expect_title(&window, "Reader smoke article");
+    xdotool(&["key", "F9"]);
+    wait_for("reader view opened", || {
+        read_profile(profile.path())?
+            .windows
+            .iter()
+            .flat_map(|window| &window.tabs)
+            .any(|tab| tab.url.starts_with("sc://reader/"))
+            .then_some(())
+    });
+    xdotool(&["key", "F9"]);
+    wait_for("reader view returned to the site", || {
+        read_profile(profile.path())?
+            .windows
+            .iter()
+            .any(|window| {
+                window
+                    .tabs
+                    .get(window.active)
+                    .is_some_and(|tab| tab.url == article)
+            })
+            .then_some(())
+    });
+    enter(&format!("{home}signal"));
+    expect_title(&window, "Privacy signal received");
+    let mut qr = url::Url::parse("sc://qr/").unwrap();
+    qr.query_pairs_mut().append_pair("url", &home);
+    enter(qr.as_str());
+    expect_title(&window, "QR code for this page");
+    enter("sc://archive/");
+    expect_title(&window, "Archived tabs");
+    enter("sc://reading/");
+    expect_title(&window, "Reading list");
+    xdotool(&["key", "ctrl+shift+Delete"]);
+    expect_title(&window, "Clear browsing data");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("restored browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")

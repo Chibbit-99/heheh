@@ -122,7 +122,6 @@ pub fn highlights_report_prompt(highlights: &[Highlight]) -> String {
 
 /// Highlight notes grouped by page and exported in chronological order.
 /// The date is rendered in UTC, matching the original ISO date.
-#[cfg(feature = "desktop")]
 pub fn highlights_markdown(highlights: &[Highlight], at_ms: i64) -> Result<String, jiff::Error> {
     let day = jiff::Timestamp::from_millisecond(at_ms)?
         .to_zoned(jiff::tz::TimeZone::UTC)

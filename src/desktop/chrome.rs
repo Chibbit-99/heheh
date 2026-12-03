@@ -12,8 +12,9 @@ use super::vertical_tabs::SidebarView;
 
 use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
 use scterra::{
+    library::{BookmarkGroup, FolderEntry, LibraryBookmark, bar_items},
     native_theme::{DARK, LIGHT},
-    profile::{Bookmark, Settings, Workspace},
+    profile::{Settings, Workspace},
 };
 
 const TOOLBAR: u32 = 0xfff9f9f9;
@@ -359,22 +360,39 @@ impl Chrome {
         }
     }
 
-    pub fn bookmarks(&self, id: WindowId, settings: &Settings, entries: &[Bookmark]) {
+    pub fn bookmarks(
+        &self,
+        id: WindowId,
+        settings: &Settings,
+        entries: &[LibraryBookmark],
+        groups: &[BookmarkGroup],
+    ) {
+        let items = bar_items(entries, groups);
         self.bookmarks
-            .set_visible(i32::from(settings.bookmarks_bar && !entries.is_empty()));
+            .set_visible(i32::from(settings.bookmarks_bar && !items.is_empty()));
         self.bookmarks.remove_all_child_views();
         if settings.bookmarks_bar {
-            for bookmark in entries.iter().take(8) {
-                let title = if bookmark.title.is_empty() {
-                    &bookmark.url
-                } else {
-                    &bookmark.title
+            for item in items.into_iter().take(8) {
+                let control = match item {
+                    FolderEntry::Bookmark(bookmark) => {
+                        let title = if bookmark.title.is_empty() {
+                            &bookmark.url
+                        } else {
+                            &bookmark.title
+                        };
+                        button(
+                            id,
+                            &truncate(title, 18),
+                            &bookmark.url,
+                            Command::Go(bookmark.url.clone()),
+                        )
+                    }
+                    FolderEntry::Group(group) => {
+                        let title = format!("▸ {}", truncate(&group.name, 16));
+                        button(id, &title, &group.name, Command::BookmarkFolder(group.id))
+                    }
                 };
-                let action = Command::Go(bookmark.url.clone());
-                add(
-                    &self.bookmarks,
-                    View::from(&button(id, &truncate(title, 18), &bookmark.url, action)),
-                );
+                add(&self.bookmarks, View::from(&control));
             }
         }
         self.root.layout();

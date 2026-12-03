@@ -1,4 +1,6 @@
+use serde::{Deserialize, Deserializer, Serialize, Serializer};
 use std::collections::HashMap;
+use url::Url;
 
 pub const MAX_WATCH_HISTORY: usize = 90;
 pub const MAX_WATCHES: usize = 50;
@@ -6,8 +8,11 @@ pub const MAX_WATCH_TEXT: usize = 40_000;
 const MAX_DIFF_LINES: usize = 40;
 const MAX_DIFF_WORDS: usize = 300;
 const ONE_DAY_MS: i64 = 86_400_000;
+pub const FIRST_TICK_MS: i64 = 45_000;
+pub const TICK_MS: i64 = 60_000;
 
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PageWatch {
     pub id: String,
     pub url: String,
@@ -24,6 +29,7 @@ pub struct PageWatch {
     pub summary: Option<String>,
     pub value: Option<f64>,
     pub target: Option<WatchTarget>,
+    #[serde(default)]
     pub hit: bool,
     pub history: Option<Vec<WatchPoint>>,
 }
@@ -46,11 +52,26 @@ pub const WATCH_INTERVALS: [WatchInterval; 4] = [
 
 impl WatchInterval {
     pub fn from_minutes(minutes: u16) -> Option<Self> {
-        WATCH_INTERVALS.into_iter().find(|interval| interval.minutes() == minutes)
+        WATCH_INTERVALS
+            .into_iter()
+            .find(|interval| interval.minutes() == minutes)
     }
 
     pub fn minutes(self) -> u16 {
         self as u16
+    }
+}
+
+impl Serialize for WatchInterval {
+    fn serialize<S: Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        serializer.serialize_u16(self.minutes())
+    }
+}
+
+impl<'de> Deserialize<'de> for WatchInterval {
+    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        Self::from_minutes(u16::deserialize(deserializer)?)
+            .ok_or_else(|| serde::de::Error::custom("unsupported watch interval"))
     }
 }
 
@@ -67,7 +88,7 @@ pub fn interval_label(interval: WatchInterval) -> &'static str {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WatchPoint {
     pub at: i64,
     pub value: f64,
@@ -83,9 +104,10 @@ pub fn add_watch_point(
         return history;
     };
     let mut history = history.unwrap_or_default();
-    if history.last().is_some_and(|last| {
-        last.value == value && at.saturating_sub(last.at) < ONE_DAY_MS
-    }) {
+    if history
+        .last()
+        .is_some_and(|last| last.value == value && at.saturating_sub(last.at) < ONE_DAY_MS)
+    {
         return Some(history);
     }
     history.push(WatchPoint { at, value });
@@ -95,13 +117,14 @@ pub fn add_watch_point(
     Some(history)
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum TargetDirection {
     Below,
     Above,
 }
 
-#[derive(Debug, Clone, Copy, PartialEq)]
+#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize)]
 pub struct WatchTarget {
     pub direction: TargetDirection,
     pub value: f64,
@@ -231,7 +254,10 @@ pub struct WatchDiff {
 /// Count duplicate lines independently, and ignore order-only changes.
 pub fn diff_watch_text(before: &str, after: &str) -> WatchDiff {
     fn lines(text: &str) -> impl Iterator<Item = &str> {
-        (!text.is_empty()).then(|| text.split('\n')).into_iter().flatten()
+        (!text.is_empty())
+            .then(|| text.split('\n'))
+            .into_iter()
+            .flatten()
     }
 
     fn residual(reference: &str, candidate: &str) -> Vec<String> {
@@ -292,8 +318,14 @@ pub fn word_changes(before: &str, after: &str) -> Option<Vec<WordChange>> {
     if a.is_empty() || b.is_empty() || a.len().max(b.len()) > MAX_DIFF_WORDS {
         return None;
     }
-    let a_keys: Vec<_> = a.iter().map(|word| word.trim_end_matches(js_whitespace)).collect();
-    let b_keys: Vec<_> = b.iter().map(|word| word.trim_end_matches(js_whitespace)).collect();
+    let a_keys: Vec<_> = a
+        .iter()
+        .map(|word| word.trim_end_matches(js_whitespace))
+        .collect();
+    let b_keys: Vec<_> = b
+        .iter()
+        .map(|word| word.trim_end_matches(js_whitespace))
+        .collect();
     let width = b.len() + 1;
     let cell = |i: usize, j: usize| i * width + j;
     let mut table = vec![0u16; (a.len() + 1) * width];
@@ -315,7 +347,10 @@ pub fn word_changes(before: &str, after: &str) -> Option<Vec<WordChange>> {
         if let Some(last) = out.last_mut().filter(|change| change.kind == kind) {
             last.text.push_str(text);
         } else {
-            out.push(WordChange { text: text.into(), kind });
+            out.push(WordChange {
+                text: text.into(),
+                kind,
+            });
         }
     };
     let (mut i, mut j) = (0, 0);
@@ -339,4 +374,129 @@ pub fn word_changes(before: &str, after: &str) -> Option<Vec<WordChange>> {
         push(word, WordChangeKind::Added);
     }
     Some(out)
+}
+
+#[derive(Clone, Debug, Eq, PartialEq)]
+pub enum Reading {
+    Unchanged,
+    Changed { notification: Option<String> },
+}
+
+impl PageWatch {
+    pub fn new(id: String, address: &str, title: &str, selector: Option<String>) -> Option<Self> {
+        let url = Url::parse(address).ok()?;
+        if !matches!(url.scheme(), "http" | "https") || url.host_str().is_none() {
+            return None;
+        }
+        if selector
+            .as_deref()
+            .is_some_and(|selector| !crate::site_tweaks::is_safe_selector(selector))
+        {
+            return None;
+        }
+        Some(Self {
+            id,
+            url: address.into(),
+            title: prefix_utf16(title, 200).into(),
+            selector,
+            every_minutes: WatchInterval::Hourly,
+            last_text: String::new(),
+            last_checked_at: None,
+            changed_at: None,
+            unseen: false,
+            error: None,
+            added: Vec::new(),
+            removed: Vec::new(),
+            summary: None,
+            value: None,
+            target: None,
+            hit: false,
+            history: None,
+        })
+    }
+
+    pub fn due(&self, now: i64) -> bool {
+        self.last_checked_at.is_none_or(|at| {
+            now.saturating_sub(at) >= i64::from(self.every_minutes.minutes()) * TICK_MS
+        })
+    }
+
+    pub fn set_target(&mut self, target: Option<WatchTarget>) -> bool {
+        if target.is_some_and(|target| !is_watch_target(target)) {
+            return false;
+        }
+        self.target = target;
+        self.value = watch_number(&self.last_text);
+        self.hit = target
+            .zip(self.value)
+            .is_some_and(|(target, value)| meets_target(value, target));
+        true
+    }
+
+    pub fn record(&mut self, reading: Result<Option<&str>, &str>, now: i64) -> Reading {
+        let first =
+            self.last_checked_at.is_none() || (self.last_text.is_empty() && self.error.is_some());
+        self.last_checked_at = Some(now);
+        let text = match reading {
+            Ok(text) => text
+                .map(normalise_watch_text)
+                .filter(|text| !text.is_empty()),
+            Err(error) => {
+                self.error = Some(error.to_owned());
+                return Reading::Unchanged;
+            }
+        };
+        let Some(text) = text else {
+            self.error = Some(
+                if self.selector.is_some() {
+                    "The watched part isn't on the page any more."
+                } else {
+                    "The page had no text to read."
+                }
+                .into(),
+            );
+            return Reading::Unchanged;
+        };
+        self.error = None;
+        self.value = watch_number(&text);
+        let was_hit = self.hit;
+        self.hit = self
+            .target
+            .zip(self.value)
+            .is_some_and(|(target, value)| meets_target(value, target));
+        self.history = add_watch_point(self.history.take(), self.value, now);
+        let previous = std::mem::replace(&mut self.last_text, text);
+        if first {
+            return Reading::Unchanged;
+        }
+        let changes = diff_watch_text(&previous, &self.last_text);
+        if changes.added.is_empty() && changes.removed.is_empty() {
+            return Reading::Unchanged;
+        }
+        self.changed_at = Some(now);
+        self.summary = None;
+        (self.added, self.removed) = (changes.added, changes.removed);
+        let notification = if let Some(target) = self.target {
+            self.value.filter(|_| self.hit && !was_hit).map(|value| {
+                let direction = if target.direction == TargetDirection::Below {
+                    "below"
+                } else {
+                    "above"
+                };
+                format!("Now {value}, {direction} your {}.", target.value)
+            })
+        } else {
+            Some(
+                prefix_utf16(
+                    self.added
+                        .first()
+                        .map_or("Some of its text was removed.", String::as_str),
+                    140,
+                )
+                .into(),
+            )
+        };
+        self.unseen |= notification.is_some();
+        Reading::Changed { notification }
+    }
 }

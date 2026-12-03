@@ -1,0 +1,366 @@
+use std::{
+    net::{IpAddr, SocketAddr},
+    sync::{
+        Arc, Mutex,
+        atomic::{AtomicU64, Ordering},
+    },
+};
+
+use futures_util::{
+    StreamExt,
+    stream::{self, BoxStream},
+};
+use scterra::{
+    assistant::{AiError, ChatEvent, ChatRequest, ErrorKind, Protocol, ToolUse},
+    hosted_ai::{
+        self, Config,
+        limits::{Limiter, client_address},
+        routes::{load_routes, weighted_order},
+        upstream::{Upstream, UpstreamRouter},
+    },
+};
+use serde_json::{Value, json};
+
+struct Mock {
+    seen: Arc<Mutex<Vec<ChatRequest>>>,
+    events: Vec<Result<ChatEvent, AiError>>,
+}
+
+impl Upstream for Mock {
+    fn stream(&self, request: ChatRequest) -> BoxStream<'_, Result<ChatEvent, AiError>> {
+        self.seen.lock().unwrap().push(request);
+        stream::iter(self.events.clone()).boxed()
+    }
+}
+
+fn mocked(events: Vec<Result<ChatEvent, AiError>>) -> Box<dyn Upstream> {
+    Box::new(Mock {
+        seen: Arc::default(),
+        events,
+    })
+}
+
+fn broken() -> Result<ChatEvent, AiError> {
+    Err(AiError {
+        kind: ErrorKind::Server,
+        message: "private upstream details".into(),
+    })
+}
+
+#[test]
+fn numbered_routes_and_weighted_order() {
+    let routes = load_routes(|name| {
+        match name {
+            "API_KEY_2" | "API_KEY_7" | "API_KEY_9" => Some("test secret"),
+            "MODEL_2" | "MODEL_7" | "MODEL_9" => Some("model"),
+            "BASE_URL_7" => Some("https://compatible.example/v1"),
+            "WEIGHTING_7" => Some("9"),
+            "WEIGHTING_9" => Some("0"),
+            _ => None,
+        }
+        .map(str::to_owned)
+    })
+    .unwrap();
+    assert_eq!(
+        routes
+            .iter()
+            .map(|route| (route.id, route.format))
+            .collect::<Vec<_>>(),
+        [(2, Protocol::Anthropic), (7, Protocol::Openai)]
+    );
+    assert_eq!(weighted_order(&[1.0, 9.0], || 0.5), [1, 0]);
+    assert_eq!(weighted_order(&[1.0, 9.0], || 0.05), [0, 1]);
+    assert!(load_routes(|_| None).is_err());
+    assert!(load_routes(|name| (name == "API_KEY_1").then(|| "key".into())).is_err());
+}
+
+#[tokio::test]
+async fn weighted_failover_only_before_any_visible_output() {
+    let reply = ChatEvent::Text("answer".into());
+    let eventual = vec![Ok(reply.clone())];
+    let router = UpstreamRouter::new(
+        vec![
+            (1.0, mocked(vec![broken()])),
+            (1.0, mocked(eventual.clone())),
+        ],
+        || 0.0,
+    );
+    assert_eq!(
+        router
+            .stream(ChatRequest::default())
+            .collect::<Vec<_>>()
+            .await,
+        eventual
+    );
+
+    let router = UpstreamRouter::new(
+        vec![
+            (1.0, mocked(vec![Ok(reply.clone()), broken()])),
+            (1.0, mocked(eventual)),
+        ],
+        || 0.0,
+    );
+    assert_eq!(
+        router
+            .stream(ChatRequest::default())
+            .collect::<Vec<_>>()
+            .await,
+        [Ok(reply), broken()]
+    );
+}
+
+#[test]
+fn address_and_token_limits_release_and_reset() {
+    let zero = "198.51.100.1".parse::<IpAddr>().unwrap();
+    let one = "198.51.100.2".parse::<IpAddr>().unwrap();
+    assert_eq!(
+        client_address(zero, Some("198.51.100.2, 192.0.2.1"), 0),
+        zero
+    );
+    assert_eq!(
+        client_address(zero, Some("198.51.100.2, 192.0.2.1"), 2),
+        one
+    );
+    assert_eq!(
+        client_address("2001:db8::1234".parse().unwrap(), None, 0),
+        "2001:db8::".parse::<IpAddr>().unwrap()
+    );
+
+    let now = Arc::new(AtomicU64::new(0));
+    let clock = now.clone();
+    let limiter = Limiter::with_clock(
+        Config {
+            concurrent_per_ip: 1,
+            global_tokens_per_day: 10,
+            ..Config::default()
+        },
+        move || clock.load(Ordering::Relaxed),
+    );
+    let mut permit = limiter.admit(zero).unwrap();
+    assert_eq!(limiter.admit(zero).err().unwrap().retry_after_seconds, 5);
+    now.store(901, Ordering::Relaxed);
+    let next = limiter.admit(zero).unwrap();
+    permit.charge(10);
+    drop(permit);
+    assert_eq!(limiter.admit(one).err().unwrap().code, "busy");
+    drop(next);
+    now.store(86_400, Ordering::Relaxed);
+    assert!(limiter.admit(one).is_ok());
+}
+
+async fn listen(app: axum::Router) -> String {
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
+    let address = listener.local_addr().unwrap();
+    tokio::spawn(async move {
+        axum::serve(
+            listener,
+            app.into_make_service_with_connect_info::<SocketAddr>(),
+        )
+        .await
+        .unwrap();
+    });
+    format!("http://{address}")
+}
+
+#[tokio::test]
+async fn hosted_chat_reports_discovery_limits_and_errors() {
+    let seen = Arc::new(Mutex::new(Vec::new()));
+    let reports = Arc::new(Mutex::new(Vec::new()));
+    let sink = reports.clone();
+    let upstream = Arc::new(Mock {
+        seen: seen.clone(),
+        events: vec![
+            Ok(ChatEvent::Text("answer".into())),
+            Ok(ChatEvent::Tool(ToolUse {
+                id: "t1".into(),
+                name: "view".into(),
+                input: json!({"number":2}),
+            })),
+            Ok(ChatEvent::Stop(Some("tool_calls".into()))),
+            Ok(ChatEvent::Usage {
+                input_tokens: 3,
+                output_tokens: 4,
+            }),
+        ],
+    });
+    let app = hosted_ai::router(
+        Config {
+            max_output_tokens: 31,
+            requests_per_minute: 1,
+            ..Config::default()
+        },
+        upstream,
+        move |value| sink.lock().unwrap().push(value),
+    );
+    let address = listen(app).await;
+    let client = reqwest::Client::new();
+    let models: Value = client
+        .get(format!("{address}/v1/models"))
+        .send()
+        .await
+        .unwrap()
+        .json()
+        .await
+        .unwrap();
+    assert_eq!(models["data"][0]["id"], "scterra-chat");
+
+    let chat_address = format!("{address}/v1/chat/completions");
+    let invalid = client
+        .post(&chat_address)
+        .json(&json!({"messages":[{"role":"system","content":"s"}]}))
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(invalid.status(), 400);
+    let input = json!({
+        "model":"other","max_tokens":1000,
+        "messages":[{"role":"system","content":"s"},{"role":"user","content":"question"}],
+        "tools":[{"type":"function","function":{"name":"view","description":"Inspect","parameters":{"type":"object"}}}]
+    });
+    let response = client
+        .post(&chat_address)
+        .json(&input)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.headers()["content-type"], "text/event-stream");
+    let text = response.text().await.unwrap();
+    for marker in [
+        "answer",
+        "tool_calls",
+        "\"prompt_tokens\":3",
+        "\"completion_tokens\":4",
+        "data: [DONE]",
+    ] {
+        assert!(text.contains(marker));
+    }
+    {
+        let requests = seen.lock().unwrap();
+        assert_eq!(requests.len(), 1);
+        assert!(requests[0].model.is_empty());
+        assert_eq!(requests[0].max_tokens, 31);
+        assert_eq!(requests[0].tools[0].name, "view");
+    }
+    let response = client
+        .post(&chat_address)
+        .json(&input)
+        .send()
+        .await
+        .unwrap();
+    assert_eq!(response.status(), 429);
+    assert_eq!(response.headers()["retry-after"], "60");
+    let report = json!({"type":"usage","version":"1","electron":"cef","platform":"linux","arch":"x64","url":"discard"});
+    assert_eq!(
+        client
+            .post(format!("{address}/v1/reports"))
+            .json(&report)
+            .send()
+            .await
+            .unwrap()
+            .status(),
+        200
+    );
+    assert!(reports.lock().unwrap()[0].get("url").is_none());
+    let broken_address = listen(hosted_ai::router(
+        Config::default(),
+        Arc::from(mocked(vec![broken()])),
+        |_| {},
+    ))
+    .await;
+    let response = client
+        .post(format!("{broken_address}/v1/chat/completions"))
+        .json(&input)
+        .send()
+        .await
+        .unwrap()
+        .text()
+        .await
+        .unwrap();
+    assert!(response.contains("The AI service had a problem."));
+    assert!(!response.contains("private upstream details"));
+}
+
+#[tokio::test]
+async fn route_sets_model_key_and_custom_effort() {
+    let upstream = axum::Router::new().route(
+        "/v1/chat/completions",
+        axum::routing::post(
+            |headers: axum::http::HeaderMap, axum::Json(body): axum::Json<Value>| async move {
+                assert_eq!(headers["authorization"], "Bearer route-test-key");
+                assert_eq!(body["model"], "gateway-alias");
+                assert_eq!(body["reasoning_effort"], "minimal");
+                assert_eq!(body["messages"][0]["role"], "user");
+                "data: {\"choices\":[{\"delta\":{\"content\":\"yes\"},\"finish_reason\":\"stop\"}]}\n\ndata: [DONE]\n\n"
+            },
+        ),
+    );
+    let endpoint = format!("{}/v1", listen(upstream).await);
+    let routes = load_routes(|name| match name {
+        "API_KEY_2" => Some("route-test-key".into()),
+        "MODEL_2" => Some("gateway-alias".into()),
+        "REASONING_2" => Some("minimal".into()),
+        "BASE_URL_2" => Some(endpoint.clone()),
+        _ => None,
+    })
+    .unwrap();
+    let router = UpstreamRouter::from_routes(routes).unwrap();
+    let response = router
+        .stream(ChatRequest {
+            messages: vec![scterra::assistant::ChatMessage::text(
+                scterra::assistant::Role::User,
+                "hello",
+            )],
+            ..ChatRequest::default()
+        })
+        .collect::<Vec<_>>()
+        .await;
+    assert_eq!(
+        response,
+        [
+            Ok(ChatEvent::Text("yes".into())),
+            Ok(ChatEvent::Stop(Some("stop".into())))
+        ]
+    );
+}
+
+#[tokio::test]
+async fn cancelled_reply_charges_estimated_tokens() {
+    struct Pending;
+    impl Upstream for Pending {
+        fn stream(&self, _: ChatRequest) -> BoxStream<'_, Result<ChatEvent, AiError>> {
+            stream::once(async { Ok(ChatEvent::Text("partial".into())) })
+                .chain(stream::pending())
+                .boxed()
+        }
+    }
+    let address = listen(hosted_ai::router(
+        Config {
+            global_tokens_per_day: 1,
+            concurrent_per_ip: 1,
+            ..Config::default()
+        },
+        Arc::new(Pending),
+        |_| {},
+    ))
+    .await;
+    let client = reqwest::Client::new();
+    let request = json!({"messages":[{"role":"user","content":"question"}]});
+    let url = format!("{address}/v1/chat/completions");
+    let mut response = client.post(&url).json(&request).send().await.unwrap();
+    assert!(String::from_utf8_lossy(&response.chunk().await.unwrap().unwrap()).contains("partial"));
+    drop(response);
+    let final_status = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+        loop {
+            let response = client.post(&url).json(&request).send().await.unwrap();
+            if response.status() != 429 {
+                break response.status();
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await
+    .unwrap();
+    assert_eq!(final_status, 503);
+}

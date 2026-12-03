@@ -37,14 +37,16 @@ static GROUP: LazyLock<Regex> = LazyLock::new(|| {
 static TIME: LazyLock<Regex> =
     LazyLock::new(|| Regex::new(r"\[((?:[0-9]{1,2}:)?[0-9]{1,2}:[0-9]{2})\]").unwrap());
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "lowercase")]
 pub enum ContextSource {
     Page,
     Transcript,
     Pdf,
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Deserialize, serde::Serialize)]
+#[serde(rename_all = "camelCase")]
 pub struct CitationSource {
     pub n: u64,
     pub tab_id: Option<i64>,
@@ -248,13 +250,19 @@ pub fn parse_citation_href(href: &str) -> Option<CitationLink> {
             .and_then(decode_component);
         return Some(CitationLink {
             n,
-            target: CitationTarget { quote, seconds: None },
+            target: CitationTarget {
+                quote,
+                seconds: None,
+            },
         });
     }
     let seconds = read_integer(href.strip_prefix(TIME_PREFIX)?)?;
     Some(CitationLink {
         n: 0,
-        target: CitationTarget { quote: None, seconds: Some(seconds) },
+        target: CitationTarget {
+            quote: None,
+            seconds: Some(seconds),
+        },
     })
 }
 
@@ -282,8 +290,13 @@ pub fn is_citation_source(source: &CitationSource) -> bool {
 }
 
 pub fn text_fragment_url(url: &str, quote: Option<&str>) -> String {
-    if let (Some(quote), Ok(mut parsed)) = (quote.filter(|quote| !quote.is_empty()), Url::parse(url)) {
-        parsed.set_fragment(Some(&format!(":~:text={}", utf8_percent_encode(quote, COMPONENT))));
+    if let (Some(quote), Ok(mut parsed)) =
+        (quote.filter(|quote| !quote.is_empty()), Url::parse(url))
+    {
+        parsed.set_fragment(Some(&format!(
+            ":~:text={}",
+            utf8_percent_encode(quote, COMPONENT)
+        )));
         return parsed.into();
     }
     url.to_owned()
@@ -294,7 +307,10 @@ pub fn video_time_url(url: &str, seconds: Option<u64>) -> String {
         return url.to_owned();
     };
     let mut found = false;
-    let mut pairs: Vec<_> = parsed.query_pairs().map(|(key, value)| (key.into_owned(), value.into_owned())).collect();
+    let mut pairs: Vec<_> = parsed
+        .query_pairs()
+        .map(|(key, value)| (key.into_owned(), value.into_owned()))
+        .collect();
     // URLSearchParams.set keeps its original position, while clearing duplicate keys.
     pairs.retain_mut(|(key, value)| {
         if key != "t" {
@@ -319,7 +335,10 @@ pub fn highlight_link(page_url: &str, selection: &str) -> Option<String> {
         return None;
     }
     let mut url = Url::parse(page_url).ok()?;
-    let words: Vec<_> = selection.split(js_whitespace).filter(|word| !word.is_empty()).collect();
+    let words: Vec<_> = selection
+        .split(js_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect();
     let text = words.join(" ");
     if text.is_empty() {
         return None;

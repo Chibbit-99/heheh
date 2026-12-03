@@ -5,7 +5,7 @@ use serde::{Deserialize, Serialize};
 use url::Url;
 
 use crate::navigation::clean_address;
-use crate::reading_list::{MAX_READING_ITEMS, ReadingItem};
+use crate::reading_list::{FINISHED_READING, MAX_READING_ITEMS, ReadingItem, is_half_read};
 
 const MAX_URL_BYTES: usize = 8 * 1024;
 const MAX_TITLE_UNITS: usize = 300;
@@ -174,6 +174,52 @@ impl ReadingLibrary {
         }
         item.read_at = read.then_some(now_ms);
         true
+    }
+
+    pub fn mark_visited(&mut self, address: &str, now_ms: i64, private: bool) -> bool {
+        if private {
+            return false;
+        }
+        let Some(target) = parse_web_url(address).map(|url| page_key(&url)) else {
+            return false;
+        };
+        let Some(item) = self.items.iter_mut().find(|item| {
+            item.read_at.is_none()
+                && parse_web_url(&item.url).is_some_and(|url| page_key(&url) == target)
+        }) else {
+            return false;
+        };
+        item.read_at = Some(now_ms);
+        true
+    }
+
+    pub fn note_progress(&mut self, address: &str, progress: f64, private: bool) -> bool {
+        if private || !progress.is_finite() {
+            return false;
+        }
+        let Some(target) = parse_web_url(address).map(|url| page_key(&url)) else {
+            return false;
+        };
+        let Some(item) = self
+            .items
+            .iter_mut()
+            .find(|item| parse_web_url(&item.url).is_some_and(|url| page_key(&url) == target))
+        else {
+            return false;
+        };
+        let previous = item.progress.unwrap_or(0.0);
+        let progress = (progress.clamp(0.0, 1.0) * 100.0).round() / 100.0;
+        if previous >= FINISHED_READING || progress <= previous {
+            return false;
+        }
+        item.progress = Some(progress);
+        true
+    }
+
+    pub fn resume_fraction(&self, id: &str, private: bool) -> Option<f64> {
+        self.get(id, private)
+            .filter(|item| is_half_read(item))?
+            .progress
     }
 
     pub fn remove(&mut self, id: &str, private: bool) -> bool {

@@ -1,6 +1,14 @@
+mod bookmark_actions;
 mod chrome;
+mod clear_data;
 mod client;
+mod downloads;
+mod file_actions;
 mod pages;
+mod qr_actions;
+mod reader_actions;
+mod reading_page;
+mod tab_utility_actions;
 mod vertical_tabs;
 
 use std::{
@@ -40,7 +48,7 @@ struct Application {
     profile: SharedProfile,
     windows: BTreeMap<WindowId, BrowserWindow>,
     browsers: HashSet<i32>,
-    download_positions: BTreeMap<u32, usize>,
+    transfers: downloads::Transfers,
     next_window: WindowId,
     startup_urls: Vec<String>,
     quitting: bool,
@@ -57,6 +65,7 @@ enum Command {
     SwitchWorkspace(u64),
     WorkspaceByIndex(usize),
     CloseTab(Option<TabId>),
+    TabUtility(tab_utility_actions::Action),
     Activate(TabId),
     Reopen,
     NextTab(i32),
@@ -66,6 +75,7 @@ enum Command {
     OpenLink(String, bool),
     InternalAction(TabId, Url),
     TabError(TabId, String, String),
+    RedirectTab(TabId, String),
     Page(&'static str),
     AddressEnter(String, bool),
     CopyCalculation(String),
@@ -92,14 +102,23 @@ enum Command {
     CloseFind,
     Zoom(Option<f64>),
     Bookmark,
+    ImportBookmarks(TabId, Option<String>, Option<scterra::library::BrowserData>),
+    ExportBookmarks(TabId, PathBuf),
     BookmarksBar,
+    BookmarkFolder(u64),
+    SaveToReadingList,
     Pin,
     Mute,
     Split,
     Menu,
     DevTools,
     Print,
+    OpenFile,
+    SaveHtml,
+    ShareQr,
     ViewSource,
+    ToggleReader,
+    ReaderArticle(TabId, scterra::page_tools::reader::ReaderArticle),
 }
 
 struct Tab {
@@ -110,6 +129,7 @@ struct Tab {
     last_recorded: Option<String>,
     loading: bool,
     failed: bool,
+    last_active_at: i64,
 }
 
 struct WindowState {
@@ -119,6 +139,7 @@ struct WindowState {
     context: RequestContext,
     profile: SharedProfile,
     private: bool,
+    privacy: scterra::privacy::service::PrivacyState,
     tabs: Vec<Tab>,
     closed: VecDeque<SavedTab>,
     next_tab: TabId,
@@ -154,7 +175,15 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             .data_local_dir()
             .to_owned(),
     };
-    let profile = Arc::new(Mutex::new(Profile::open(data_dir.clone())?));
+    let profile = Profile::open(data_dir.clone())?;
+    let last_download = profile
+        .data
+        .downloads
+        .iter()
+        .map(|item| item.id)
+        .max()
+        .unwrap_or_default();
+    let profile = Arc::new(Mutex::new(profile));
     let executable = std::env::current_exe()?;
     let binary_dir = executable
         .parent()
@@ -179,7 +208,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             profile,
             windows: BTreeMap::new(),
             browsers: HashSet::new(),
-            download_positions: BTreeMap::new(),
+            transfers: downloads::Transfers::seed(last_download),
             next_window: 1,
             startup_urls,
             quitting: false,
@@ -262,6 +291,7 @@ wrap_browser_process_handler! {
                 create_window(context.clone(), profile.clone(), session);
             }
             persist_sessions();
+            tab_utility_actions::start();
             post_delayed_task(ThreadId::UI, Some(&mut UpdateNewTabClocks::new()), 10_000);
         }
     }
@@ -331,6 +361,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         context,
         profile,
         private,
+        privacy: Default::default(),
         next_tab: tabs.len() as TabId + 1,
         active,
         split,
@@ -371,6 +402,7 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
         last_recorded: None,
         loading: false,
         failed: false,
+        last_active_at: scterra::profile::now_ms() as i64,
     }
 }
 
@@ -446,14 +478,18 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'D' as i32, false, true, false, Command::Bookmark),
     (b'B' as i32, true, true, false, Command::BookmarksBar),
     (188, false, true, false, Command::Page("sc://settings/")),
+    (46, true, true, false, Command::Page(clear_data::PAGE)),
     (b'K' as i32, false, true, false, Command::Menu),
     (b'0' as i32, false, true, false, Command::Zoom(None)),
     (187, false, true, false, Command::Zoom(Some(1.0))),
     (189, false, true, false, Command::Zoom(Some(-1.0))),
+    (120, false, false, false, Command::ToggleReader),
     (122, false, false, false, Command::Fullscreen),
     (123, false, false, false, Command::DevTools),
     (b'I' as i32, true, true, false, Command::DevTools),
     (b'P' as i32, false, true, false, Command::Print),
+    (b'O' as i32, false, true, false, Command::OpenFile),
+    (b'S' as i32, false, true, false, Command::SaveHtml),
     (b'U' as i32, false, true, false, Command::ViewSource),
 ];
 
@@ -690,7 +726,7 @@ fn attach(window: &BrowserWindow, id: TabId) {
         tab.allowed_internal = is_internal(&address).then(|| address.clone());
         (chrome, context, window_id, address)
     };
-    let mut client = client::PageClient::new(window_id, id);
+    let mut client = client::PageClient::new(window_id, id, window.borrow().profile.clone());
     let settings = BrowserSettings::default();
     let Some(view) = browser_view_create(
         Some(&mut client),
@@ -842,9 +878,10 @@ fn refresh_bookmarks(window: &BrowserWindow) {
     };
     if let (Some(chrome), Ok(profile)) = (chrome, profile.lock()) {
         let settings = profile.data.settings.clone();
-        let bookmarks = profile.data.bookmarks.clone();
+        let bookmarks = profile.data.library.bookmarks.list();
+        let folders = profile.data.library.bookmarks.groups();
         drop(profile);
-        chrome.bookmarks(id, &settings, &bookmarks);
+        chrome.bookmarks(id, &settings, &bookmarks, &folders);
     }
 }
 
@@ -959,6 +996,9 @@ fn activate(window: &BrowserWindow, id: TabId) {
         };
         state.workspace_tabs.insert(workspace, id);
         state.active = id;
+        if let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == id) {
+            tab.last_active_at = scterra::profile::now_ms() as i64;
+        }
         if state.split.is_some_and(|pair| !pair.contains(&id)) {
             state.split = None;
         }
@@ -969,23 +1009,25 @@ fn activate(window: &BrowserWindow, id: TabId) {
     persist_sessions();
 }
 
-fn add_tab(window: &BrowserWindow, saved: SavedTab, foreground: bool) {
-    let id = {
-        let mut window = window.borrow_mut();
-        let id = window.next_tab;
-        window.next_tab += 1;
-        let index = if saved.pinned {
-            window
-                .tabs
-                .iter()
-                .take_while(|tab| tab.saved.pinned)
-                .count()
-        } else {
-            window.tabs.len()
-        };
-        window.tabs.insert(index, make_tab(id, saved));
-        id
+fn insert_tab(window: &BrowserWindow, saved: SavedTab) -> TabId {
+    let mut window = window.borrow_mut();
+    let id = window.next_tab;
+    window.next_tab += 1;
+    let index = if saved.pinned {
+        window
+            .tabs
+            .iter()
+            .take_while(|tab| tab.saved.pinned)
+            .count()
+    } else {
+        window.tabs.len()
     };
+    window.tabs.insert(index, make_tab(id, saved));
+    id
+}
+
+fn add_tab(window: &BrowserWindow, saved: SavedTab, foreground: bool) {
+    let id = insert_tab(window, saved);
     if foreground {
         activate(window, id);
     } else {
@@ -995,6 +1037,10 @@ fn add_tab(window: &BrowserWindow, saved: SavedTab, foreground: bool) {
 }
 
 fn close_tab(window: &BrowserWindow, id: TabId) {
+    close_tab_with_history(window, id, true);
+}
+
+fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
     let (removed, replacement_workspace, chrome) = {
         let mut state = window.borrow_mut();
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
@@ -1005,7 +1051,7 @@ fn close_tab(window: &BrowserWindow, id: TabId) {
         if state.workspace_tabs.get(&workspace) == Some(&id) {
             state.workspace_tabs.remove(&workspace);
         }
-        if !is_new_tab(&tab.saved.url) {
+        if record && !is_new_tab(&tab.saved.url) {
             state.closed.push_front(tab.saved.clone());
             state.closed.truncate(25);
         }
@@ -1367,6 +1413,8 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
             "bookmarks-bar" => settings.bookmarks_bar = !settings.bookmarks_bar,
             "restore-session" => settings.restore_session = !settings.restore_session,
             "strip-tracking" => settings.strip_tracking = !settings.strip_tracking,
+            "https-only" => settings.privacy.https_only = !settings.privacy.https_only,
+            "privacy-signal" => settings.global_privacy_control = !settings.global_privacy_control,
             "address-autofill" => settings.address_autofill = !settings.address_autofill,
             _ => return,
         }
@@ -1405,8 +1453,100 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
     if route.path() != "/change" {
         return;
     }
+    if section == "error" {
+        let address = pages::parameter(route, "continue");
+        let current = window
+            .borrow()
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .map(|tab| tab.saved.url.clone());
+        if let Some(error) = current.and_then(|url| Url::parse(&url).ok())
+            && error.host_str() == Some("error")
+            && pages::parameter(&error, "http") == address
+            && scterra::privacy::https_upgrade(&address).as_deref()
+                == Some(pages::parameter(&error, "url").as_str())
+        {
+            window.borrow_mut().privacy.allow_http(&address);
+            load_tab(window, id, &address);
+        }
+        return;
+    }
+    if section == "clear-data" {
+        clear_data::apply(window, id, route);
+        return;
+    }
+    if section == "reading" {
+        if let Some(action) = reading_page::parse_action(route) {
+            let profile = window.borrow().profile.clone();
+            let mut address = None;
+            if let Ok(mut profile) = profile.lock()
+                && !profile.is_private()
+            {
+                let list = &mut profile.data.library.reading;
+                let now = scterra::profile::now_ms() as i64;
+                let changed = match action.kind {
+                    reading_page::ReadingActionKind::Open => {
+                        address = list
+                            .get(&action.id, false)
+                            .filter(|item| {
+                                scterra::reading_library::eligible_reading_url(&item.url)
+                            })
+                            .map(|item| item.url.clone());
+                        address.is_some() && list.set_read(&action.id, true, now, false)
+                    }
+                    reading_page::ReadingActionKind::MarkRead => {
+                        list.set_read(&action.id, true, now, false)
+                    }
+                    reading_page::ReadingActionKind::MarkUnread => {
+                        list.set_read(&action.id, false, now, false)
+                    }
+                    reading_page::ReadingActionKind::Remove => list.remove(&action.id, false),
+                };
+                if changed {
+                    profile.changed();
+                    flush(&mut profile);
+                }
+            }
+            load_tab(
+                window,
+                id,
+                address
+                    .as_deref()
+                    .unwrap_or(reading_page::view_url(action.filter)),
+            );
+        }
+        return;
+    }
+    if section == "bookmarks" {
+        bookmark_actions::change(window, id, route);
+        return;
+    }
+    if section == "downloads" {
+        if let Ok(id) = pages::parameter(route, "id").parse() {
+            downloads::action(window, id, &pages::parameter(route, "action"));
+        }
+        load_tab(window, id, "sc://downloads/");
+        return;
+    }
+    if section == "qr" {
+        qr_actions::copy(window, id);
+        return;
+    }
+    if section == "archive" {
+        tab_utility_actions::archive_action(window, id, route);
+        return;
+    }
     let profile = window.borrow().profile.clone();
     if section == "settings" {
+        let source = pages::parameter(route, "import");
+        if !source.is_empty() {
+            if profile.lock().is_ok_and(|profile| !profile.is_private()) {
+                let window_id = window.borrow().id;
+                bookmark_actions::import_source(window_id, id, source);
+            }
+            return;
+        }
         let toggle = pages::parameter(route, "toggle");
         if !toggle.is_empty() {
             toggle_setting(window, &toggle);
@@ -1426,13 +1566,6 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
                 {
                     profile.data.settings.search_template = (*template).into();
                 }
-            }
-            "bookmarks" => {
-                let address = pages::parameter(route, "remove");
-                profile
-                    .data
-                    .bookmarks
-                    .retain(|bookmark| bookmark.url != address);
             }
             "history" => {
                 let address = pages::parameter(route, "remove");
@@ -1528,6 +1661,7 @@ fn dispatch(id: WindowId, command: Command) {
             dispatch(id, Command::FocusAddress);
         }
         Command::CloseTab(tab) => close_tab(&window, tab.unwrap_or_else(|| active_id(&window))),
+        Command::TabUtility(action) => tab_utility_actions::run(&window, action),
         Command::Activate(tab) => activate(&window, tab),
         Command::Reopen => {
             let saved = window.borrow_mut().closed.pop_front();
@@ -1597,6 +1731,7 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::InternalAction(tab, route) => change_internal(&window, tab, &route),
+        Command::RedirectTab(tab, address) => load_tab(&window, tab, &address),
         Command::TabError(tab_id, url, reason) => {
             let render = {
                 let mut state = window.borrow_mut();
@@ -1611,7 +1746,9 @@ fn dispatch(id: WindowId, command: Command) {
                     })
             };
             if render {
-                let error = error_page(&url, &reason, None);
+                let state = window.borrow();
+                let error = error_page(&url, &reason, state.privacy.upgraded_from(&url));
+                drop(state);
                 load_tab(&window, tab_id, &error);
             }
         }
@@ -1837,7 +1974,38 @@ fn dispatch(id: WindowId, command: Command) {
             }
             refresh_profile_chrome(&profile);
         }
+        Command::SaveToReadingList => {
+            let saved = active_saved(&window);
+            let profile = window.borrow().profile.clone();
+            let mut added = false;
+            if let Ok(mut profile) = profile.lock()
+                && !profile.is_private()
+            {
+                added = profile
+                    .data
+                    .library
+                    .reading
+                    .add(
+                        &saved.url,
+                        &saved.title,
+                        scterra::profile::now_ms() as i64,
+                        false,
+                    )
+                    .is_some();
+                if added {
+                    profile.changed();
+                    flush(&mut profile);
+                }
+            }
+            if added {
+                navigate(&window, "sc://reading/");
+            }
+        }
         Command::BookmarksBar => toggle_setting(&window, "bookmarks-bar"),
+        Command::BookmarkFolder(id) => navigate(
+            &window,
+            &pages::make_url("sc://bookmarks/", &[("folder", &id.to_string())]),
+        ),
         Command::Pin => toggle_pin(&window),
         Command::Mute => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
@@ -1855,6 +2023,15 @@ fn dispatch(id: WindowId, command: Command) {
                 }
             }
         }
+        Command::ImportBookmarks(tab, source, data) => {
+            bookmark_actions::import_result(id, tab, source, data)
+        }
+        Command::ExportBookmarks(tab, path) => bookmark_actions::export_file(&window, tab, &path),
+        Command::OpenFile => file_actions::open(&window),
+        Command::SaveHtml => file_actions::save_html(&window),
+        Command::ToggleReader => reader_actions::toggle(&window),
+        Command::ReaderArticle(tab, article) => reader_actions::show(&window, tab, article),
+        Command::ShareQr => qr_actions::open(&window),
         Command::Print => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
                 host.print();
@@ -1888,11 +2065,18 @@ const MENU: &[(&str, Command)] = &[
     ("Split view", Command::Split),
     ("Find in page", Command::StartFind),
     ("History", Command::Page("sc://history/")),
+    ("Archived tabs", Command::Page("sc://archive/")),
     ("Bookmarks", Command::Page("sc://bookmarks/")),
+    ("Reading list", Command::Page("sc://reading/")),
+    ("Add to reading list", Command::SaveToReadingList),
     ("Downloads", Command::Page("sc://downloads/")),
     ("Toggle bookmarks bar", Command::BookmarksBar),
     ("Settings", Command::Page("sc://settings/")),
+    ("Open file", Command::OpenFile),
+    ("Save page as HTML", Command::SaveHtml),
+    ("Reader view", Command::ToggleReader),
     ("Print", Command::Print),
+    ("QR code for this page", Command::ShareQr),
     ("View page source", Command::ViewSource),
     ("Developer tools", Command::DevTools),
     ("Quit", Command::Quit),

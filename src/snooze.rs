@@ -76,13 +76,11 @@ pub fn snooze_host(url: &str) -> String {
 /// Calculate the wake-up time in the system's local time zone.
 ///
 /// No evening option is offered from 5 p.m. onwards, matching the original.
-#[cfg(feature = "desktop")]
 pub fn snooze_until(choice: SnoozeChoice, now: i64) -> Option<i64> {
     snooze_until_in(choice, now, &jiff::tz::TimeZone::system())
 }
 
 /// The explicit-zone version, for deterministic calendar tests.
-#[cfg(feature = "desktop")]
 pub fn snooze_until_in(choice: SnoozeChoice, now: i64, zone: &jiff::tz::TimeZone) -> Option<i64> {
     use jiff::{Span, Timestamp, civil::Weekday};
 

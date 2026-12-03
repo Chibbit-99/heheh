@@ -48,8 +48,21 @@ wrap_scheme_handler_factory! {
             }
             let address = Url::parse(&CefString::from(&request.url()).to_string()).ok()?;
             let profile = self.profile.lock().ok()?;
-            let (status, html) = render(&address, &profile.data, profile.is_private());
-            Some(HtmlResource::new(html.into_bytes().into(), Arc::default(), status))
+
+            let mut policy = SECURITY_POLICY;
+            let article = if address.host_str() == Some("reader") {
+                profile.reader_articles.get(&parameter(&address, "id"))
+            } else {
+                None
+            };
+            let (status, html) = if let Some(article) = article {
+                use scterra::page_tools::reader::{READER_CSP, ReaderStyle};
+                policy = READER_CSP;
+                (200, article.render(ReaderStyle::default()))
+            } else {
+                render(&address, &profile.data, profile.is_private())
+            };
+            Some(HtmlResource::new(html.into_bytes().into(), Arc::default(), status, policy))
         }
     }
 }
@@ -59,6 +72,7 @@ wrap_resource_handler! {
         bytes: Arc<[u8]>,
         offset: Arc<Mutex<usize>>,
         status: i32,
+        policy: &'static str,
     }
 
     impl ResourceHandler {
@@ -85,7 +99,7 @@ wrap_resource_handler! {
                 response.set_mime_type(Some(&CefString::from("text/html")));
                 response.set_charset(Some(&CefString::from("utf-8")));
                 for (name, value) in [
-                    ("Content-Security-Policy", SECURITY_POLICY),
+                    ("Content-Security-Policy", self.policy),
                     ("Cache-Control", "no-store"),
                     ("Referrer-Policy", "no-referrer"),
                     ("X-Content-Type-Options", "nosniff"),
@@ -308,38 +322,61 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 ),
             )
         }
-        "bookmarks" => {
-            let rows = page_rows(
-                data.bookmarks
-                    .iter()
-                    .filter(|entry| matching(&entry.url, &entry.title, &needle))
-                    .take(250)
-                    .map(|entry| {
-                        let remove = make_url("sc://bookmarks/change", &[("remove", &entry.url)]);
-                        (entry.url.clone(), entry.title.clone(), remove)
-                    }),
-                "Bookmark a page from the toolbar or with Ctrl+D.",
-            );
+        "qr" => ("QR code for this page", super::qr_actions::content(url)),
+        "reading" => {
+            let filter = super::reading_page::ReadingFilter::from_view(url).unwrap_or_default();
             (
-                "Bookmarks",
-                format!(
-                    "{}{rows}",
-                    search_box("sc://bookmarks/", "Search bookmarks", &query)
-                ),
+                "Reading list",
+                super::reading_page::render(data.library.reading.items(private), filter),
             )
         }
+        "bookmarks" => (
+            "Bookmarks",
+            super::bookmark_actions::render(url, data, private),
+        ),
+        "archive" => (
+            "Archived tabs",
+            super::tab_utility_actions::archive_page(url, data, private),
+        ),
         "downloads" => {
             let mut rows = String::new();
             for download in data.downloads.iter().rev().take(250) {
-                let status = match download.status {
-                    DownloadStatus::Running => format!("Downloading · {} bytes", download.received),
-                    DownloadStatus::Complete => "Complete".into(),
-                    DownloadStatus::Cancelled => "Cancelled".into(),
-                    DownloadStatus::Interrupted => "Interrupted".into(),
+                use scterra::download_text::{DownloadState, DownloadText, download_line};
+                let state = match download.status {
+                    DownloadStatus::Running => DownloadState::Progressing,
+                    DownloadStatus::Paused => DownloadState::Paused,
+                    DownloadStatus::Complete => DownloadState::Completed,
+                    DownloadStatus::Cancelled => DownloadState::Cancelled,
+                    DownloadStatus::Interrupted => DownloadState::Interrupted,
                 };
+                let status = download_line(DownloadText {
+                    state,
+                    received_bytes: download.received as f64,
+                    total_bytes: download.total.unwrap_or_default() as f64,
+                    speed: download.speed.map(|speed| speed as f64),
+                });
+                let actions: &[(&str, &str)] = match download.status {
+                    DownloadStatus::Running => &[("pause", "Pause"), ("cancel", "Cancel")],
+                    DownloadStatus::Paused => &[("resume", "Resume"), ("cancel", "Cancel")],
+                    DownloadStatus::Complete => {
+                        &[("folder", "Show in folder"), ("remove", "Remove")]
+                    }
+                    _ => &[("remove", "Remove")],
+                };
+                let id = download.id.to_string();
+                let controls = actions
+                    .iter()
+                    .map(|(action, label)| {
+                        link(
+                            &make_url("sc://downloads/change", &[("id", &id), ("action", action)]),
+                            label,
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join(" · ");
                 let _ = write!(
                     rows,
-                    "<li><div><strong>{}</strong><small>{}</small></div><span>{}</span></li>",
+                    "<li><div><strong>{}</strong><small>{}</small><small>{}</small></div><span>{controls}</span></li>",
                     escape(&download.name),
                     escape(&download.path),
                     escape(&status)
@@ -388,6 +425,16 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     data.settings.address_autofill,
                 ),
                 (
+                    "Upgrade to HTTPS when possible",
+                    "https-only",
+                    data.settings.privacy.https_only,
+                ),
+                (
+                    "Send Global Privacy Control",
+                    "privacy-signal",
+                    data.settings.global_privacy_control,
+                ),
+                (
                     "Bookmarks bar",
                     "bookmarks-bar",
                     data.settings.bookmarks_bar,
@@ -416,12 +463,67 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             (
                 "Settings",
                 format!(
-                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul>"
+                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}</div>{}",
+                    link(super::clear_data::PAGE, "Clear browsing data"),
+                    if private {
+                        String::new()
+                    } else {
+                        super::bookmark_actions::render_import(url)
+                    }
                 ),
             )
         }
+        "clear-data" => {
+            use scterra::clear_data::{CLEAR_KINDS, CLEAR_RANGES, ClearKind};
+            let ranges = CLEAR_RANGES
+                .iter()
+                .map(|range| {
+                    format!(
+                        "<option value=\"{}\">{}</option>",
+                        range.id(),
+                        range.label()
+                    )
+                })
+                .collect::<String>();
+            let kinds = CLEAR_KINDS.iter().map(|kind| {
+                let (label, hint, checked) = match kind {
+                    ClearKind::Cookies => ("Cookies", "Clears cookies from all time.", ""),
+                    ClearKind::History | ClearKind::Cache => (kind.label(), kind.hint(), " checked"),
+                    ClearKind::Downloads => (kind.label(), kind.hint(), ""),
+                };
+                format!(r#"<label><input type="checkbox" name="{}" value="1"{checked}> {label}<small>{hint}</small></label>"#, kind.id())
+            }).collect::<String>();
+            (
+                "Clear browsing data",
+                format!(
+                    r#"<form action="sc://clear-data/change" method="get" class="clear-data">
+                        <label>Time range <select name="range">{ranges}</select></label>
+                        {kinds}
+                        <button type="submit">Clear data</button>
+                    </form>"#
+                ),
+            )
+        }
+        "reader" => {
+            let original = parameter(url, "url");
+            let reopen = if is_web(&original) {
+                link(&original, "Open the original page")
+            } else {
+                String::new()
+            };
+            ("This article has gone", reopen)
+        }
         "error" => {
             let failed_address = parameter(url, "url");
+            let fallback = parameter(url, "http");
+            let insecure = if is_web(&fallback) {
+                link(
+                    &make_url("sc://error/change", &[("continue", &fallback)]),
+                    "Continue with HTTP",
+                )
+            } else {
+                String::new()
+            };
             let retry = if is_web(&failed_address) {
                 link(&failed_address, "Try again")
             } else {
@@ -430,10 +532,11 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             (
                 "This page could not load",
                 format!(
-                    "<p>{}</p><p>{}</p><div class=\"shortcuts\">{}{}</div>",
+                    "<p>{}</p><p>{}</p><div class=\"shortcuts\">{}{}{}</div>",
                     escape(&failed_address),
                     escape(&parameter(url, "reason")),
                     retry,
+                    insecure,
                     link(NEW_TAB, "New tab")
                 ),
             )
@@ -451,7 +554,9 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         ("settings", "Settings"),
         ("history", "History"),
         ("bookmarks", "Bookmarks"),
+        ("reading", "Reading list"),
         ("downloads", "Downloads"),
+        ("archive", "Archived tabs"),
     ]
     .into_iter()
     .map(|(page, title)| {
@@ -463,7 +568,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         format!("<a href=\"sc://{page}/\"{current}>{title}</a>")
     })
     .collect::<String>();
-    let nav = if matches!(section, "newtab" | "error") {
+    let nav = if matches!(section, "newtab" | "error" | "qr") {
         String::new()
     } else {
         format!("<nav aria-label=\"Browser pages\">{nav}</nav>")

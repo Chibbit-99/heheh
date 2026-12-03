@@ -1,22 +1,33 @@
 [package]
 name = "scterra"
+default-run = "scterra"
 version = "1.0.4"
 edition = "2024"
 publish = false
 
 [features]
 default = ["desktop"]
-desktop = ["dep:base64", "dep:cef", "dep:directories", "dep:jiff"]
+desktop = ["dep:base64", "dep:cef", "dep:directories", "dep:readability"]
 
 [dependencies]
+ammonia = "4"
+async-stream = "0.3"
+axum = "0.8"
+futures-util = "0.3"
+rand = "0.9"
+qrcodegen = "1.8"
+readability = { version = "0.3", default-features = false, optional = true }
+reqwest = { version = "0.12", default-features = false, features = ["rustls-tls", "json", "stream"] }
+rusqlite = { version = "0.37", features = ["bundled", "backup"] }
+tokio = { version = "1", features = ["rt-multi-thread", "macros", "net"] }
 base64 = { version = "0.23", optional = true }
 cef = { version = "158.0.0", default-features = false, features = ["sandbox"], optional = true }
 directories = { version = "6", optional = true }
-jiff = { version = "0.2", optional = true }
+jiff = "0.2"
 percent-encoding = "2.3"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
-serde_json = "1"
+serde_json = { version = "1", features = ["preserve_order"] }
 tempfile = "3"
 url = { version = "2.5", features = ["serde"] }
 
@@ -24,3 +35,7 @@ url = { version = "2.5", features = ["serde"] }
 name = "scterra"
 path = "src/main.rs"
 required-features = ["desktop"]
+
+[[bin]]
+name = "scterra-hosted-ai"
+path = "src/hosted_ai/main.rs"

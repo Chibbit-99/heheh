@@ -1,0 +1,607 @@
+use std::fs;
+
+use scterra::reports::{
+    chat_export::{chat_file_name, chat_markdown, save_note_to_folder},
+    chat_extras::Turn,
+    citation_navigation::same_page,
+    diff::{BlockChange, change_counts, diff_reports},
+    notes::{notes_outline, parse_notes},
+    presets::{preset_by_id, preset_prompt, shown_preset_message, template_from},
+    projects::{ArtifactKind, MAX_PROJECT_FILE_CHARS, ProjectPatch, ProjectsStore, chat_artifacts},
+    questions::{parse_questions, question_answer_message, split_question},
+    quiz::{card_key, quiz_csv, quiz_worksheet_html, schedule},
+    report::{
+        CONTINUE_PROMPT, REPAIR_PROMPT, ReportBlock, ReportSource, repair_json, replace_report,
+        replies_reports, report_html, report_markdown, report_versions, revise_report_prompt,
+        settle_reply, shown_message, split_reply, stitch_reply, to_report,
+    },
+    report_call::ReportCallText,
+    slides::{Slide, report_slides},
+};
+use serde_json::{Value, json};
+
+const VALID: &str = r#"{"title":"Plan","summary":"S","theme":"brief","blocks":[{"type":"heading","text":"One"},{"type":"paragraph","text":"Two"}]}"#;
+fn fenced(json: &str) -> String {
+    format!("```scterra-report\n{json}\n```")
+}
+fn turn(role: &str, content: impl Into<String>) -> Turn {
+    Turn {
+        role: role.to_owned(),
+        content: content.into(),
+        page_title: None,
+    }
+}
+fn reply(title: &str, summary: &str) -> String {
+    fenced(
+        &json!({"title":title,"summary":summary,"blocks":[{"type":"paragraph","text":"Body"}]})
+            .to_string(),
+    )
+}
+fn types(report: Vec<ReportBlock>) -> Vec<String> {
+    report
+        .iter()
+        .map(|block| {
+            serde_json::to_value(block).unwrap()["type"]
+                .as_str()
+                .unwrap()
+                .to_owned()
+        })
+        .collect()
+}
+
+#[test]
+fn splits_fenced_and_bare_reports_without_eating_other_text() {
+    assert_eq!(split_reply("Hello", false).before, "Hello");
+    let parts = split_reply(
+        &format!("Here it is.\n\n{}\n\nAnything else?", fenced(VALID)),
+        false,
+    );
+    assert_eq!(parts.before, "Here it is.");
+    assert_eq!(parts.after, "Anything else?");
+    assert_eq!(parts.report.unwrap().theme, "brief");
+    for raw in [
+        format!("```scdelta-report\n{VALID}\n```"),
+        format!("```scterra-report {VALID}```"),
+        format!("Intro\n```json\n{VALID}\n```"),
+        format!("~~~scterra-report\n{VALID}\n~~~"),
+        format!("Intro\r\n```scterra-report\r\n{VALID}\r\n```\r\n"),
+        format!("  ```SCTERRA-REPORT\n{VALID}\n  ```"),
+        format!("Here it is.\n{VALID}"),
+    ] {
+        assert_eq!(
+            split_reply(&raw, true).report.unwrap().title,
+            "Plan",
+            "{raw}"
+        );
+    }
+    let code = "Example:\n```json\n{\"name\":\"x\"}\n```";
+    assert_eq!(split_reply(code, true).before, code);
+    let faulty = fenced("{not json");
+    assert_eq!(
+        split_reply(&format!("Before\n\n{faulty}"), true).unread,
+        Some(faulty)
+    );
+    let literal = fenced(
+        r#"{"title":"Code","blocks":[{"type":"paragraph","text":"Run ```npm test``` first"}]}"#,
+    );
+    assert_eq!(
+        split_reply(&format!("{literal}\n\nDone."), true).after,
+        "Done."
+    );
+}
+#[test]
+fn normalizes_informal_reports_and_leaves_unknown_blocks_out() {
+    let report=to_report(r#"{"report":{"title":"**Plan**","theme":"missing","sections":[{"title":"Intro","bullets":["alpha",99]}, {"title":"More","text":"Plain\n- One\n- Two","stats":[["42%","share"]]}]}}"#,false).unwrap();
+    assert_eq!(report.title, "Plan");
+    assert_eq!(report.theme, "clean");
+    assert_eq!(
+        types(report.blocks),
+        ["heading", "list", "heading", "paragraph", "list", "stats"]
+    );
+    let report=to_report(r#"{"title":"Table","blocks":[{"type":"unknown","text":"Hide"},{"type":"table","columns":["","Option"],"rows":[{"":"An empty header","Option":true}]},{"type":"test","questions":[{"q":"Q","a":"A"}]}]}"#,false).unwrap();
+    assert_eq!(types(report.blocks.clone()), ["table", "quiz"]);
+    assert_eq!(
+        report.blocks[0],
+        ReportBlock::Table {
+            headers: vec!["".into(), "Option".into()],
+            rows: vec![vec!["An empty header".into(), "true".into()]]
+        }
+    );
+}
+#[test]
+fn repairs_raw_quotes_wrapping_comments_and_incomplete_json() {
+    let json = r#"{"a":"x, \"y\": z","b":[1,2,{"c":null}]}"#;
+    assert_eq!(
+        serde_json::from_str::<Value>(&repair_json(json)).unwrap(),
+        serde_json::from_str::<Value>(json).unwrap()
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&repair_json(r#"{"a":[1,{"b":"c"#)).unwrap(),
+        json!({"a":[1,{"b":"c"}]})
+    );
+    assert_eq!(
+        serde_json::from_str::<Value>(&repair_json(r#"{"a":1,"b":"#)).unwrap(),
+        json!({"a":1})
+    );
+    for body in [
+        "{“title”:“Plan”,“blocks”:[{“type”:“paragraph”,“text”:“Go”}]}".to_owned(),
+        serde_json::to_string(&json!({"title":"Plan","blocks":[{"type":"paragraph","text":"Say \"hi\""}]}).to_string()).unwrap(),
+        "{\"title\":\"Plan\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"a\nb\"},],}".to_owned(),
+        r#"{"title":"Plan","blocks":[{"type":"paragraph","text":"He said "yes", 5 times"},{"type":"divider"}]}"#.to_owned(),
+        "{\"title\":\"Plan\", // note\n\"blocks\":[{\"type\":\"divider\"}]}".to_owned(),
+    ] {
+        assert_eq!(split_reply(&fenced(&body),true).report.unwrap_or_else(|| panic!("{body}")).title,"Plan");
+    }
+}
+#[test]
+fn recovers_miscounted_closers_and_every_stream_cut_after_first_block() {
+    let head = r#"{"title":"Study notes","theme":"notebook","blocks":[{"type":"heading","level":2,"text":"Key terms"},{"type":"table","headers":["Term","Definition"],"rows":[["Headway","Time between services."],["Social exclusion","Being cut off."]"#;
+    let tail = r#",{"type":"heading","level":2,"text":"Practice questions"},{"type":"quiz","items":[{"question":"Why?","answer":"Because."}]}]}"#;
+    for ending in ["]}]}", " ]}}", "]]]} ", "]}", "]]}}"] {
+        for marks in ["```", "````"] {
+            let parts = split_reply(
+                &format!(
+                    "Here are your notes.\n\n{marks}scterra-report\n{head}{ending}{tail}\n{marks}\n\nGood luck."
+                ),
+                true,
+            );
+            assert_eq!(
+                types(parts.report.unwrap().blocks),
+                ["heading", "table", "heading", "quiz"],
+                "{ending}"
+            );
+            assert_eq!(parts.after, "Good luck.");
+        }
+    }
+    let whole=json!({"title":"T","blocks":[{"type":"paragraph","text":"First."},{"type":"stats","items":[{"value":"42%","label":"share"},{"value":"1 in 5","label":"homes"}]},{"type":"list","ordered":false,"items":["One","Two"]},{"type":"table","headers":["A","B"],"rows":[["1","2"],["3","4"]]},{"type":"quiz","items":[{"question":"Q?","answer":"A."}]}]}).to_string();
+    let first = whole.find("First.\"}").unwrap() + 8;
+    for end in first..=whole.len() {
+        let raw = &whole[..end];
+        assert_eq!(
+            split_reply(&format!("Intro\n\n```scterra-report\n{raw}"), true)
+                .report
+                .unwrap_or_else(|| panic!("Cut at {raw}"))
+                .blocks[0],
+            ReportBlock::Paragraph {
+                text: "First.".to_owned()
+            },
+            "{raw}"
+        );
+    }
+    let raw = r#"Intro
+```scterra-report
+{"title":"Plan","blocks":[{"type":"paragraph","text":"One"},{"type":"list","items":["a","b"#;
+    let parts = split_reply(raw, false);
+    assert!(parts.writing && parts.report.is_none());
+    assert_eq!(parts.draft.unwrap().blocks.len(), 2);
+    assert_eq!(split_reply(raw, true).report.unwrap().blocks.len(), 2);
+}
+
+#[test]
+fn preserves_report_revisions_and_continuations() {
+    let turns = vec![
+        turn("user", "Notes please"),
+        turn("assistant", reply("Buses", "One")),
+        turn("user", revise_report_prompt("Buses", "shorter")),
+        turn("assistant", reply("Buses, in brief", "Two")),
+        turn("user", "And one on trains"),
+        turn("assistant", reply("Trains", "One")),
+        turn("user", revise_report_prompt("Buses, in brief", "longer")),
+        turn("assistant", reply("Buses", "Three")),
+    ];
+    assert_eq!(
+        report_versions(&turns, "Buses")
+            .iter()
+            .map(|version| version.title.as_str())
+            .collect::<Vec<_>>(),
+        ["Buses", "Buses, in brief", "Buses"]
+    );
+    assert_eq!(report_versions(&turns, "Trains").len(), 1);
+    let head = "Notes.\n\n```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"par";
+    let rest = "agraph\",\"text\":\"Two\"}]}\n```";
+    let mut earlier = turn("assistant", head);
+    earlier.page_title = Some("Source".to_owned());
+    let (settled, repair) = settle_reply(vec![
+        earlier,
+        turn("user", CONTINUE_PROMPT),
+        turn("assistant", rest),
+    ]);
+    assert!(!repair);
+    assert_eq!(settled.len(), 1);
+    assert_eq!(settled[0].page_title.as_deref(), Some("Source"));
+    assert_eq!(
+        split_reply(&settled[0].content, true)
+            .report
+            .unwrap()
+            .blocks
+            .len(),
+        2
+    );
+    assert_eq!(
+        stitch_reply(
+            "The quick brown fox jumps over",
+            " fox jumps over the lazy dog"
+        ),
+        "The quick brown fox jumps over the lazy dog"
+    );
+    assert!(settle_reply(vec![turn("assistant", fenced("nothing here"))]).1);
+    let (settled, repair) = settle_reply(vec![
+        turn("assistant", fenced("nothing here")),
+        turn("user", REPAIR_PROMPT),
+        turn("assistant", reply("Fixed", "")),
+    ]);
+    assert!(!repair);
+    assert_eq!(replies_reports(&settled[0].content)[0].title, "Fixed");
+    assert_eq!(shown_message(CONTINUE_PROMPT), "Continue");
+    assert_eq!(shown_message(REPAIR_PROMPT), "Write that report again");
+    let before = reply("First", "Original");
+    let after = reply("Last", "Original");
+    let old = split_reply(&after, true).report.unwrap();
+    let new = split_reply(&reply("Last", "Edited"), true).report.unwrap();
+    let replaced = replace_report(&format!("{before}\n\n{after}"), &old, &new).unwrap();
+    assert_eq!(
+        replies_reports(&replaced)
+            .iter()
+            .map(|report| report.summary.as_str())
+            .collect::<Vec<_>>(),
+        ["Original", "Edited"]
+    );
+}
+
+#[test]
+fn formats_report_html_markdown_slides_quizzes_and_notes() {
+    let mut report=to_report(r#"{"title":"T <&>","summary":"S","blocks":[{"type":"heading","level":2,"text":"One"},{"type":"paragraph","text":"Body"},{"type":"quiz","items":[{"question":"Plain?","answer":"Yes"},{"question":"Why, \"really\"?","answer":"Line one\nLine two"}]}]}"#,false).unwrap();
+    report.sources = Some(vec![ReportSource {
+        n: 4,
+        title: String::new(),
+        url: "https://www.example.test/path".to_owned(),
+    }]);
+    let html = report_html(&report, ".x{color:red}");
+    assert!(html.contains("<title>T &lt;&amp;&gt;</title>"));
+    assert!(html.contains("<li value=\"4\"><span>example.test</span>"));
+    assert!(html.contains("<details><summary>Plain?</summary><p>Yes</p></details>"));
+    let markdown = report_markdown(&report);
+    assert!(markdown.contains("1. **Plain?**\n   Answer: Yes"));
+    assert!(markdown.contains("4. example.test <https://www.example.test/path>"));
+    let slides = report_slides(&report);
+    assert!(
+        matches!(&slides[..],[Slide::Title {..},Slide::Text {title,..},Slide::Text {..}] if title=="One")
+    );
+    assert_eq!(
+        quiz_csv(&report),
+        "Plain?,Yes\r\n\"Why, \"\"really\"\"?\",\"Line one\nLine two\"\r\n"
+    );
+    assert!(quiz_worksheet_html(&report, "").contains("<h2>Answers</h2>"));
+    assert_eq!(card_key("  Same \n Question? "), card_key("same question?"));
+    let shown = schedule(None, true, 10);
+    assert_eq!(shown.due, 86_400_010);
+    assert_eq!(schedule(Some(&shown), false, 20).due, 20);
+    let (outline, count) = notes_outline(&report);
+    assert_eq!(count, 3);
+    assert!(outline.contains("Slide 2\nOne\nBody"));
+    assert_eq!(
+        parse_notes(
+            r#"```json
+["**Speak**", "Next",]
+```"#,
+            3
+        ),
+        ["Speak", "Next", ""]
+    );
+}
+
+#[test]
+fn compares_drafts_and_displays_presets() {
+    let make = |texts: &[&str]| {
+        to_report(&json!({"title":"T","blocks":texts.iter().map(|text| json!({"type":"paragraph","text":text})).collect::<Vec<_>>()} ).to_string(),false).unwrap()
+    };
+    let diff = diff_reports(&make(&["a", "b", "c"]), &make(&["a", "B", "c", "d"]));
+    assert_eq!(
+        diff.changes,
+        [
+            None,
+            Some(BlockChange::Removed),
+            Some(BlockChange::Added),
+            None,
+            Some(BlockChange::Added)
+        ]
+    );
+    assert_eq!(change_counts(&diff.changes).added, 2);
+    assert_eq!(change_counts(&diff.changes).removed, 1);
+    let study = preset_by_id("study").unwrap();
+    assert_eq!(
+        shown_preset_message(&preset_prompt(study, "Study notes: Slide 1", false)).as_deref(),
+        Some("Study notes: Slide 1")
+    );
+    assert_eq!(
+        shown_message(&preset_prompt(study, "Buses", false)),
+        "Study notes: Buses"
+    );
+    let template = template_from(&make(&["Private body text"]), "Template", 42);
+    assert!(template.shape.contains("Open with a paragraph."));
+    assert!(!template.shape.contains("Private body text"));
+}
+
+#[test]
+fn reports_from_tool_calls_are_streamed_in_separate_fences() {
+    let mut call = ReportCallText::default();
+    let a = call.delta(0, r#"{"title":"A","#) + &call.delta(0, r#""blocks":[{"type":"divider"}]}"#);
+    let b = call.delta(1, r#"{"title":"B","blocks":[{"type":"divider"}]}"#);
+    let whole = call.whole(&json!({"title":"B"}));
+    assert!(whole.is_empty());
+    let text = a + &b + call.end();
+    assert_eq!(
+        replies_reports(&text)
+            .iter()
+            .map(|report| report.title.as_str())
+            .collect::<Vec<_>>(),
+        ["A", "B"]
+    );
+    let mut call = ReportCallText::default();
+    let whole = call.whole(&json!({"title":"Plan","blocks":[{"type":"divider"}]}));
+    assert_eq!(
+        split_reply(&(whole + call.end()), true)
+            .report
+            .unwrap()
+            .title,
+        "Plan"
+    );
+    assert!(ReportCallText::default().end().is_empty());
+    assert!(ReportCallText::default().whole(&Value::Null).is_empty());
+}
+
+#[test]
+fn asks_browser_questions_and_exports_them_as_markdown() {
+    let parsed=parse_questions(&json!({"questions":[{"question":"Which?","header":"Pick","options":["A",{"label":"B","description":"The second"},"A"],"multiSelect":true}]})).unwrap();
+    assert_eq!(parsed[0].options.len(), 2);
+    assert!(parsed[0].multi_select);
+    assert_eq!(
+        question_answer_message(&parsed, Some(&[vec!["B".to_owned()]])),
+        "B"
+    );
+    assert!(parse_questions(&json!([{"question":""},5])).is_none());
+    let raw = "I can plan either.\n\n```scterra-question\n{\"questions\":[{\"question\":\"Which trip?\",\"options\":[\"Weekend\",\"Week\"]}]}\n```";
+    assert_eq!(split_question(raw).text, "I can plan either.");
+    assert!(split_question(&raw[..raw.len() - 4]).writing);
+    let turns = vec![
+        turn("user", "Trip / What?"),
+        turn("assistant", format!("{}\n\n{raw}", fenced(VALID))),
+    ];
+    assert_eq!(chat_file_name(&turns), "Trip What.md");
+    let markdown = chat_markdown(&turns, "December 3, 2026 at 4:45 PM");
+    assert!(markdown.contains("# Plan"));
+    assert!(markdown.contains("**Which trip?**\n- Weekend\n- Week"));
+    assert!(!markdown.contains("scterra-question"));
+    let folder = tempfile::tempdir().unwrap();
+    let date = jiff::civil::Date::new(2026, 12, 3).unwrap();
+    let first = save_note_to_folder(folder.path(), "one", "Note", date).unwrap();
+    let second = save_note_to_folder(folder.path(), "two", "Note", date).unwrap();
+    assert_eq!(first.file_name().unwrap(), "2026-12-03 Note.md");
+    assert_eq!(second.file_name().unwrap(), "2026-12-03 Note (2).md");
+    assert_eq!(fs::read_to_string(first).unwrap(), "one");
+}
+
+#[test]
+fn projects_persist_metadata_and_only_accept_bounded_text() {
+    let folder = tempfile::tempdir().unwrap();
+    let db = folder.path().join("projects.json");
+    let mut store = ProjectsStore::open(&db, 1).unwrap();
+    let first = store.create("  Kitchen\nrenovation ", 10).unwrap();
+    let second = store.create("", 11).unwrap();
+    assert_eq!(second.name, "Untitled project");
+    let patch: ProjectPatch = serde_json::from_value(
+        json!({"name":42,"instructions":"Use metric.","description":"The\nnew kitchen"}),
+    )
+    .unwrap();
+    let updated = store.update(&first.id, &patch, 12).unwrap();
+    assert_eq!(updated.name, "Kitchen renovation");
+    assert_eq!(updated.description, "The new kitchen");
+    assert_eq!(store.list()[0].id, first.id);
+    let brief = folder.path().join("brief.md");
+    let photo = folder.path().join("photo.png");
+    let huge = folder.path().join("huge.txt");
+    fs::write(&brief, "# Brief\nKeep it short.").unwrap();
+    fs::write(&photo, b"\x89PNG\0\0\0\x01").unwrap();
+    fs::write(&huge, "x".repeat(MAX_PROJECT_FILE_CHARS + 1)).unwrap();
+    let mut result = store
+        .add_files(
+            &first.id,
+            &[
+                brief.clone(),
+                photo,
+                huge,
+                folder.path().join("missing.txt"),
+            ],
+            13,
+        )
+        .unwrap();
+    result.skipped.sort();
+    assert_eq!(result.skipped, ["huge.txt", "missing.txt", "photo.png"]);
+    assert!(
+        result
+            .project
+            .prompt()
+            .contains("<file name=\"brief.md\">\n# Brief")
+    );
+    assert!(
+        result
+            .project
+            .prompt()
+            .contains("<instructions>\nUse metric.")
+    );
+    fs::write(&brief, "Second version").unwrap();
+    assert_eq!(
+        store
+            .add_files(&first.id, &[brief], 14)
+            .unwrap()
+            .project
+            .files[0]
+            .content,
+        "Second version"
+    );
+    let mut restored = ProjectsStore::open(db, 20).unwrap();
+    assert_eq!(restored.get(&first.id).unwrap().files.len(), 1);
+    assert!(
+        restored
+            .remove_file(&first.id, "brief.md", 21)
+            .unwrap()
+            .files
+            .is_empty()
+    );
+    restored.delete(&second.id).unwrap();
+    assert_eq!(restored.list().len(), 1);
+    assert!(
+        restored
+            .update("nope", &ProjectPatch::default(), 22)
+            .is_err()
+    );
+}
+#[test]
+fn projects_keep_newest_reports_and_files_from_chat() {
+    let turns = [
+        turn("user", "plan it"),
+        turn("assistant", reply("Lisbon plan", "First go")),
+        turn("assistant", reply("Lisbon plan", "Second go")),
+        turn(
+            "assistant",
+            "Here:\n````scterra-file name=\"index.html\"\n<h1>Hi there</h1>\n````",
+        ),
+    ];
+    let found = chat_artifacts("c1", "Trip", 5, &turns, Some("p1"));
+    assert_eq!(found.len(), 2);
+    assert_eq!(found[0].preview, "Second go");
+    assert_eq!(found[0].project.as_deref(), Some("p1"));
+    assert_eq!(found[1].kind, ArtifactKind::File);
+    assert_eq!(found[1].preview, "<h1>Hi there</h1>");
+}
+
+#[test]
+fn citation_navigation_reuses_a_page_when_only_position_changed() {
+    assert!(same_page(
+        "https://example.test/watch?v=one&t=1#foo",
+        "https://example.test/watch?v=one&t=12#bar"
+    ));
+    assert!(!same_page(
+        "https://example.test/watch?v=one",
+        "https://example.test/watch?v=two"
+    ));
+    assert!(!same_page(
+        "https://example.test/watch?v=one",
+        "https://example.test/watch-other?v=one"
+    ));
+    assert!(!same_page("https://example.test/watch", "fail"));
+}
+
+#[test]
+fn diagnostic_log_scrubs_private_details_and_requires_opt_in() {
+    use scterra::reports::diagnostics::{CrashKind, ReportEnvironment, ReportPayload, Reporter};
+    let mut logger = Reporter::default();
+    let environment = ReportEnvironment {
+        version: "1".into(),
+        electron: "2".into(),
+        platform: "linux".into(),
+        arch: "x64".into(),
+    };
+    assert!(logger.start(1).is_none());
+    assert!(logger.usage_payload(1, false, &environment).is_none());
+    let entry = logger.record(
+        2,
+        CrashKind::Exception,
+        "TypeError",
+        Some("TypeError: secret\n    at f (/home/alex/x/a.js:1:1)"),
+    );
+    assert_eq!(entry.stack.as_deref(), Some("at f (a.js:1:1)"));
+    assert_eq!(logger.list(), &[entry.clone()]);
+    assert!(ReportPayload::crash(&entry, false, &environment).is_none());
+    let sent =
+        serde_json::to_value(ReportPayload::crash(&entry, true, &environment).unwrap()).unwrap();
+    assert_eq!(
+        sent,
+        json!({"type":"crash","version":"1","electron":"2","platform":"linux","arch":"x64","kind":"exception","reason":"TypeError","stack":"at f (a.js:1:1)"})
+    );
+    assert!(logger.usage_payload(2, true, &environment).is_some());
+    assert!(logger.usage_payload(3, true, &environment).is_none());
+    let mut next: Reporter =
+        serde_json::from_value(serde_json::to_value(&logger).unwrap()).unwrap();
+    assert_eq!(next.start(4).unwrap().reason, "unclean-exit");
+    next.finish();
+    assert!(next.start(5).is_none());
+}
+
+#[test]
+#[cfg(feature = "desktop")]
+fn recap_handoff_only_uses_allowed_history_and_unread_items() {
+    use jiff::tz::TimeZone;
+    use scterra::{
+        recap::{RecapReadingItem, RecapSpan, RecapVisit},
+        reports::recap_flow::prepare_recap,
+    };
+    let mut prompt = String::new();
+    let now = 120_000_000;
+    let blocked = vec!["private.test".into()];
+    assert!(prepare_recap(
+        now,
+        RecapSpan::Yesterday,
+        &TimeZone::UTC,
+        &blocked,
+        |range, limit| {
+            assert_eq!((range.after, range.before), (0, 86_400_000));
+            assert_eq!(limit, 480);
+            vec![
+                RecapVisit {
+                    title: "Allowed",
+                    url: "https://allowed.test/",
+                    last_visit: 1000,
+                },
+                RecapVisit {
+                    title: "Private",
+                    url: "https://private.test/",
+                    last_visit: 2000,
+                },
+            ]
+        },
+        || vec![
+            RecapReadingItem {
+                title: "Private unread",
+                url: "https://private.test/unread"
+            },
+            RecapReadingItem {
+                title: "Allowed unread",
+                url: "https://allowed.test/unread"
+            }
+        ],
+        |pending| prompt = pending
+    ));
+    assert!(prompt.contains("Allowed unread"));
+    assert!(!prompt.contains("private.test"));
+    assert!(!prepare_recap(
+        now,
+        RecapSpan::Yesterday,
+        &TimeZone::UTC,
+        &blocked,
+        |_, _| vec![],
+        || panic!("No unread needed"),
+        |_| panic!("No recap available")
+    ));
+}
+
+#[test]
+fn report_export_validates_renderer_input_and_metadata() {
+    use scterra::reports::export::{ReportExport, ReportSave};
+    assert!(ReportSave::read(&[json!("Example"), json!("exe"), json!("bad")]).is_none());
+    let body=json!({
+        "title":"Slides", "blocks":[{"type":"divider"}], "speakerNotes":true,
+        "sources":[{"n":1,"title":"One","url":"https://example.test/page"},{"n":2,"url":"file:///path"}]
+    }).to_string();
+    let args = [json!("Talk / 1!"), json!("pptx"), json!(body)];
+    let request = ReportSave::read(&args).unwrap();
+    assert_eq!(request.default_filename(), "Talk  1.pptx");
+    let Some(ReportExport::Slides {
+        report,
+        notes: true,
+    }) = request.payload()
+    else {
+        panic!("Expected slides and notes")
+    };
+    assert_eq!(report.sources.unwrap().len(), 1);
+}

@@ -24,6 +24,8 @@ pub struct Settings {
     pub bookmarks_bar: bool,
     pub restore_session: bool,
     pub strip_tracking: bool,
+    pub privacy: crate::privacy::PrivacySettings,
+    pub global_privacy_control: bool,
 }
 
 impl Default for Settings {
@@ -37,6 +39,11 @@ impl Default for Settings {
             bookmarks_bar: true,
             restore_session: true,
             strip_tracking: true,
+            privacy: crate::privacy::PrivacySettings {
+                https_only: true,
+                ..Default::default()
+            },
+            global_privacy_control: true,
         }
     }
 }
@@ -64,14 +71,25 @@ pub struct Download {
     pub received: u64,
     pub total: Option<u64>,
     pub status: DownloadStatus,
+    #[serde(default)]
+    pub changed_ms: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub speed: Option<u64>,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum DownloadStatus {
     Running,
+    Paused,
     Complete,
     Cancelled,
     Interrupted,
+}
+
+impl DownloadStatus {
+    pub fn active(self) -> bool {
+        matches!(self, Self::Running | Self::Paused)
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq)]
@@ -127,8 +145,10 @@ pub struct Data {
     pub bookmarks: Vec<Bookmark>,
     pub history: Vec<Visit>,
     pub downloads: Vec<Download>,
+    pub library: crate::library::LibraryData,
     pub windows: Vec<Session>,
     pub workspaces: Vec<Workspace>,
+    pub tab_utilities: crate::tab_tools::state::TabUtilities,
 }
 
 impl Default for Data {
@@ -138,14 +158,17 @@ impl Default for Data {
             bookmarks: Vec::new(),
             history: Vec::new(),
             downloads: Vec::new(),
+            library: crate::library::LibraryData::default(),
             windows: Vec::new(),
             workspaces: vec![Workspace::default()],
+            tab_utilities: Default::default(),
         }
     }
 }
 
 pub struct Profile {
     pub data: Data,
+    pub reader_articles: crate::page_tools::reader::ReaderArticles,
     directory: Option<PathBuf>,
     _lease: Option<File>,
     dirty: bool,
@@ -169,6 +192,7 @@ impl Profile {
         data.validate();
         Ok(Self {
             data,
+            reader_articles: Default::default(),
             directory: Some(directory),
             _lease: Some(lease),
             dirty: false,
@@ -183,8 +207,13 @@ impl Profile {
                     ..seed.settings.clone()
                 },
                 bookmarks: seed.bookmarks.clone(),
+                library: crate::library::LibraryData {
+                    bookmarks: seed.library.bookmarks.clone(),
+                    ..Default::default()
+                },
                 ..Data::default()
             },
+            reader_articles: Default::default(),
             directory: None,
             _lease: None,
             dirty: false,
@@ -196,39 +225,22 @@ impl Profile {
     }
 
     pub fn record_visit(&mut self, url: &str, title: &str) {
-        if self.is_private() || !is_web(url) {
-            return;
+        let now = now_ms();
+        if !self.is_private()
+            && is_web(url)
+            && crate::library::record_visit(&mut self.data.history, url, title, now)
+        {
+            self.data
+                .library
+                .reading
+                .mark_visited(url, now as i64, false);
+            self.data.history.truncate(MAX_HISTORY);
+            self.changed();
         }
-        let previous = self
-            .data
-            .history
-            .iter()
-            .position(|visit| visit.url == url)
-            .map(|index| self.data.history.remove(index));
-        self.data.history.insert(
-            0,
-            Visit {
-                url: url.into(),
-                title: if title.is_empty() {
-                    previous.as_ref().map_or("", |visit| visit.title.as_str())
-                } else {
-                    title
-                }
-                .into(),
-                count: previous.map_or(1, |visit| visit.count.saturating_add(1)),
-                last_ms: now_ms(),
-            },
-        );
-        self.data.history.truncate(MAX_HISTORY);
-        self.changed();
     }
 
     pub fn retitle_visit(&mut self, url: &str, title: &str) {
-        if !title.is_empty()
-            && let Some(visit) = self.data.history.iter_mut().find(|visit| visit.url == url)
-            && visit.title != title
-        {
-            visit.title = title.into();
+        if crate::library::update_visit_title(&mut self.data.history, url, title) {
             self.changed();
         }
     }
@@ -237,20 +249,59 @@ impl Profile {
         if !is_web(url) {
             return;
         }
-        if let Some(index) = self
-            .data
-            .bookmarks
-            .iter()
-            .position(|bookmark| bookmark.url == url)
-        {
-            self.data.bookmarks.remove(index);
-        } else {
-            self.data.bookmarks.push(Bookmark {
-                url: url.into(),
-                title: title.into(),
-            });
-        }
+        self.update_bookmarks(|bookmarks| bookmarks.toggle(url, title, now_ms()));
+    }
+
+    pub fn update_bookmarks(&mut self, update: impl FnOnce(&mut crate::library::Bookmarks)) {
+        self.data.hydrate_bookmarks();
+        update(&mut self.data.library.bookmarks);
+        self.data.sync_bookmarks();
         self.changed();
+    }
+
+    pub fn import_bookmarks(&mut self, entries: Vec<crate::library::ImportedBookmark>) -> usize {
+        let now = now_ms();
+        let mut added = 0;
+        self.update_bookmarks(|bookmarks| {
+            let saved: std::collections::HashSet<_> = bookmarks
+                .list()
+                .into_iter()
+                .map(|bookmark| bookmark.url)
+                .collect();
+            let mut seen = std::collections::HashSet::new();
+            let fresh: Vec<_> = entries
+                .into_iter()
+                .filter(|entry| {
+                    is_web(&entry.url)
+                        && !saved.contains(&entry.url)
+                        && seen.insert(entry.url.clone())
+                })
+                .collect();
+            added = bookmarks.import_many(
+                fresh
+                    .iter()
+                    .map(|entry| (entry.url.as_str(), entry.title.as_str())),
+                now,
+            );
+            bookmarks.place_imported(&fresh, &seen);
+        });
+        added
+    }
+
+    pub fn import_visits(&mut self, entries: Vec<Visit>) -> usize {
+        if self.is_private() {
+            return 0;
+        }
+        let count = crate::library::import_history(
+            &mut self.data.history,
+            entries.into_iter().filter(|entry| is_web(&entry.url)),
+        );
+        // The import limit matches the history store's prior-browser limit.
+        self.data.history.truncate(MAX_HISTORY);
+        if count > 0 {
+            self.changed();
+        }
+        count
     }
 
     pub fn create_workspace(&mut self, name: &str) -> Option<u64> {
@@ -299,18 +350,43 @@ impl Profile {
 }
 
 impl Data {
+    fn hydrate_bookmarks(&mut self) {
+        self.library.bookmarks.import_many(
+            self.bookmarks
+                .iter()
+                .map(|bookmark| (bookmark.url.as_str(), bookmark.title.as_str())),
+            0,
+        );
+    }
+
+    fn sync_bookmarks(&mut self) {
+        self.bookmarks = self
+            .library
+            .bookmarks
+            .list()
+            .into_iter()
+            .map(|bookmark| Bookmark {
+                title: bookmark.title,
+                url: bookmark.url,
+            })
+            .collect();
+    }
+
     fn validate(&mut self) {
         if !valid_search_template(&self.settings.search_template) {
             self.settings.search_template = Settings::default().search_template;
         }
         self.bookmarks.retain(|bookmark| is_web(&bookmark.url));
+        self.hydrate_bookmarks();
+        self.sync_bookmarks();
         self.history.retain(|visit| is_web(&visit.url));
         self.history.truncate(MAX_HISTORY);
         for download in &mut self.downloads {
-            if download.status == DownloadStatus::Running {
+            if download.status.active() {
                 download.status = DownloadStatus::Interrupted;
             }
         }
+        self.library.downloads.mark_interrupted();
         let mut ids = std::collections::HashSet::new();
         self.workspaces
             .retain(|workspace| !workspace.name.trim().is_empty() && ids.insert(workspace.id));

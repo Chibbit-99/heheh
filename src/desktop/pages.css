@@ -48,6 +48,10 @@ input, button {
 input { flex: 1; min-width: 0; }
 button { cursor: pointer; }
 :focus-visible { outline: 2px solid var(--sc-focus-ring); outline-offset: 2px; }
+.qr-view { display: grid; justify-items: center; gap: 8px; }
+.qr-code { display: grid; place-items: center; width: min(100%, 208px); aspect-ratio: 1; text-align: center; }
+.qr-code svg { width: 100%; border-radius: var(--sc-radius-md); }
+.qr-view form { width: min(100%, 360px); }
 .shortcuts { display: flex; flex-wrap: wrap; gap: 8px; margin: 12px 0; }
 .shortcuts > * {
     padding: 6px 9px;
@@ -121,3 +125,38 @@ small { display: block; color: var(--sc-text-muted); }
 .top-sites a:hover { background: var(--sc-surface-hover); }
 .top-sites a span { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--sc-border); border-radius: var(--sc-radius-md); font-size: var(--sc-text-xs); }
 .top-sites a small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--sc-text-xs); }
+
+.clear-data {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+  align-items: start;
+}
+.clear-data input[type="checkbox"] {
+  min-width: auto;
+}
+
+
+.page nav[aria-label="Reading List filters"] {
+    width: auto;
+    padding: 0;
+    border: 0;
+    flex-direction: row;
+    gap: 6px;
+}
+[data-page="bookmarks"] .bookmark-tools {
+    margin-block: 12px;
+}
+[data-page="bookmarks"] summary {
+    cursor: pointer;
+    color: var(--sc-text-muted);
+}
+[data-page="bookmarks"] .bookmark-row-actions {
+    display: flex;
+    flex-wrap: wrap;
+    justify-content: end;
+    gap: 8px;
+}
+[data-page="bookmarks"] .bookmark-row-actions form {
+    margin-block: 8px 0;
+}

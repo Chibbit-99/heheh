@@ -1,8 +1,7 @@
 use super::*;
-use scterra::profile::{Download, DownloadStatus};
 
 wrap_client! {
-    pub struct PageClient { window: WindowId, tab: TabId }
+    pub struct PageClient { window: WindowId, tab: TabId, profile: SharedProfile }
 
     impl Client {
         fn display_handler(&self) -> Option<DisplayHandler> {
@@ -15,10 +14,10 @@ wrap_client! {
             Some(LoadEvents::new(self.window, self.tab))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(NavigationEvents::new(self.window, self.tab))
+            Some(NavigationEvents::new(self.window, self.tab, self.profile.clone()))
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
-            Some(DownloadEvents::new(self.window))
+            Some(DownloadEvents::new(self.profile.clone()))
         }
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
@@ -167,7 +166,7 @@ fn open_link(
 }
 
 wrap_request_handler! {
-    struct NavigationEvents { window: WindowId, tab: TabId }
+    struct NavigationEvents { window: WindowId, tab: TabId, profile: SharedProfile }
 
     impl RequestHandler {
         fn on_before_browse(
@@ -181,6 +180,20 @@ wrap_request_handler! {
             let (Some(frame), Some(request)) = (frame, request) else { return 0 };
             let url = CefString::from(&request.url()).to_string();
             if !is_internal(&url) {
+                if frame.is_main() != 0 && is_web(&url)
+                    && let Some(window) = state(self.window)
+                    && let Ok(profile) = self.profile.lock()
+                {
+                    let method = CefString::from(&request.method()).to_string();
+                    let redirect = window.borrow_mut().privacy.navigation_redirect(
+                        &profile.data.settings.privacy, profile.data.settings.strip_tracking,
+                        &url, &method, scterra::profile::now_ms(), clean_address,
+                    );
+                    if let Some(redirect) = redirect {
+                        enqueue(self.window, Command::RedirectTab(self.tab, redirect));
+                        return 1;
+                    }
+                }
                 if frame.is_main() != 0
                     && let Some(window) = state(self.window)
                     && let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == self.tab)
@@ -209,6 +222,31 @@ wrap_request_handler! {
             let explicit = expected.is_some_and(|expected| expected.trim_end_matches('/') == url.trim_end_matches('/'));
             let in_history = request.transition_type().get_raw() & TransitionType::FORWARD_BACK_FLAG.get_raw() != 0;
             i32::from(!(explicit || source.is_some() || in_history))
+        }
+
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _navigation: i32,
+            _download: i32,
+            initiator: Option<&CefString>,
+            _disable_handling: Option<&mut i32>,
+        ) -> Option<ResourceRequestHandler> {
+            let request = request?;
+            let address = CefString::from(&request.url()).to_string();
+            if !is_web(&address) {
+                return None;
+            }
+            let page = initiator.map(CefString::to_string).filter(|address| is_web(address))
+                .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
+            let profile = self.profile.lock().ok()?;
+            let settings = &profile.data.settings;
+            let block = request.resource_type() == ResourceType::IMAGE && page.is_some_and(|page| {
+                scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, &page)
+            });
+            Some(RequestPrivacy::new(settings.global_privacy_control, block))
         }
 
         fn on_open_urlfrom_tab(
@@ -277,6 +315,7 @@ wrap_load_handler! {
                 profile.record_visit(&url, &title);
                 flush(&mut profile);
             }
+            enqueue(self.window, Command::TabUtility(super::tab_utility_actions::Action::Visited(url)));
         }
 
         fn on_load_error(
@@ -315,7 +354,7 @@ wrap_find_handler! {
 }
 
 wrap_download_handler! {
-    struct DownloadEvents { window: WindowId }
+    struct DownloadEvents { profile: SharedProfile }
 
     impl DownloadHandler {
         fn can_download(&self, _browser: Option<&mut Browser>, _url: Option<&CefString>, _method: Option<&CefString>) -> i32 { 1 }
@@ -338,54 +377,33 @@ wrap_download_handler! {
             &self,
             _browser: Option<&mut Browser>,
             item: Option<&mut DownloadItem>,
-            _callback: Option<&mut DownloadItemCallback>,
+            callback: Option<&mut DownloadItemCallback>,
         ) {
-            let (Some(window), Some(item)) = (state(self.window), item) else { return };
-            if item.is_valid() == 0 {
-                return;
+            if let Some(item) = item {
+                downloads::update(&self.profile, item, callback);
             }
-            let path = CefString::from(&item.full_path()).to_string();
-            if path.is_empty() {
-                return;
+        }
+    }
+}
+
+wrap_resource_request_handler! {
+    struct RequestPrivacy { signal: bool, block: bool }
+
+    impl ResourceRequestHandler {
+        fn on_before_resource_load(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            request: Option<&mut Request>,
+            _callback: Option<&mut Callback>,
+        ) -> ReturnValue {
+            if self.block {
+                return ReturnValue::CANCEL;
             }
-            let name = std::path::Path::new(&path).file_name().and_then(|file| file.to_str()).unwrap_or("Download").to_owned();
-            let status = if item.is_complete() != 0 {
-                DownloadStatus::Complete
-            } else if item.is_canceled() != 0 {
-                DownloadStatus::Cancelled
-            } else if item.is_interrupted() != 0 {
-                DownloadStatus::Interrupted
-            } else {
-                DownloadStatus::Running
-            };
-            let download = Download {
-                id: item.id(),
-                url: CefString::from(&item.url()).to_string(),
-                name,
-                path,
-                received: u64::try_from(item.received_bytes()).unwrap_or_default(),
-                total: u64::try_from(item.total_bytes()).ok(),
-                status,
-            };
-            let profile = window.borrow().profile.clone();
-            if let Ok(mut profile) = profile.lock() {
-                if profile.is_private() {
-                    return;
-                }
-                let index = APP.with(|app| {
-                    let mut app = app.borrow_mut();
-                    *app.as_mut().expect("application").download_positions.entry(download.id).or_insert(profile.data.downloads.len())
-                });
-                if let Some(existing) = profile.data.downloads.get_mut(index) {
-                    *existing = download;
-                } else {
-                    profile.data.downloads.push(download);
-                }
-                profile.changed();
-                if status != DownloadStatus::Running {
-                    flush(&mut profile);
-                }
+            if self.signal && let Some(request) = request {
+                request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
             }
+            ReturnValue::CONTINUE
         }
     }
 }
