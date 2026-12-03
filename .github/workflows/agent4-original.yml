@@ -1,0 +1,65 @@
+# Temporary: reference screenshots of the original app for arena.ai agent #4. Removed before merging.
+name: Agent 4 original captures
+
+on:
+  push:
+    branches:
+      - arena/731087da-scbrowser-in-rust
+    paths:
+      - .github/agent4/capture.spec.ts
+      - .github/workflows/agent4-original.yml
+
+permissions:
+  contents: write
+
+jobs:
+  capture:
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          path: rust
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+          ref: original
+          path: orig
+      - uses: pnpm/action-setup@v4
+        with:
+          package_json_file: orig/package.json
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - name: Install and build the original
+        working-directory: orig
+        run: |
+          sudo apt-get update && sudo apt-get install -y imagemagick xvfb
+          pnpm install --frozen-lockfile
+          pnpm build
+      - name: Capture
+        working-directory: orig
+        env:
+          SCB_SHOTS_OUT: ${{ runner.temp }}/agent4/shots
+        run: |
+          sudo sysctl -w kernel.apparmor_restrict_unprivileged_userns=0
+          mkdir -p "$RUNNER_TEMP/agent4/shots"; touch "$RUNNER_TEMP/agent4/summary.txt"
+          cp ../rust/.github/agent4/capture.spec.ts e2e/
+          xvfb-run -a -s '-screen 0 1280x860x24' pnpm exec playwright test e2e/capture.spec.ts --workers 1 --retries 0 --timeout 600000 > "$RUNNER_TEMP/agent4/capture.log" 2>&1 || echo "capture FAIL" >> "$RUNNER_TEMP/agent4/summary.txt"
+          
+      - name: Publish
+        if: always()
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: |
+          
+          cd "$RUNNER_TEMP" && tar czf agent4.tgz agent4
+          python3 - <<'PY'
+          import base64, json, os, urllib.request
+          data = open(os.path.join(os.environ["RUNNER_TEMP"], "agent4.tgz"), "rb").read()
+          body = json.dumps({"content": base64.b64encode(data).decode(), "encoding": "base64"}).encode()
+          req = urllib.request.Request(f"https://api.github.com/repos/{os.environ['GITHUB_REPOSITORY']}/git/blobs", data=body, headers={"Authorization": "Bearer " + os.environ["GH_TOKEN"], "Accept": "application/vnd.github+json"})
+          sha = json.load(urllib.request.urlopen(req))["sha"]
+          print(f"::notice title=agent4-results::{sha} original captures")
+          PY

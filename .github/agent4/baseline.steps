@@ -1,0 +1,23 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+launch
+go http://127.0.0.1:8765/a.html
+key ctrl+t
+go http://127.0.0.1:8765/b.html
+key ctrl+d
+shot window-current
+go sc://history
+shot page-history
+go sc://bookmarks
+shot page-bookmarks
+go sc://downloads
+shot page-downloads
+go sc://settings
+shot page-settings
+go sc://reading
+shot page-reading
+go sc://archive
+shot page-archive
+key ctrl+t
+sleep 1
+shot page-newtab
+quit
