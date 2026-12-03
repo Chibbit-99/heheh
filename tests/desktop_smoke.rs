@@ -141,6 +141,8 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
 struct FixtureLoads {
     article_requested: AtomicUsize,
     article_response_written: AtomicUsize,
+    other_study_requested: AtomicUsize,
+    other_study_response_written: AtomicUsize,
     signal_requested: AtomicUsize,
     signal_incomplete: AtomicUsize,
     signal_with_header: AtomicUsize,
@@ -190,6 +192,8 @@ fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io
     }
     if path == "/article" {
         loads.article_requested.fetch_add(1, Ordering::Relaxed);
+    } else if path == "/other-study" {
+        loads.other_study_requested.fetch_add(1, Ordering::Relaxed);
     }
     if path == "/favicon.ico" {
         return stream.write_all(
@@ -229,6 +233,10 @@ fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io
         if path == "/article" {
             loads
                 .article_response_written
+                .fetch_add(1, Ordering::Relaxed);
+        } else if path == "/other-study" {
+            loads
+                .other_study_response_written
                 .fetch_add(1, Ordering::Relaxed);
         } else if path == "/signal" {
             loads
@@ -402,9 +410,51 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     xdotool(&["key", "ctrl+n"]);
     let other_window = wait_for("second regular window", || window_with_title("^New tab"));
     xdotool(&["windowfocus", &other_window, "key", "ctrl+alt+2"]);
+    // Both workspaces can show "New tab". Wait for the shortcut to activate
+    // the right workspace in the second session before using its address bar.
+    wait_for("second window activated the study workspace", || {
+        let saved = read_profile(profile.path())?;
+        let [first, second] = saved.windows.as_slice() else {
+            return None;
+        };
+        let second_window = match (
+            first.tabs.iter().any(|tab| tab.url == study_address),
+            second.tabs.iter().any(|tab| tab.url == study_address),
+        ) {
+            (true, false) => second,
+            (false, true) => first,
+            _ => return None,
+        };
+        second_window
+            .tabs
+            .get(second_window.active)
+            .is_some_and(|tab| tab.workspace == study && scterra::navigation::is_new_tab(&tab.url))
+            .then_some(())
+    });
     let other_study = format!("{home}other-study");
     enter(&other_study);
-    expect_title(&other_window, "Other study smoke page");
+    expect_title_with_diagnostics(&other_window, "Other study smoke page", |actual_title| {
+        let title_kind = if actual_title.starts_with("New tab — scTerra") {
+            "new_tab"
+        } else if actual_title.starts_with("Study smoke page — scTerra") {
+            "first_study_fixture"
+        } else {
+            "other_redacted"
+        };
+        let focus_matches = Command::new("xdotool")
+            .arg("getwindowfocus")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim() == other_window);
+        eprintln!(
+            "second workspace fixture timeout: requests={} responses_written={} title_kind={title_kind} focus_matches={focus_matches:?}",
+            fixture_loads.other_study_requested.load(Ordering::Relaxed),
+            fixture_loads
+                .other_study_response_written
+                .load(Ordering::Relaxed),
+        );
+    });
 
     xdotool(&[
         "windowfocus",
