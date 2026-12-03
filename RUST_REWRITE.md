@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **98 done**, **141 in progress**, and **273 pending**.
+This checklist tracks 512 files. **98 done**, **146 in progress**, and **268 pending**..
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -64,7 +64,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/index.ts` | **In progress** | [`src/main.rs`](src/main.rs) | Shared scope · Linux entry point, Chromium subprocess lifecycle and startup URLs. |
 | `apps/desktop/src/main/internal/background.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/internal/error.ts` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) | Shared scope · Escaped load error page has retry and an explicit HTTP fallback after a failed HTTPS upgrade. Original styling and other actions remain. |
-| `apps/desktop/src/main/internal/missing.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/internal/missing.ts` | **In progress** | [`src/missing_page.rs`](src/missing_page.rs) · [`tests/missing_page.rs`](tests/missing_page.rs) | Claimed by Dot (rust-paste) · Standalone missing and expired reader presentation only. |
 | `apps/desktop/src/main/internal/pdf.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/internal/protocol.ts` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | CEF custom scheme, native routing and isolated internal pages. |
 | `apps/desktop/src/main/internal/reader.ts` | **In progress** | [`src/desktop/reader_actions.rs`](src/desktop/reader_actions.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/page_tools/reader.rs`](src/page_tools/reader.rs) | F9 extracts the current live page and opens a sanitized Reader view with a shortcut back to the site. Original appearance controls, extraction behavior, and tab-scoped article lifetime remain. |
@@ -129,7 +129,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/shortcuts.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) | Native core accelerators include Open File, Save Page, Reader view, and Clear Browsing Data. Custom bindings and remaining original commands are pending. |
 | `apps/desktop/src/main/sidebarSites.ts` | **In progress** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/main/siteData.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/siteIcons.ts` | **Pending** |  | Shared scope |
+| `apps/desktop/src/main/siteIcons.ts` | **In progress** | [`src/site_icon_validation.rs`](src/site_icon_validation.rs) · [`tests/site_icon_validation.rs`](tests/site_icon_validation.rs) | Shared scope · Claimed by Dot (rust-snooze) · Pure local favicon byte validation only. |
 | `apps/desktop/src/main/siteNotifications.ts` | **In progress** | [`src/privacy/site_notifications.rs`](src/privacy/site_notifications.rs) | Ported the rate-limited notification inbox, read states and labels, with runtime permission events and menu wiring pending. |
 | `apps/desktop/src/main/siteTweaks.ts` | **In progress** |  | Assigned to Site appearance |
 | `apps/desktop/src/main/smokeTest.ts` | **Pending** |  |  |
@@ -155,8 +155,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/totp.ts` | **Done** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Compared with the original snapshot; preserves RFC 6238 generation, supported hash algorithms, countdown, SHA-1 leak hashing, and range parsing. |
 | `apps/desktop/src/main/updater.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/updater.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/webApps.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/webApps.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/webApps.test.ts` | **In progress** | [`src/web_app_launch.rs`](src/web_app_launch.rs) · [`tests/web_app_launch.rs`](tests/web_app_launch.rs) | Claimed by Dot (rust-feature-integration) · Inert launch-metadata fixture coverage only. |
+| `apps/desktop/src/main/webApps.ts` | **In progress** | [`src/web_app_launch.rs`](src/web_app_launch.rs) · [`tests/web_app_launch.rs`](tests/web_app_launch.rs) | Claimed by Dot (rust-feature-integration) · Pure web-app launch metadata only; no launching or filesystem writes. |
 | `apps/desktop/src/main/window.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/profile.rs`](src/profile.rs) | Shared scope · Native CEF Views chrome and browser-owned commands. Workspace renames and removals persist and update windows sharing the same profile. |
 | `apps/desktop/src/main/workspaceSchedule.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original weekday windows, overnight, validation and human-readable label cases. |
 
@@ -517,7 +517,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/components/IconButton.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Notice.tsx` | **In progress** | [`src/ui_notice.rs`](src/ui_notice.rs) · [`tests/ui_notice.rs`](tests/ui_notice.rs) | Claimed by Dot (rust-site-font) · Escaped local note/alert presentation only. Escaped note/alert presentation tested; native use pending. |
-| `packages/ui/src/components/Segmented.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Segmented.tsx` | **In progress** | [`src/ui_segmented.rs`](src/ui_segmented.rs) · [`tests/ui_segmented.rs`](tests/ui_segmented.rs) | Claimed by Dot (rust-site-font) · Standalone segmented control presentation only. |
 | `packages/ui/src/components/Spinner.tsx` | **In progress** | [`src/spinner.rs`](src/spinner.rs) · [`tests/spinner.rs`](tests/spinner.rs) | Claimed by Dot (rust-site-font) · Local status spinner presentation only. Status and reduced-motion presentation tested; native widget adoption pending. |
 | `packages/ui/src/components/Tooltip.tsx` | **Pending** |  |  |
 | `packages/ui/src/content.css` | **Pending** |  |  |
