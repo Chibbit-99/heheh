@@ -159,6 +159,23 @@ fn sidebar_probe_geometry(directory: &Path) -> Option<serde_json::Value> {
     }
 }
 
+fn sidebar_x11_fields<const N: usize>(args: &[&str], keys: [&str; N]) -> Option<[i64; N]> {
+    let output = Command::new("xdotool").args(args).output().ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = std::str::from_utf8(&output.stdout).ok()?;
+    let mut values = [0; N];
+    for (index, expected) in keys.iter().enumerate() {
+        let value = text.lines().find_map(|line| {
+            let (key, value) = line.split_once('=')?;
+            (key == *expected).then_some(value)
+        })?;
+        values[index] = value.parse().ok()?;
+    }
+    Some(values)
+}
+
 fn sidebar_reload_control(
     directory: &Path,
     window: &str,
@@ -174,14 +191,20 @@ fn sidebar_reload_control(
     let toolbar = sidebar_probe_rect(&geometry["toolbar"]["from_screen"])?;
     let reload = &geometry["reload"];
     let target = sidebar_probe_rect(&reload["from_screen"])?;
-    // A wrong/stale snapshot must not turn into an unrelated native click.
+    let [window_id, origin_x, origin_y, client_width, client_height, screen] = sidebar_x11_fields(
+        &["getwindowgeometry", "--shell", window],
+        ["WINDOW", "X", "Y", "WIDTH", "HEIGHT", "SCREEN"],
+    )?;
+    // The locked CEF binding does not copy back convert_point_to_window's
+    // mutable Point. Use screen bounds checked against the actual X11 client.
     if (geometry["scale"].as_f64()? - 1.0).abs() > f64::EPSILON
+        || window_id != window.parse::<i64>().ok()?
         || root != client
-        || client[2] < 540
-        || client[3] < 360
+        || client != [0, 0, client_width, client_height]
+        || client_width < 540
+        || client_height < 360
         || !sidebar_probe_contains(root, toolbar)
         || !sidebar_probe_contains(toolbar, target)
-        || sidebar_probe_rect(&reload["position"])? != target
         || !geometry["verified_reload"].as_bool()?
         || !reload["enabled"].as_bool()?
         || !reload["visible"].as_bool()?
@@ -194,15 +217,27 @@ fn sidebar_reload_control(
         sidebar_probe_rect(&geometry[view]["from_screen"])
             .map(|bounds| sidebar_probe_contains(bounds, original_pointer))
     };
+    let pointer_matches = |relative_x: i64, relative_y: i64| {
+        let [actual_x, actual_y, actual_screen] =
+            sidebar_x11_fields(&["getmouselocation", "--shell"], ["X", "Y", "SCREEN"])?;
+        Some(
+            actual_screen == screen
+                && actual_x == origin_x.checked_add(relative_x)?
+                && actual_y == origin_y.checked_add(relative_y)?,
+        )
+    };
     eprintln!(
-        "sidebar fixture measured original point: inside_rail_first={:?} inside_active_web={:?}",
+        "sidebar fixture measured original point: x11_pointer_matches={:?} inside_rail_first={:?} inside_active_web={:?}",
+        pointer_matches(original_pointer[0], original_pointer[1]),
         covers_original_pointer("rail_first"),
         covers_original_pointer("active_web"),
     );
 
     let [x, y, width, height] = target;
-    let x = x.checked_add(width / 2)?.to_string();
-    let y = y.checked_add(height / 2)?.to_string();
+    let center_x = x.checked_add(width / 2)?;
+    let center_y = y.checked_add(height / 2)?;
+    let x = center_x.to_string();
+    let y = center_y.to_string();
     let visits = || {
         read_profile(directory)?
             .history
@@ -211,14 +246,22 @@ fn sidebar_reload_control(
             .map(|visit| visit.count)
     };
     let baseline = visits()?;
-    let click_sent = Command::new("xdotool")
-        .args(mouse_click(window, &x, &y))
-        .stdout(Stdio::null())
-        .stderr(Stdio::null())
-        .status()
-        .ok()?
-        .success();
-    if !click_sent {
+    let mouse = mouse_click(window, &x, &y);
+    let send_mouse = |args: &[&str]| {
+        Command::new("xdotool")
+            .args(args)
+            .stdout(Stdio::null())
+            .stderr(Stdio::null())
+            .status()
+            .ok()
+            .is_some_and(|status| status.success())
+    };
+    // As in the original click, use window-relative movement and an XTEST
+    // click with no --window override. Verify the position before clicking.
+    if !send_mouse(&mouse[..5])
+        || pointer_matches(center_x, center_y) != Some(true)
+        || !send_mouse(&mouse[5..])
+    {
         return None;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
