@@ -1,10 +1,13 @@
 pub mod calc;
+pub mod code_highlight;
+pub mod download_text;
 pub mod highlights;
 pub mod native_theme;
 pub mod navigation;
 pub mod omnibox;
 pub mod paste;
 pub mod profile;
+pub mod reading_list;
 pub mod site_font;
 pub mod site_tweaks;
 pub mod snooze;

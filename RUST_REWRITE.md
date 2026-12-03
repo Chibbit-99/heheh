@@ -269,8 +269,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/chime.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.css`
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts`
-- [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts` → [`tests/code_highlight.rs`](tests/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Code-pane syntax tokenizer cases only; desktop integration excluded from this claim.
-- [ ] `apps/desktop/src/renderer/src/shared/highlight.ts` → [`src/code_highlight.rs`](src/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Code-pane syntax tokenizer only; desktop integration excluded from this claim.
+- [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts` → [`tests/code_highlight.rs`](tests/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Original tokenization fixtures run in Rust. Renderer parity remains separate.
+- [ ] `apps/desktop/src/renderer/src/shared/highlight.ts` → [`src/code_highlight.rs`](src/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Generic tokenizer ported and tested; the rendered code pane is not wired.
 - [ ] `apps/desktop/src/renderer/src/shared/markFound.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/pasteCleanly.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/pastedPicture.ts`
@@ -408,8 +408,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/clearData.ts`
 - [ ] `packages/shared/src/containers.ts` — shared scope
 - [ ] `packages/shared/src/downloadRules.ts`
-- [ ] `packages/shared/src/downloadText.test.ts` → [`tests/download_text.rs`](tests/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Download status formatting cases only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/downloadText.ts` → [`src/download_text.rs`](src/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Download status formatting only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/downloadText.test.ts` → [`tests/download_text.rs`](tests/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Original status, speed, and ETA cases now run in Rust.
+- [ ] `packages/shared/src/downloadText.ts` → [`src/download_text.rs`](src/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Shared download-status formatting ported; list and desktop wiring pending.
 - [ ] `packages/shared/src/files.test.ts`
 - [ ] `packages/shared/src/files.ts`
 - [ ] `packages/shared/src/gestures.ts`
@@ -443,7 +443,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/questions.ts` — shared scope
 - [ ] `packages/shared/src/quiz.ts`
 - [ ] `packages/shared/src/reader.ts`
-- [ ] `packages/shared/src/readingList.ts` → [`src/reading_list.rs`](src/reading_list.rs) — in progress · Claimed by Dot (rust-snooze) · Local reading-list model and progress only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/readingList.ts` → [`src/reading_list.rs`](src/reading_list.rs) — in progress · Claimed by Dot (rust-snooze) · Shared data, progress, recommendations, and digest ported with Rust tests; desktop wiring pending.
 - [ ] `packages/shared/src/recap.ts`
 - [ ] `packages/shared/src/release0100.test.ts` — shared scope
 - [ ] `packages/shared/src/release046.test.ts` — shared scope
