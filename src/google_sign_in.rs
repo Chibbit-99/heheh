@@ -80,3 +80,51 @@ pub fn request_headers(
     }
     headers
 }
+
+/// CEF's renderer callback installs the store's client-hint view before page scripts run.
+#[cfg(feature = "desktop")]
+pub mod renderer {
+    use cef::*;
+
+    const STORE_BRANDS: &str = r#"(() => {
+        if (location.hostname !== 'chromewebstore.google.com') return;
+        const match = /Chrome\/([0-9.]+)/.exec(navigator.userAgent);
+        const full = match ? match[1] : '140.0.0.0';
+        const major = full.split('.')[0];
+        const brands = [
+            {brand: 'Chromium', version: major},
+            {brand: 'Google Chrome', version: major},
+            {brand: 'Not_A Brand', version: '24'}
+        ];
+        const real = navigator.userAgentData;
+        const data = {
+            brands, mobile: false, platform: real?.platform ?? '',
+            getHighEntropyValues: async hints => {
+                const values = real ? await real.getHighEntropyValues([...new Set([...hints, 'uaFullVersion'])]) : {};
+                const actualFull = values.uaFullVersion || full;
+                const fullVersionList = brands.map(({brand}) => ({brand, version: brand === 'Not_A Brand' ? '24.0.0.0' : actualFull}));
+                return {...values, brands, mobile: false, fullVersionList, uaFullVersion: actualFull};
+            },
+            toJSON: () => ({brands, mobile: false, platform: real?.platform ?? ''})
+        };
+        Object.defineProperty(Navigator.prototype, 'userAgentData', {get: () => data, configurable: true});
+    })();"#;
+
+    pub fn handler() -> RenderProcessHandler {
+        StoreBrands::new()
+    }
+
+    wrap_render_process_handler! {
+        struct StoreBrands;
+        impl RenderProcessHandler {
+            fn on_context_created(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+                let Some(context) = context else { return };
+                if context.enter() == 0 { return; }
+                let mut result = None;
+                let mut exception = None;
+                context.eval(Some(&CefString::from(STORE_BRANDS)), None, 0, Some(&mut result), Some(&mut exception));
+                context.exit();
+            }
+        }
+    }
+}
