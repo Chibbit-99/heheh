@@ -257,10 +257,10 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/OverlayApp.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/PasswordPrompt.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/PasswordSuggest.tsx` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/overlay/SiteControls.tsx` | **In progress** | Not recorded | [`src/desktop/qr_actions.rs`](src/desktop/qr_actions.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/pages.css`](src/desktop/pages.css) | Ports QR rendering and Copy link to a dedicated internal browser page reached from the native menu. The site controls popup placement and unrelated controls remain open. |
-| `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` | **In progress** | Not recorded | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Keyboard and pointer selection of local suggestions. |
-| `apps/desktop/src/renderer/src/overlay/TabSearch.tsx` | **In progress** | Not recorded | [`src/omnibox.rs`](src/omnibox.rs) | Search open tab titles and addresses from the sidebar. The original popup and page-text search are pending. |
-| `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` | **In progress** | Not recorded | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) · [`src/desktop/vertical_tabs.css`](src/desktop/vertical_tabs.css) · [`src/profile.rs`](src/profile.rs) | Shared scope · Create, rename and remove workspaces from a sidebar editor. Scheduling, Focus Mode and the original popup layout are pending. |
+| `apps/desktop/src/renderer/src/overlay/SiteControls.tsx` | **In progress** | arena.ai agent #5 | [`src/desktop/qr_actions.rs`](src/desktop/qr_actions.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/pages.css`](src/desktop/pages.css) | Ports QR rendering and Copy link to a dedicated internal browser page reached from the native menu. The site controls popup placement and unrelated controls remain open. |
+| `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` | **In progress** | arena.ai agent #5 | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Keyboard and pointer selection of local suggestions. |
+| `apps/desktop/src/renderer/src/overlay/TabSearch.tsx` | **In progress** | arena.ai agent #5 | [`src/omnibox.rs`](src/omnibox.rs) | Search open tab titles and addresses from the sidebar. The original popup and page-text search are pending. |
+| `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` | **In progress** | arena.ai agent #5 | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) · [`src/desktop/vertical_tabs.css`](src/desktop/vertical_tabs.css) · [`src/profile.rs`](src/profile.rs) | Shared scope · Create, rename and remove workspaces from a sidebar editor. Scheduling, Focus Mode and the original popup layout are pending. |
 | `apps/desktop/src/renderer/src/overlay/main.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/overlay/overlay.css` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **In progress** | Dot (rust-site-font) | [`src/choice_list.rs`](src/choice_list.rs) · [`tests/choice_list.rs`](tests/choice_list.rs) | Local choice-list markup and styles only. Escaped single/multiple choice markup tested; interaction wiring pending. |
@@ -270,20 +270,20 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/shared/QuestionCard.tsx` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/shared/ReplyContent.tsx` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/shared/ReportPane.tsx` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx` | **In progress** | Not recorded | [`src/resize_handle.rs`](src/resize_handle.rs) · [`tests/resize_handle.rs`](tests/resize_handle.rs) | Resize model and input handling ported. Native surfaces and styling pending. |
+| `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx` | **In progress** | arena.ai agent #5 | [`src/resize_handle.rs`](src/resize_handle.rs) · [`tests/resize_handle.rs`](tests/resize_handle.rs) | Resize model and input handling ported. Native surfaces and styling pending. |
 | `apps/desktop/src/renderer/src/shared/TabPicker.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/VoiceButton.tsx` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/shared/chime.ts` | **In progress** | Not recorded | [`src/chime.rs`](src/chime.rs) · [`tests/chime.rs`](tests/chime.rs) | Tone timing and gain match the reference. Sound playback pending. |
+| `apps/desktop/src/renderer/src/shared/chime.ts` | **In progress** | arena.ai agent #5 | [`src/chime.rs`](src/chime.rs) · [`tests/chime.rs`](tests/chime.rs) | Tone timing and gain match the reference. Sound playback pending. |
 | `apps/desktop/src/renderer/src/shared/funFlags.css` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/shared/funFlags.ts` | **In progress** | Not recorded | [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) | Daylight/disco accents and reduced-motion precedence tested; DOM, style and sound wiring pending. |
-| `apps/desktop/src/renderer/src/shared/highlight.test.ts` | **In progress** | Not recorded | [`tests/code_highlight.rs`](tests/code_highlight.rs) | Original tokenization fixtures run in Rust. Renderer parity remains separate. |
-| `apps/desktop/src/renderer/src/shared/highlight.ts` | **In progress** | Not recorded | [`src/code_highlight.rs`](src/code_highlight.rs) | Generic tokenizer ported and tested. The rendered code pane is not wired. |
-| `apps/desktop/src/renderer/src/shared/markFound.ts` | **In progress** | Not recorded | [`src/mark_found.rs`](src/mark_found.rs) · [`tests/mark_found.rs`](tests/mark_found.rs) | Result matching and safe UTF-16 text ranges ported; DOM wiring pending. |
+| `apps/desktop/src/renderer/src/shared/funFlags.ts` | **In progress** | arena.ai agent #5 | [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) | Daylight/disco accents and reduced-motion precedence tested; DOM, style and sound wiring pending. |
+| `apps/desktop/src/renderer/src/shared/highlight.test.ts` | **In progress** | arena.ai agent #5 | [`tests/code_highlight.rs`](tests/code_highlight.rs) | Original tokenization fixtures run in Rust. Renderer parity remains separate. |
+| `apps/desktop/src/renderer/src/shared/highlight.ts` | **In progress** | arena.ai agent #5 | [`src/code_highlight.rs`](src/code_highlight.rs) | Generic tokenizer ported and tested. The rendered code pane is not wired. |
+| `apps/desktop/src/renderer/src/shared/markFound.ts` | **In progress** | arena.ai agent #5 | [`src/mark_found.rs`](src/mark_found.rs) · [`tests/mark_found.rs`](tests/mark_found.rs) | Result matching and safe UTF-16 text ranges ported; DOM wiring pending. |
 | `apps/desktop/src/renderer/src/shared/pasteCleanly.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/pastedPicture.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/speak.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/shared/stopNotes.ts` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/shared/useAutofill.ts` | **In progress** | Not recorded | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Inline completion, Enter acceptance and continued typing pass the desktop smoke test. IME and edit-edge cases still need comparison. |
+| `apps/desktop/src/renderer/src/shared/useAutofill.ts` | **In progress** | arena.ai agent #5 | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Inline completion, Enter acceptance and continued typing pass the desktop smoke test. IME and edit-edge cases still need comparison. |
 | `apps/desktop/src/renderer/src/state/app.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/state/assistant.ts` | **Pending** |  |  | Shared scope |
 | `apps/desktop/src/renderer/src/state/files.ts` | **Pending** |  |  |  |
@@ -327,7 +327,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/audit.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/autofill.spec.ts` | **Pending** |  |  |  |
 | `e2e/briefs.spec.ts` | **Pending** |  |  |  |
-| `e2e/browser.spec.ts` | **In progress** | Not recorded | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, workspace creation and switching, bookmarks, private windows, session restore and internal-page isolation. It also verifies renaming and removing a workspace across two windows without losing their live tabs. |
+| `e2e/browser.spec.ts` | **In progress** | arena.ai agent #5 | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, workspace creation and switching, bookmarks, private windows, session restore and internal-page isolation. It also verifies renaming and removing a workspace across two windows without losing their live tabs. |
 | `e2e/fixtures/action-extension/background.js` | **Pending** |  |  |  |
 | `e2e/fixtures/action-extension/manifest.json` | **Pending** |  |  |  |
 | `e2e/fixtures/action-extension/page.html` | **Pending** |  |  |  |
@@ -346,7 +346,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/hidden.sh` | **Pending** |  |  |  |
 | `e2e/menus-capture.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/newtab.spec.ts` | **Pending** |  |  |  |
-| `e2e/omnibox.spec.ts` | **In progress** | Not recorded | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers address entry, inline completion and scoped history. Network suggestions are pending. |
+| `e2e/omnibox.spec.ts` | **In progress** | arena.ai agent #5 | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers address entry, inline completion and scoped history. Network suggestions are pending. |
 | `e2e/performance.spec.ts` | **Pending** |  |  |  |
 | `e2e/phase10.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/phase3.spec.ts` | **Pending** |  |  |  |
@@ -360,7 +360,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/realAi.spec.ts` | **Pending** |  |  |  |
 | `e2e/release0100.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/release043.spec.ts` | **Pending** |  |  |  |
-| `e2e/release044.spec.ts` | **In progress** | Not recorded | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | The Linux smoke scenario loads a saved sidebar site and confirms that the active page and ordinary tab count stay the same. Other release scenarios remain pending. |
+| `e2e/release044.spec.ts` | **In progress** | arena.ai agent #5 | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | The Linux smoke scenario loads a saved sidebar site and confirms that the active page and ordinary tab count stay the same. Other release scenarios remain pending. |
 | `e2e/release045.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/release046.spec.ts` | **Pending** |  |  | Shared scope |
 | `e2e/release047.spec.ts` | **Pending** |  |  | Shared scope |
@@ -391,15 +391,15 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | Original file | Status | Claimed by | Rust destination | Notes |
 | --- | --- | --- | --- | --- |
 | `packages/ai/package.json` | **Pending** |  |  |  |
-| `packages/ai/src/ai.test.ts` | **In progress** | Not recorded | [`tests/assistant.rs`](tests/assistant.rs) | Shared scope · Rust loopback tests cover SSE and chat formatting/context including streamed tools. Status variants and remaining provider fixtures need coverage. |
+| `packages/ai/src/ai.test.ts` | **In progress** | arena.ai agent #5 | [`tests/assistant.rs`](tests/assistant.rs) | Shared scope · Rust loopback tests cover SSE and chat formatting/context including streamed tools. Status variants and remaining provider fixtures need coverage. |
 | `packages/ai/src/anthropic.ts` | **Done** |  | [`src/assistant/anthropic.rs`](src/assistant/anthropic.rs) | Ports requests paginated model discovery streaming thinking and tool calls. |
 | `packages/ai/src/context.ts` | **Done** |  | [`src/assistant/context.rs`](src/assistant/context.rs) | Ports prompts with bounded page context citations reports and attachment instructions. |
 | `packages/ai/src/index.ts` | **Done** |  | [`src/assistant/mod.rs`](src/assistant/mod.rs) | Shared scope · Exports provider clients and portable assistant modules. |
 | `packages/ai/src/openai.ts` | **Done** |  | [`src/assistant/openai.rs`](src/assistant/openai.rs) | Ports compatible message formatting models streaming replies tool calls and reasoning. |
 | `packages/ai/src/sse.ts` | **Done** |  | [`src/assistant/sse.rs`](src/assistant/sse.rs) | Decodes incremental SSE across UTF-8 and line boundaries. |
-| `packages/ai/src/tasks.test.ts` | **In progress** | Not recorded | [`tests/assistant.rs`](tests/assistant.rs) | Tests cover tab grouping and commands, translation, date range parsing, site categories and rejected browser actions. |
-| `packages/ai/src/tasks.ts` | **In progress** | Not recorded | [`src/assistant/tasks.rs`](src/assistant/tasks.rs) | Ports assistant task prompt builders and parsers with desktop model invocation and task execution pending. |
-| `packages/ai/src/thinking.test.ts` | **In progress** | Not recorded | [`tests/assistant.rs`](tests/assistant.rs) | Loopback fixtures cover OpenAI effort and streaming plus Anthropic signed reasoning replay metadata. |
+| `packages/ai/src/tasks.test.ts` | **In progress** | arena.ai agent #5 | [`tests/assistant.rs`](tests/assistant.rs) | Tests cover tab grouping and commands, translation, date range parsing, site categories and rejected browser actions. |
+| `packages/ai/src/tasks.ts` | **In progress** | arena.ai agent #5 | [`src/assistant/tasks.rs`](src/assistant/tasks.rs) | Ports assistant task prompt builders and parsers with desktop model invocation and task execution pending. |
+| `packages/ai/src/thinking.test.ts` | **In progress** | arena.ai agent #5 | [`tests/assistant.rs`](tests/assistant.rs) | Loopback fixtures cover OpenAI effort and streaming plus Anthropic signed reasoning replay metadata. |
 | `packages/ai/src/types.ts` | **Done** |  | [`src/assistant/types.rs`](src/assistant/types.rs) | Defines typed chat messages stream events provider options tool calls and API errors. |
 | `packages/ai/tsconfig.json` | **Pending** |  |  |  |
 
@@ -432,9 +432,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/highlights.ts` | **Done** |  | [`src/highlights.rs`](src/highlights.rs) | Highlights preserve query, remove fragment, and build bounded prompts, note summaries, and Markdown. |
 | `packages/shared/src/index.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/ipc.ts` | **Pending** |  |  | Shared scope |
-| `packages/shared/src/library.ts` | **In progress** | Not recorded | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/library/downloads.rs`](src/library/downloads.rs) · [`src/library/storage.rs`](src/library/storage.rs) | Shared scope · Bookmark and download types and permission prompts are ported. Shared task and Web App types remain. |
+| `packages/shared/src/library.ts` | **In progress** | arena.ai agent #5 | [`src/library/bookmarks.rs`](src/library/bookmarks.rs) · [`src/library/downloads.rs`](src/library/downloads.rs) · [`src/library/storage.rs`](src/library/storage.rs) | Shared scope · Bookmark and download types and permission prompts are ported. Shared task and Web App types remain. |
 | `packages/shared/src/memory.ts` | **Done** |  | [`src/memory.rs`](src/memory.rs) · [`tests/memory.rs`](tests/memory.rs) | Opt-in memory note schema and rendering, whitespace, and remember command. Retained Dots port and tests. |
-| `packages/shared/src/newtab.test.ts` | **In progress** | Not recorded | [`tests/page_tools.rs`](tests/page_tools.rs) | Ports the new-tab defaults, invalid customizations, background image signatures and contrast assertions. Combined scrubStack and settings sanitizer checks live outside this slice. |
+| `packages/shared/src/newtab.test.ts` | **In progress** | arena.ai agent #5 | [`tests/page_tools.rs`](tests/page_tools.rs) | Ports the new-tab defaults, invalid customizations, background image signatures and contrast assertions. Combined scrubStack and settings sanitizer checks live outside this slice. |
 | `packages/shared/src/newtab.ts` | **Done** |  | [`src/page_tools/newtab.rs`](src/page_tools/newtab.rs) | Ports widget settings, scheduling, defaults, input validation, image signature detection, and contrast detection. |
 | `packages/shared/src/omnibox.test.ts` | **Done** |  | [`tests/omnibox.rs`](tests/omnibox.rs) | The original suggestion and autofill cases pass. |
 | `packages/shared/src/omnibox.ts` | **Done** |  | [`src/omnibox.rs`](src/omnibox.rs) | Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows. |
