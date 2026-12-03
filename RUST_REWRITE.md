@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **101 done**, **156 in progress**, and **255 pending**. **19.7% verified**.
+This checklist tracks 512 files. **101 done**, **160 in progress**, and **251 pending**. **19.7% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -196,7 +196,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/TabStrip.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Horizontal tab strip. |
 | `apps/desktop/src/renderer/src/components/Toolbar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Native navigation, address and library controls. |
 | `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx` | **In progress** | [`src/update_screen.rs`](src/update_screen.rs) · [`tests/update_screen.rs`](tests/update_screen.rs) | Claimed by Dot (rust-site-font) · Script-free update presentation only; no updater changes. Install-only escaped view tested; native screen wiring pending. |
-| `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx` | **In progress** | [`src/vertical_bookmarks_view.rs`](src/vertical_bookmarks_view.rs) · [`tests/vertical_bookmarks_view.rs`](tests/vertical_bookmarks_view.rs) | Claimed by Dot (rust-snooze) · Passive bookmark rail and folder projection only. Native navigation, settings and UI integration remain unverified. |
 | `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Vertical layout, collapse and expand, tab controls, search entry and workspace management. Resize, groups and other sidebar tools are pending. |
 | `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) | Create workspaces, switch through the sidebar or Ctrl+Alt+number, and right-click a workspace to edit it. Focus Mode controls and horizontal layout parity are pending. |
 | `apps/desktop/src/renderer/src/env.d.ts` | **Pending** |  |  |
@@ -513,15 +513,15 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/package.json` | **Pending** |  |  |
 | `packages/ui/src/components/Button.tsx` | **In progress** | [`src/ui_button.rs`](src/ui_button.rs) · [`tests/ui_button.rs`](tests/ui_button.rs) | Claimed by Dot (rust-site-font) · Standalone button markup and style only. Original variants, sizes and escaped accessible button rendering tested; event wiring still pending. |
 | `packages/ui/src/components/Chip.tsx` | **In progress** | [`src/ui_chip.rs`](src/ui_chip.rs) · [`tests/ui_chip.rs`](tests/ui_chip.rs) | Claimed by Dot (rust-site-font) · Escaped local toggle presentation only. Escaped toggle presentation tested; event wiring pending. |
-| `packages/ui/src/components/Field.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Field.tsx` | **In progress** | [`src/ui_field.rs`](src/ui_field.rs) · [`tests/ui_field.rs`](tests/ui_field.rs) | Claimed by Dot (rust-paste) · Script-free field presentation and accessible state only. Native controls, events and styling remain unverified. |
 | `packages/ui/src/components/IconButton.tsx` | **In progress** | [`src/ui_icon_button.rs`](src/ui_icon_button.rs) · [`tests/ui_icon_button.rs`](tests/ui_icon_button.rs) | Claimed by Dot (rust-site-font) · Standalone accessible icon-button presentation only. Accessible labels, compact sizing and escaped markup fixtures; native events and tooltip remain separate. |
 | `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Notice.tsx` | **In progress** | [`src/ui_notice.rs`](src/ui_notice.rs) · [`tests/ui_notice.rs`](tests/ui_notice.rs) | Claimed by Dot (rust-site-font) · Escaped local note/alert presentation only. Escaped note/alert presentation tested; native use pending. |
 | `packages/ui/src/components/Segmented.tsx` | **In progress** | [`src/ui_segmented.rs`](src/ui_segmented.rs) · [`tests/ui_segmented.rs`](tests/ui_segmented.rs) | Claimed by Dot (rust-site-font) · Standalone segmented control presentation only. Rendering, selected and disabled semantics, styles and escaping verified; interaction and native settings wiring remain. |
 | `packages/ui/src/components/Spinner.tsx` | **In progress** | [`src/spinner.rs`](src/spinner.rs) · [`tests/spinner.rs`](tests/spinner.rs) | Claimed by Dot (rust-site-font) · Local status spinner presentation only. Status and reduced-motion presentation tested; native widget adoption pending. |
-| `packages/ui/src/components/Tooltip.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Tooltip.tsx` | **In progress** | [`src/ui_tooltip.rs`](src/ui_tooltip.rs) · [`tests/ui_tooltip.rs`](tests/ui_tooltip.rs) | Claimed by Dot (rust-site-font) · Pure visibility timing and escaped bubble markup only. Native focus, hover and placement remain unverified. |
 | `packages/ui/src/content.css` | **Pending** |  |  |
-| `packages/ui/src/cx.ts` | **Pending** |  |  |
+| `packages/ui/src/cx.ts` | **In progress** | [`src/ui_class_names.rs`](src/ui_class_names.rs) · [`tests/ui_class_names.rs`](tests/ui_class_names.rs) | Claimed by Dot (rust-feature-integration) · Typed class name composition used by UI callers only. General JavaScript coercion is excluded. |
 | `packages/ui/src/index.ts` | **Pending** |  |  |
 | `packages/ui/src/native-theme.ts` | **Done** | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
 | `packages/ui/src/theme.css` | **Pending** |  |  |
