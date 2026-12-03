@@ -134,6 +134,12 @@ fn sidebar_probe_contains(outer: [i64; 4], inner: [i64; 4]) -> bool {
 }
 
 fn sidebar_probe_geometry(directory: &Path) -> Option<serde_json::Value> {
+    let path = directory.join("sidebar-smoke-geometry.json");
+    match std::fs::remove_file(&path) {
+        Ok(()) => {}
+        Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+        Err(_) => return None,
+    }
     // Ask the first smoke window to snapshot its Views now, not during startup.
     if !Command::new("xdotool")
         .args(["key", "ctrl+shift+F8"])
@@ -147,7 +153,7 @@ fn sidebar_probe_geometry(directory: &Path) -> Option<serde_json::Value> {
     }
     let deadline = Instant::now() + Duration::from_secs(3);
     loop {
-        if let Ok(file) = std::fs::File::open(directory.join("sidebar-smoke-geometry.json"))
+        if let Ok(file) = std::fs::File::open(&path)
             && let Ok(geometry) = serde_json::from_reader(file.take(4096))
         {
             return Some(geometry);
@@ -265,10 +271,20 @@ fn sidebar_reload_control(
     };
     // As in the original click, use window-relative movement and an XTEST
     // click with no --window override. Verify the position before clicking.
-    if !send_mouse(&mouse[..5])
-        || pointer_matches(center_x, center_y) != Some(true)
-        || !send_mouse(&mouse[5..])
-    {
+    if !send_mouse(&mouse[..5]) || pointer_matches(center_x, center_y) != Some(true) {
+        return None;
+    }
+    // Observe the native display states without holding a button or changing
+    // any state. The one physical Reload click still follows the normal path.
+    let before_reload = sidebar_probe_geometry(directory);
+    let reload_state = before_reload
+        .as_ref()
+        .and_then(|geometry| geometry["reload"]["button_state"].as_str());
+    eprintln!(
+        "sidebar fixture native button states: rail_after_sidebar_click={:?} reload_before_control_click={reload_state:?}",
+        geometry["rail_first"]["button_state"].as_str(),
+    );
+    if pointer_matches(center_x, center_y) != Some(true) || !send_mouse(&mouse[5..]) {
         return None;
     }
     let deadline = Instant::now() + Duration::from_secs(3);

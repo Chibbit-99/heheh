@@ -630,12 +630,20 @@ fn sidebar_smoke_geometry(id: WindowId) -> Option<()> {
         let mut origin = Point { x: 0, y: 0 };
         let has_position = view.convert_point_to_window(Some(&mut origin)) != 0;
         let size = view.size();
+        let button_state = view.as_button().map(|button| match button.state() {
+            ButtonState::NORMAL => "normal",
+            ButtonState::HOVERED => "hovered",
+            ButtonState::PRESSED => "pressed",
+            ButtonState::DISABLED => "disabled",
+            _ => "unknown",
+        });
         serde_json::json!({
             "position": has_position.then_some([origin.x, origin.y, size.width, size.height]),
             "from_screen": to_window(view.bounds_in_screen()),
             "enabled": view.is_enabled() != 0,
             "visible": view.is_visible() != 0,
             "drawn": view.is_drawn() != 0,
+            "button_state": button_state,
         })
     };
     // Chrome::new adds [top, toolbar, bookmarks, find_bar, body]; the toolbar
@@ -1754,7 +1762,13 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
-        Command::SidebarSites(action) => sidebar_sites::run(&window, action),
+        Command::SidebarSites(action) => {
+            #[cfg(target_os = "linux")]
+            if sidebar_smoke_enabled(id) && matches!(&action, sidebar_sites::Action::Toggle(_)) {
+                eprintln!("sidebar fixture: native rail Toggle command received");
+            }
+            sidebar_sites::run(&window, action);
+        }
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::EditWorkspace(target) => {
@@ -2027,6 +2041,10 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Reload(force) => {
+            #[cfg(target_os = "linux")]
+            if !force && sidebar_smoke_enabled(id) {
+                eprintln!("sidebar fixture: native Reload command received");
+            }
             if let Some(browser) = browser(&window) {
                 if force {
                     browser.reload_ignore_cache();
