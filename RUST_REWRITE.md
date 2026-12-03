@@ -92,7 +92,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/passwords.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/passwords.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/permissions.ts` | **In progress** | [`src/privacy/permissions.rs`](src/privacy/permissions.rs) | Ported permission mapping, decisions and active-tab quiet prompt state, with browser callbacks and chrome pending. |
-| `apps/desktop/src/main/printing.ts` | **In progress** | [`src/page_tools/print.rs`](src/page_tools/print.rs) · [`src/desktop/mod.rs`](src/desktop/mod.rs) | Plans print ranges, PDFs, printer availability, copies and duplex, with the existing system print action in the browser. The browser-specific print dialog and custom PDF/native printer choice dispatch remain open. |
+| `apps/desktop/src/main/printing.ts` | **In progress** | [`src/page_tools/print.rs`](src/page_tools/print.rs) · [`src/desktop/mod.rs`](src/desktop/mod.rs) | Plans print ranges, PDFs, printer availability, copies and duplex, with the existing system print action in the browser. The browser-specific print dialog and custom PDF/native printer choice dispatch remain open. · Assigned to Print dialog |
 | `apps/desktop/src/main/privacy/service.ts` | **In progress** | [`src/privacy/service.rs`](src/privacy/service.rs) | Ported HTTPS upgrades, falling back to HTTP where explicitly allowed, tracking exception policies, and image rules, while filter-list loading and cosmetic enforcement remain pending. |
 | `apps/desktop/src/main/privacyAndPasswords.test.ts` | **In progress** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both multilingual cookie banner wording cases from this mixed suite. |
 | `apps/desktop/src/main/privacyStats.test.ts` | **Complete** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both seven-day summary and fourteen-day retention cases, including hydration after serialization. |
@@ -112,11 +112,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/release092.test.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/release093.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/release103.test.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/reportDocx.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/reportDocx.ts` | **Pending** |  | Assigned to Office export |
 | `apps/desktop/src/main/reportExport.ts` | **In progress** | [`src/reports/export.rs`](src/reports/export.rs) | Ports save validation source checks notes selection and file writing with desktop dialog PDF and structured document rendering still pending. |
 | `apps/desktop/src/main/reportNotes.ts` | **Complete** | [`src/reports/notes.rs`](src/reports/notes.rs) | Ports model-independent speaker notes prompts and parsing with slide count normalization. |
-| `apps/desktop/src/main/reportPptx.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/reportPptx.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/reportPptx.test.ts` | **Pending** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportPptx.ts` | **Pending** |  | Assigned to Office export |
 | `apps/desktop/src/main/reporter.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Exercises log scrubbing opt-in behavior daily deduplication and unclean restart with actual telemetry dispatch and profile storage tests pending. |
 | `apps/desktop/src/main/reporter.ts` | **In progress** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports crash logs unclean-exit detection and consent-gated usage payloads with native persistence timer and telemetry delivery pending. |
 | `apps/desktop/src/main/savePage.ts` | **In progress** | [`src/desktop/file_actions.rs`](src/desktop/file_actions.rs) · [`src/page_tools/save.rs`](src/page_tools/save.rs) | Ctrl+S opens a native chooser and saves current HTML. Complete page bundles and MHTML export remain. |
@@ -127,11 +127,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/sessionCookies.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Persists search, tab layout, bookmarks bar, startup, tracking cleanup, HTTPS-only and privacy signal settings. Remaining settings and original arrangement are pending. |
 | `apps/desktop/src/main/shortcuts.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) | Native core accelerators include Open File, Save Page, Reader view, and Clear Browsing Data. Custom bindings and remaining original commands are pending. |
-| `apps/desktop/src/main/sidebarSites.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/sidebarSites.ts` | **Pending** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/main/siteData.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/siteIcons.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/siteNotifications.ts` | **In progress** | [`src/privacy/site_notifications.rs`](src/privacy/site_notifications.rs) | Ported the rate-limited notification inbox, read states and labels, with runtime permission events and menu wiring pending. |
-| `apps/desktop/src/main/siteTweaks.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/siteTweaks.ts` | **Pending** |  | Assigned to Site appearance |
 | `apps/desktop/src/main/smokeTest.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/snooze.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Wake time/order, retained container in the store and retry with no window. |
 | `apps/desktop/src/main/snooze.ts` | **In progress** | [`src/tab_tools/snooze.rs`](src/tab_tools/snooze.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local profile store, browser timers, host wake, visit action and retry. Group/container restoration awaits the native tab group/container model. |
@@ -189,7 +189,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/NowPlaying.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Omnibox.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Address entry, inline completion and an anchored overlay with calculator and scoped suggestions. Remote suggestions and assistant integration are pending. |
 | `apps/desktop/src/renderer/src/components/PageSlot.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Chromium views hosted in the browser shell. |
-| `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **Pending** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/renderer/src/components/SidebarTimer.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Tab.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | The vertical row uses the original controls, type, icons and active state. Horizontal layout, tab drag, site icons and groups are pending. |
 | `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **Pending** |  |  |
@@ -227,12 +227,12 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/NewTabPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | The clock, date, centered search and most-visited shortcuts use the original styles. Customization and assistant widgets are pending. |
 | `apps/desktop/src/renderer/src/internal/pages/PasswordsPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/PdfPage.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/PrintDialog.tsx` | **Pending** |  | Assigned to Print dialog |
 | `apps/desktop/src/renderer/src/internal/pages/ProjectsView.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/ReadingPage.tsx` | **In progress** | [`src/desktop/reading_page.rs`](src/desktop/reading_page.rs) | Rust renders unread and all views and read-state controls. Summary, timed selection, digest actions, and exact styling remain. |
 | `apps/desktop/src/renderer/src/internal/pages/SettingsExtras.tsx` | **In progress** | [`src/desktop/clear_data.rs`](src/desktop/clear_data.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/pages.css`](src/desktop/pages.css) | Ctrl+Shift+Delete opens the clear-data form with original time ranges. Remaining panels and exact appearance are pending. |
 | `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Shared scope · Core settings view. |
-| `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx` | **Pending** |  | Assigned to Site appearance |
 | `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/scan.ts` | **Pending** |  |  |
@@ -359,7 +359,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/realAi.spec.ts` | **Pending** |  |  |
 | `e2e/release0100.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release043.spec.ts` | **Pending** |  |  |
-| `e2e/release044.spec.ts` | **Pending** |  |  |
+| `e2e/release044.spec.ts` | **Pending** |  | Assigned to Sidebar sites |
 | `e2e/release045.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release046.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/release047.spec.ts` | **Pending** |  | Shared scope |
