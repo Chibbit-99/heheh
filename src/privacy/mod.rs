@@ -5,6 +5,8 @@ pub mod containers;
 pub mod cookie_banners;
 pub mod permissions;
 pub mod service;
+pub mod secrets;
+pub mod totp;
 pub mod site_ai_tweak;
 pub mod site_content;
 pub mod site_notifications;
