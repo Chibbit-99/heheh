@@ -551,8 +551,18 @@ wrap_window_delegate! {
 
                 state.chrome = Some(chrome.clone());
             }
-            window.set_to_fill_layout();
+            // CEF adds a plain native child as each overlay's stacking anchor.
+            // A fill layout stretches that anchor over the browser controls,
+            // even while the overlay widget itself is hidden.
+            let window_layout = window
+                .set_to_box_layout(Some(&BoxLayoutSettings {
+                    horizontal: 0,
+                    cross_axis_alignment: AxisAlignment::STRETCH,
+                    ..Default::default()
+                }))
+                .expect("CEF window layout");
             chrome::add(window, View::from(&chrome.root));
+            chrome::flex(&window_layout, View::from(&chrome.root), 1);
             let mut context = state.borrow().context.clone();
             chrome.attach(window, self.id, &mut context);
             set_drag_area(window);
