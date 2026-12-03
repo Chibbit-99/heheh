@@ -1,3 +1,4 @@
+pub mod archive;
 pub mod calc;
 pub mod citations;
 pub mod clear_data;
@@ -5,6 +6,8 @@ pub mod code_highlight;
 pub mod color_picker;
 pub mod download_text;
 pub mod files;
+pub mod fun_flags;
+pub mod gestures;
 pub mod highlights;
 pub mod native_theme;
 pub mod navigation;

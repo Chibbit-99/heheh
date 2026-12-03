@@ -268,7 +268,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/VoiceButton.tsx`
 - [ ] `apps/desktop/src/renderer/src/shared/chime.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.css`
-- [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts` → [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) — in progress · Claimed by Dot (rust-site-font) · Local accent math and reduced-motion decisions only; desktop integration excluded from this claim.
+- [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts` → [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) — in progress · Claimed by Dot (rust-site-font) · Daylight/disco accents and reduced-motion precedence tested; DOM, style and sound wiring pending.
 - [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts` → [`tests/code_highlight.rs`](tests/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Original tokenization fixtures run in Rust. Renderer parity remains separate.
 - [ ] `apps/desktop/src/renderer/src/shared/highlight.ts` → [`src/code_highlight.rs`](src/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Generic tokenizer ported and tested; the rendered code pane is not wired.
 - [ ] `apps/desktop/src/renderer/src/shared/markFound.ts`
@@ -394,7 +394,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 - [ ] `packages/shared/package.json`
 - [ ] `packages/shared/src/ai.ts` — shared scope
-- [ ] `packages/shared/src/archive.ts` → [`src/archive.rs`](src/archive.rs) · [`tests/archive.rs`](tests/archive.rs) — in progress · Claimed by Dot (rust-snooze) · Shared archive data contracts and retention settings only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/archive.ts` → [`src/archive.rs`](src/archive.rs) · [`tests/archive.rs`](tests/archive.rs) — in progress · Claimed by Dot (rust-snooze) · Archive JSON data, delay choices and limits tested; browser archive and restore logic pending.
 - [ ] `packages/shared/src/blocker.test.ts`
 - [ ] `packages/shared/src/blocker.ts`
 - [ ] `packages/shared/src/bookmarksHtml.ts`
@@ -412,7 +412,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/downloadText.ts` → [`src/download_text.rs`](src/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Shared download-status formatting ported; list and desktop wiring pending.
 - [ ] `packages/shared/src/files.test.ts` → [`tests/files.rs`](tests/files.rs) — in progress · Claimed by Dot (rust-paste) · Original parsing and edit assertions plus edge regressions pass in Rust.
 - [ ] `packages/shared/src/files.ts` → [`src/files.rs`](src/files.rs) — in progress · Claimed by Dot (rust-paste) · In-memory file proposal parsing and edit history ported; no I/O or execution.
-- [ ] `packages/shared/src/gestures.ts` → [`src/gestures.rs`](src/gestures.rs) · [`tests/gestures.rs`](tests/gestures.rs) — in progress · Claimed by Dot (rust-paste) · Direction, label and action contract only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/gestures.ts` → [`src/gestures.rs`](src/gestures.rs) · [`tests/gestures.rs`](tests/gestures.rs) — in progress · Claimed by Dot (rust-paste) · Directional mapping, labels, and page preference types tested; browser hooks pending.
 - [ ] `packages/shared/src/highlights.test.ts` → [`tests/highlights.rs`](tests/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared Rust regressions cover grouping and formatting; browser integration is pending.
 - [ ] `packages/shared/src/highlights.ts` → [`src/highlights.rs`](src/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared grouping, exports, and local formatting ported. Capture, library, and browser wiring pending.
 - [ ] `packages/shared/src/index.ts` — shared scope
