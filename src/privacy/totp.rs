@@ -1,4 +1,5 @@
 use ring::{digest, hmac};
+use url::Url;
 
 /// Hash algorithm used by a site's time-based one-time password configuration.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -111,6 +112,158 @@ pub fn parse_leak_range(body: &str) -> std::collections::BTreeMap<String, f64> {
     counts
 }
 
+
+const BASE32: &str = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
+
+/// Normalizes a setup key as sites display it. Rejects keys outside the
+/// practical RFC 4226 range or containing characters outside Base32.
+pub fn clean_totp_secret(input: &str) -> Option<String> {
+    let clean = input
+        .chars()
+        .filter(|character| !character.is_whitespace() && *character != '-')
+        .collect::<String>()
+        .trim_end_matches('=')
+        .to_ascii_uppercase();
+    (16..=256).contains(&clean.len()).then_some(())?;
+    clean
+        .bytes()
+        .all(|byte| BASE32.as_bytes().contains(&byte))
+        .then_some(clean)
+}
+
+/// Reads a Base32 setup key or an otpauth TOTP QR-code address.
+pub fn parse_totp(input: &str) -> Option<TotpConfig> {
+    let text = input.trim();
+    if !text.to_ascii_lowercase().starts_with("otpauth:") {
+        return Some(TotpConfig {
+            secret: clean_totp_secret(text)?,
+            digits: 6,
+            period: 30,
+            algorithm: TotpAlgorithm::Sha1,
+        });
+    }
+
+    let url = Url::parse(text).ok()?;
+    if url.host_str()?.to_ascii_lowercase() != "totp" {
+        return None;
+    }
+    let parameter = |name: &str| {
+        url.query_pairs()
+            .find(|(key, _)| key == name)
+            .map(|(_, value)| value.into_owned())
+    };
+    let secret = clean_totp_secret(&parameter("secret").unwrap_or_default())?;
+    let digits = parameter("digits")
+        .unwrap_or_else(|| "6".into())
+        .parse::<f64>()
+        .ok()?;
+    let period = parameter("period")
+        .unwrap_or_else(|| "30".into())
+        .parse::<f64>()
+        .ok()?;
+    let algorithm = parameter("algorithm")
+        .unwrap_or_else(|| "SHA1".into())
+        .to_ascii_uppercase();
+
+    let digits = match digits {
+        6.0 => 6,
+        7.0 => 7,
+        8.0 => 8,
+        _ => return None,
+    };
+    if !period.is_finite() || period.fract() != 0.0 || !(10.0..=300.0).contains(&period) {
+        return None;
+    }
+    let algorithm = match algorithm.as_str() {
+        "SHA1" => TotpAlgorithm::Sha1,
+        "SHA256" => TotpAlgorithm::Sha256,
+        "SHA512" => TotpAlgorithm::Sha512,
+        _ => return None,
+    };
+
+    Some(TotpConfig {
+        secret,
+        digits,
+        period: period as u32,
+        algorithm,
+    })
+}
+
+fn encode_uri_component(value: &str) -> String {
+    let mut encoded = String::with_capacity(value.len());
+    for byte in value.bytes() {
+        if byte.is_ascii_alphanumeric() || b"-_.!~*'()".contains(&byte) {
+            encoded.push(byte as char);
+        } else {
+            use std::fmt::Write;
+            let _ = write!(encoded, "%{byte:02X}");
+        }
+    }
+    encoded
+}
+
+/// Creates the authenticator-app URI for a TOTP configuration.
+pub fn totp_uri(config: &TotpConfig, label: &str) -> String {
+    let algorithm = match config.algorithm {
+        TotpAlgorithm::Sha1 => "SHA1",
+        TotpAlgorithm::Sha256 => "SHA256",
+        TotpAlgorithm::Sha512 => "SHA512",
+    };
+    let mut parameters = url::form_urlencoded::Serializer::new(String::new());
+    parameters
+        .append_pair("secret", &config.secret)
+        .append_pair("digits", &config.digits.to_string())
+        .append_pair("period", &config.period.to_string())
+        .append_pair("algorithm", algorithm);
+    format!(
+        "otpauth://totp/{}?{}",
+        encode_uri_component(label),
+        parameters.finish()
+    )
+}
+
+/// Checks the same structural requirements as the shared TypeScript guard.
+pub fn is_totp_config(value: &serde_json::Value) -> bool {
+    let Some(object) = value.as_object() else {
+        return false;
+    };
+    let Some(secret) = object.get("secret").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    let Some(digits) = object.get("digits").and_then(serde_json::Value::as_f64) else {
+        return false;
+    };
+    let Some(period) = object.get("period").and_then(serde_json::Value::as_f64) else {
+        return false;
+    };
+    let Some(algorithm) = object.get("algorithm").and_then(serde_json::Value::as_str) else {
+        return false;
+    };
+    clean_totp_secret(secret).as_deref() == Some(secret)
+        && matches!(digits, 6.0 | 7.0 | 8.0)
+        && period.is_finite()
+        && matches!(algorithm, "SHA1" | "SHA256" | "SHA512")
+}
+
+/// Which period-second time step contains a millisecond timestamp.
+pub fn totp_counter(now_ms: f64, period: f64) -> f64 {
+    (now_ms / 1_000.0 / period).floor()
+}
+
+/// Seconds remaining before the next time-based code.
+pub fn totp_remaining(now_ms: f64, period: f64) -> f64 {
+    period - ((now_ms / 1_000.0).floor() % period)
+}
+
+/// Splits six- and eight-digit codes into readable halves.
+pub fn format_totp(code: &str) -> String {
+    match code.len() {
+        6 => format!("{} {}", &code[..3], &code[3..]),
+        8 => format!("{} {}", &code[..4], &code[4..]),
+        _ => code.to_owned(),
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -122,6 +275,72 @@ mod tests {
             period: 30,
             algorithm: TotpAlgorithm::Sha1,
         }
+    }
+
+
+
+    const RFC_KEY: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
+
+    #[test]
+    fn parses_setup_keys_and_otpauth_uris() {
+        assert_eq!(
+            parse_totp("gezd gnbv-gy3t qojq gezd gnbv gy3t qojq=="),
+            Some(TotpConfig {
+                secret: RFC_KEY.into(),
+                digits: 6,
+                period: 30,
+                algorithm: TotpAlgorithm::Sha1,
+            })
+        );
+        assert_eq!(
+            parse_totp(&format!(
+                "otpauth://totp/Example:sam?secret={RFC_KEY}&issuer=Example&digits=8&period=60&algorithm=sha256"
+            )),
+            Some(TotpConfig {
+                secret: RFC_KEY.into(),
+                digits: 8,
+                period: 60,
+                algorithm: TotpAlgorithm::Sha256,
+            })
+        );
+        assert_eq!(parse_totp("not a key!"), None);
+        assert_eq!(parse_totp("ABCDEFGH"), None);
+        assert_eq!(parse_totp(&format!("otpauth://hotp/x?secret={RFC_KEY}&counter=1")), None);
+        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&digits=5")), None);
+        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&algorithm=MD5")), None);
+        assert_eq!(parse_totp("otpauth://totp/x"), None);
+        assert_eq!(parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=301")), None);
+    }
+
+    #[test]
+    fn exports_and_validates_totp_configuration() {
+        let config = parse_totp(RFC_KEY).unwrap();
+        let uri = totp_uri(&config, "example.com:sam");
+        assert_eq!(parse_totp(&uri), Some(config.clone()));
+        assert!(is_totp_config(&serde_json::json!({
+            "secret": config.secret,
+            "digits": config.digits,
+            "period": config.period,
+            "algorithm": "SHA1"
+        })));
+        assert!(!is_totp_config(&serde_json::json!({
+            "secret": "bad key",
+            "digits": 6,
+            "period": 30,
+            "algorithm": "SHA1"
+        })));
+        assert!(uri.contains("example.com%3Asam"));
+    }
+
+    #[test]
+    fn counts_and_formats_codes() {
+        assert_eq!(totp_counter(59_000.0, 30.0), 1.0);
+        assert_eq!(totp_remaining(0.0, 30.0), 30.0);
+        assert_eq!(totp_remaining(29_500.0, 30.0), 1.0);
+        assert_eq!(totp_remaining(30_000.0, 30.0), 30.0);
+        assert_eq!(format_totp("123456"), "123 456");
+        assert_eq!(format_totp("12345678"), "1234 5678");
+        assert_eq!(format_totp("1234567"), "1234567");
     }
 
     #[test]
