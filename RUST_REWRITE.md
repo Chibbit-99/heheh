@@ -62,7 +62,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/import/browsers.test.ts` | **Done** | [`tests/library.rs`](tests/library.rs) | Chromium roots and timestamps, live WAL history, and Firefox profile and folders passed against SQLite fixtures. |
 | `apps/desktop/src/main/import/browsers.ts` | **Done** | [`src/library/browser_import.rs`](src/library/browser_import.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Settings imports Chromium or Firefox bookmark hierarchies and visited addresses through read-only SQLite snapshots and shows per-source totals. |
 | `apps/desktop/src/main/index.ts` | **In progress** | [`src/main.rs`](src/main.rs) | Shared scope · Linux entry point, Chromium subprocess lifecycle and startup URLs. |
-| `apps/desktop/src/main/internal/background.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/internal/background.ts` | **In progress** | [`src/new_tab_background.rs`](src/new_tab_background.rs) | Port profile-local background image storage, bounded format checks and read/remove operations. |
 | `apps/desktop/src/main/internal/error.ts` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) | Shared scope · Escaped load error page has retry and an explicit HTTP fallback after a failed HTTPS upgrade. Original styling and other actions remain. |
 | `apps/desktop/src/main/internal/missing.ts` | **In progress** | [`src/missing_page.rs`](src/missing_page.rs) · [`tests/missing_page.rs`](tests/missing_page.rs) | Claimed by Dot (rust-paste) · Standalone missing and expired reader presentation only. Missing-address and expired-reader copy, escaping and static links verified; browser route wiring remains. |
 | `apps/desktop/src/main/internal/pdf.ts` | **Pending** |  |  |
@@ -83,7 +83,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/memorySaver.ts` | **In progress** | [`src/tab_tools/memory_saver.rs`](src/tab_tools/memory_saver.rs) | Original memory thresholds, cadence and callback contract. Native OS signal and live tab sleep pending. |
 | `apps/desktop/src/main/menus.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) | Shared scope · Native commands expose page files, Reader, QR sharing, Reading List and Archived Tabs. Full original menus and their styling remain. |
 | `apps/desktop/src/main/miniApps.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/omnibox/searchSuggestions.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/omnibox/searchSuggestions.ts` | **In progress** | [`src/search_suggestions.rs`](src/search_suggestions.rs) | Port isolated, bounded suggestion fetching and latest-query cancellation. |
 | `apps/desktop/src/main/onboarding.ts` | **In progress** | [`src/onboarding.rs`](src/onboarding.rs) · [`tests/onboarding.rs`](tests/onboarding.rs) | Saved progress validation and pure state transitions tested. Persistence and UI wiring pending. |
 | `apps/desktop/src/main/overlay.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/pageErrors.ts` | **In progress** | [`src/desktop/client.rs`](src/desktop/client.rs) | Shared scope · Top-level error pages and renderer crash recovery path. |
@@ -124,7 +124,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/selfLaunch.ts` | **In progress** | [`src/self_launch.rs`](src/self_launch.rs) · [`tests/self_launch.rs`](tests/self_launch.rs) | Claimed by Dot (rust-feature-integration) · Local launch-path/environment selection only; no spawning or packaging changes. Pure launcher and environment selection tested; native launch hook pending. |
 | `apps/desktop/src/main/session.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending. |
 | `apps/desktop/src/main/sessionCookies.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/sessionCookies.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/sessionCookies.ts` | **In progress** | [`src/session_cookies.rs`](src/session_cookies.rs) | Port the persistent-cookie conversion policy and tests; CEF event hookup is separate. |
 | `apps/desktop/src/main/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Persists search, tab layout, bookmarks bar, startup, tracking cleanup, HTTPS-only and privacy signal settings. Remaining settings and original arrangement are pending. |
 | `apps/desktop/src/main/shortcuts.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) · [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) | Native core accelerators include Open File, Save Page, Reader view, and Clear Browsing Data. Custom bindings and remaining original commands are pending. |
 | `apps/desktop/src/main/sidebarSites.ts` | **In progress** |  | Assigned to Sidebar sites |
@@ -497,7 +497,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/tabs.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
 | `packages/shared/src/tabs.ts` | **In progress** | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
 | `packages/shared/src/totp.test.ts` | **Pending** |  |  |
-| `packages/shared/src/totp.ts` | **Pending** |  |  |
+| `packages/shared/src/totp.ts` | **In progress** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Complete the shared parsing, URI, validation and formatting API alongside the existing code generator. |
 | `packages/shared/src/units.ts` | **Done** | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
 | `packages/shared/src/updates.ts` | **In progress** | [`src/release_selection.rs`](src/release_selection.rs) · [`tests/release_selection.rs`](tests/release_selection.rs) | Shared scope · Claimed by Dot (rust-snooze) · Local release selection only; no downloads or updater changes. Pure state and release selection tests passed; release data and updater integration pending. |
 | `packages/shared/src/url.test.ts` | **Done** | [`tests/navigation.rs`](tests/navigation.rs) | All original test cases ported. |
