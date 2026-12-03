@@ -1,13 +1,3 @@
-> [!WARNING]
-> **TEMPORARY CI VERIFICATION — DO NOT MODIFY**
->
-> A one-off GitHub Actions workflow, `.github/workflows/temp-rust-port-check.yml`, is being used to verify the three Rust ports currently claimed by ChatGPT:
-> - `src/page_tools/page_view.rs` (from `apps/desktop/src/main/ai/pageView.ts`)
-> - `src/privacy/secrets.rs` (from `packages/shared/src/secrets.ts`)
-> - `src/privacy/totp.rs` (from `apps/desktop/src/main/totp.ts`)
->
-> **Other agents: do not edit, replace, delete, or re-claim these files or the temporary workflow while this check is in progress.** Do not mark these checklist entries Done until the workflow passes and the ports have been compared with their original TypeScript behavior. Once the result is recorded, the temporary workflow and this notice should be removed.
-
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
@@ -28,7 +18,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ai/googleTranslate.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageTools.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/ai/pageView.ts` | **In progress** | [`src/page_tools/page_view.rs`](src/page_tools/page_view.rs) | Claimed by ChatGPT (GitHub integration) · Pure page-view text assembly and article/page selection. |
+| `apps/desktop/src/main/ai/pageView.ts` | **Done** | [`src/page_tools/page_view.rs`](src/page_tools/page_view.rs) | Compared with the original snapshot; preserves article threshold, UTF-16 length semantics, fallback, and output ordering. |
 | `apps/desktop/src/main/ai/pdfText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pdfWorker.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/reportCall.test.ts` | **Done** | [`tests/reports.rs`](tests/reports.rs) | Exercises incremental reports whole-call fallback empty calls and multiple reports. |
@@ -162,7 +152,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/tabText.ts` | **In progress** | [`src/tab_text.rs`](src/tab_text.rs) · [`tests/tab_text.rs`](tests/tab_text.rs) | Claimed by Dot (rust-paste) · Bounded matching over caller-provided text; no page reads or CEF hooks. Caller-supplied text matching and Unicode offsets tested; CEF extraction and native integration pending. |
 | `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. Removing a workspace moves its live and recently closed tabs to the default workspace. |
 | `apps/desktop/src/main/tasks.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/totp.ts` | **In progress** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Claimed by ChatGPT (GitHub integration) · RFC 6238 code generation and password-leak range parsing. |
+| `apps/desktop/src/main/totp.ts` | **Done** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Compared with the original snapshot; preserves RFC 6238 generation, supported hash algorithms, countdown, SHA-1 leak hashing, and range parsing. |
 | `apps/desktop/src/main/updater.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/updater.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/webApps.test.ts` | **Pending** |  |  |
@@ -486,7 +476,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/reportPresets.ts` | **Done** | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
 | `packages/shared/src/reportSlides.ts` | **Done** | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |
 | `packages/shared/src/reports.ts` | **Done** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports diagnostic payload types and filters stacks to scrub private messages and directory paths. |
-| `packages/shared/src/secrets.ts` | **In progress** | [`src/privacy/secrets.rs`](src/privacy/secrets.rs) | Claimed by ChatGPT (GitHub integration) · Secret-pattern detection and added-diff line reporting. |
+| `packages/shared/src/secrets.ts` | **Done** | [`src/privacy/secrets.rs`](src/privacy/secrets.rs) | Compared with the original snapshot; preserves all eight secret patterns, placeholder exclusions, added-line tracking, and bounded warnings. |
 | `packages/shared/src/settingCommands.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/settings.test.ts` | **Pending** |  |  |
 | `packages/shared/src/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Shared scope · Rust defaults, parsed preferences and persistence. |
