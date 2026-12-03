@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **94 done**, **117 in progress**, and **301 pending**.
+This checklist tracks 512 files. **94 done**, **122 in progress**, and **296 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -41,7 +41,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/closedGroups.ts` | **In progress** | [`src/tab_tools/closed_groups.rs`](src/tab_tools/closed_groups.rs) | Bounded replacement/list/take and clear store. Group actions and persistence pending. |
 | `apps/desktop/src/main/cookieBanners.ts` | **In progress** | [`src/privacy/cookie_banners.rs`](src/privacy/cookie_banners.rs) | Ported multilingual reject-label matching, consent origins, and reload rate limits, with DOM detection and CEF execution pending. |
 | `apps/desktop/src/main/crashGuards.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/crashReload.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/crashReload.ts` | **In progress** | [`src/crash_reload.rs`](src/crash_reload.rs) · [`tests/crash_reload.rs`](tests/crash_reload.rs) | Claimed by Dot (rust-feature-integration) · Local crash backoff policy; no native recovery hooks. |
 | `apps/desktop/src/main/downloads.ts` | **In progress** | [`src/desktop/downloads.rs`](src/desktop/downloads.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) | Native download dialog, stable records, live controls, and show-in-folder work. Desktop folder rules, notifications, and naming actions remain. |
 | `apps/desktop/src/main/drm.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/env.d.ts` | **Pending** |  |  |
@@ -202,8 +202,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/env.d.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/index.css` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/ColorPicker.tsx` | **In progress** | [`src/color_picker.rs`](src/color_picker.rs) · [`tests/color_picker.rs`](tests/color_picker.rs) | Color conversion, presets, and picker state ported. Native picker layout and wiring pending. |
-| `apps/desktop/src/renderer/src/internal/ConfirmButton.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/EmptyState.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/internal/ConfirmButton.tsx` | **In progress** | [`src/confirm_button.rs`](src/confirm_button.rs) · [`tests/confirm_button.rs`](tests/confirm_button.rs) | Claimed by Dot (rust-site-font) · Local two-press confirmation behavior; native widget wiring separate. |
+| `apps/desktop/src/renderer/src/internal/EmptyState.tsx` | **In progress** | [`src/empty_state.rs`](src/empty_state.rs) · [`tests/empty_state.rs`](tests/empty_state.rs) | Claimed by Dot (rust-site-font) · Local empty-state display and escaped markup only. |
 | `apps/desktop/src/renderer/src/internal/InternalApp.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Shared scope · Rust-rendered internal pages with shared navigation. |
 | `apps/desktop/src/renderer/src/internal/api.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/internal.css` | **Pending** |  |  |
@@ -412,7 +412,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/blocker.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported exact and subdomain matching, day and overnight schedules, focus, allowlist, categories and validation cases. |
 | `packages/shared/src/blocker.ts` | **Done** | [`src/privacy/blocker.rs`](src/privacy/blocker.rs) | Ported rule normalization, scheduling, focus, allowlisting, category candidate checks, validation, blocked URLs and messages. |
 | `packages/shared/src/bookmarksHtml.ts` | **Done** | [`src/bookmarks_html.rs`](src/bookmarks_html.rs) · [`src/library/bookmarks_html.rs`](src/library/bookmarks_html.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Netscape import and export follow the file size limit, preserve folder paths, and use native file dialogs. |
-| `packages/shared/src/briefs.ts` | **Pending** |  |  |
+| `packages/shared/src/briefs.ts` | **In progress** | [`src/briefs_text.rs`](src/briefs_text.rs) · [`tests/briefs_text.rs`](tests/briefs_text.rs) | Claimed by Dot (rust-paste) · Local brief text formatting only; no scheduling, requests, or model work. |
 | `packages/shared/src/calc.test.ts` | **Done** | [`tests/calc.rs`](tests/calc.rs) | All original test cases ported. |
 | `packages/shared/src/calc.ts` | **Done** | [`src/calc.rs`](src/calc.rs) | Integrated into the address bar. All original calculator cases pass. |
 | `packages/shared/src/chatExport.ts` | **Done** | [`src/reports/chat_export.rs`](src/reports/chat_export.rs) | Ports chat titles Markdown chat files and report or question formatting in exports. |
@@ -499,7 +499,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/totp.test.ts` | **Pending** |  |  |
 | `packages/shared/src/totp.ts` | **Pending** |  |  |
 | `packages/shared/src/units.ts` | **Done** | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
-| `packages/shared/src/updates.ts` | **Pending** |  | Shared scope |
+| `packages/shared/src/updates.ts` | **In progress** | [`src/release_selection.rs`](src/release_selection.rs) · [`tests/release_selection.rs`](tests/release_selection.rs) | Shared scope · Claimed by Dot (rust-snooze) · Local release selection only; no downloads or updater changes. |
 | `packages/shared/src/url.test.ts` | **Done** | [`tests/navigation.rs`](tests/navigation.rs) | All original test cases ported. |
 | `packages/shared/src/url.ts` | **Done** | [`src/navigation.rs`](src/navigation.rs) | URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts. |
 | `packages/shared/src/watch.test.ts` | **Done** | [`tests/watch.rs`](tests/watch.rs) | Keeps the upstream Rust normalization, text diffs, price targets and history tests. |
