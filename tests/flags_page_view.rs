@@ -20,7 +20,10 @@ fn projects_the_original_groups_in_catalog_order() {
             .map(|row| row.id)
             .collect::<Vec<_>>()
     };
-    assert_eq!(ids(0), ["no-gpu", "no-smooth-scrolling", "force-dark-pages"]);
+    assert_eq!(
+        ids(0),
+        ["no-gpu", "no-smooth-scrolling", "force-dark-pages"]
+    );
     assert_eq!(
         ids(1),
         [

@@ -31,7 +31,10 @@ impl DownloadControl {
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub enum ProgressAmount {
     Indeterminate,
-    Determinate { aria_percent: u8, visual_percent: f64 },
+    Determinate {
+        aria_percent: u8,
+        visual_percent: f64,
+    },
 }
 
 #[derive(Clone, Debug, PartialEq)]
@@ -71,9 +74,8 @@ pub fn download_row_view(download: &DownloadInfo) -> DownloadRowView<'_> {
         let amount = if download.total_bytes == 0 {
             ProgressAmount::Indeterminate
         } else {
-            let percent = (download.received_bytes as f64 / download.total_bytes as f64)
-                .min(1.0)
-                * 100.0;
+            let percent =
+                (download.received_bytes as f64 / download.total_bytes as f64).min(1.0) * 100.0;
             ProgressAmount::Determinate {
                 aria_percent: percent.round() as u8,
                 visual_percent: percent.max(2.0),
@@ -88,8 +90,14 @@ pub fn download_row_view(download: &DownloadInfo) -> DownloadRowView<'_> {
 
     let controls = match state {
         State::Progressing | State::Paused => vec![
-            Control::OpenWhenDone { pressed: download.open_when_done },
-            if state == State::Paused { Control::Resume } else { Control::Pause },
+            Control::OpenWhenDone {
+                pressed: download.open_when_done,
+            },
+            if state == State::Paused {
+                Control::Resume
+            } else {
+                Control::Pause
+            },
             Control::Cancel,
         ],
         State::Completed if is_picture_file(filename) => {
@@ -102,7 +110,12 @@ pub fn download_row_view(download: &DownloadInfo) -> DownloadRowView<'_> {
 
     DownloadRowView {
         filename,
-        caption: download_line(state, download.received_bytes, download.total_bytes, download.speed),
+        caption: download_line(
+            state,
+            download.received_bytes,
+            download.total_bytes,
+            download.speed,
+        ),
         struck_through: matches!(state, State::Cancelled | State::Interrupted),
         open_title: completed.then(|| format!("Open {filename}")),
         progress,
@@ -118,7 +131,9 @@ pub fn downloads_panel_view(downloads: &[DownloadInfo]) -> DownloadsPanelView<'_
     DownloadsPanelView {
         active_count,
         can_clear_finished: active_count < rows.len(),
-        empty_message: rows.is_empty().then_some("Files you download show here with their progress."),
+        empty_message: rows
+            .is_empty()
+            .then_some("Files you download show here with their progress."),
         rows,
     }
 }

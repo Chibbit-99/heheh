@@ -26,7 +26,10 @@ fn built_in_gallery_uses_the_original_order_and_accessible_labels() {
     assert!(gallery.contains("grid-cols-2"));
     assert!(!gallery.contains("Your templates"));
     assert!(!gallery.contains(">Built in<"));
-    assert_eq!(gallery.matches("data-preset=").count(), REPORT_PRESETS.len());
+    assert_eq!(
+        gallery.matches("data-preset=").count(),
+        REPORT_PRESETS.len()
+    );
     let mut after = 0;
     for preset in REPORT_PRESETS {
         let needle = format!(r#"data-preset="{}""#, preset.id);
@@ -77,7 +80,10 @@ fn uses_known_icons_theme_names_and_chip_labels() {
 
 #[test]
 fn expresses_focus_and_dismissal_intents_without_performing_actions() {
-    assert_eq!(opening_intent(&[]), Some(GalleryIntent::FocusCard("compare")));
+    assert_eq!(
+        opening_intent(&[]),
+        Some(GalleryIntent::FocusCard("compare"))
+    );
     let templates = [custom("mine-focus", "Focus", "", "Star", "clean")];
     assert_eq!(
         opening_intent(&templates),
@@ -103,7 +109,13 @@ fn escapes_custom_card_text_and_attribute_values() {
     assert!(gallery.contains("It&#39;s &lt;odd&gt;. &lt;theme&gt; design."));
     assert!(gallery.contains("&lt;script&gt;&amp;"));
     assert!(gallery.contains(r#"data-icon="FileText""#));
-    for forbidden in ["<script>", "<svg", r#" onpointerdown="bad""#, "onclick=", "HIDDEN SHAPE"] {
+    for forbidden in [
+        "<script>",
+        "<svg",
+        r#" onpointerdown="bad""#,
+        "onclick=",
+        "HIDDEN SHAPE",
+    ] {
         assert!(!gallery.contains(forbidden));
     }
 }

@@ -26,8 +26,14 @@ fn escapes_fallback_labels_without_creating_markup() {
         "Reason & \"explanation\" > note",
         None,
     );
-    assert_eq!(view.host_html, "&lt;not a URL&gt; &amp; &quot;fallback&quot;");
-    assert_eq!(view.heading_html, "A &lt;script&gt; &amp; &#39;heading&#39;");
+    assert_eq!(
+        view.host_html,
+        "&lt;not a URL&gt; &amp; &quot;fallback&quot;"
+    );
+    assert_eq!(
+        view.heading_html,
+        "A &lt;script&gt; &amp; &#39;heading&#39;"
+    );
     assert_eq!(
         view.reason_html,
         "Reason &amp; &quot;explanation&quot; &gt; note"

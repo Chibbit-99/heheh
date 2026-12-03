@@ -25,12 +25,22 @@ fn active_row_distinguishes_visual_width_from_accessible_percent() {
         let row = download_row_view(&entry);
         let progress = row.progress.unwrap();
         assert_eq!(progress.label, "demo.bin progress");
-        assert_eq!(progress.amount, ProgressAmount::Determinate {
-            aria_percent: expected,
-            visual_percent: width,
-        });
+        assert_eq!(
+            progress.amount,
+            ProgressAmount::Determinate {
+                aria_percent: expected,
+                visual_percent: width,
+            }
+        );
         assert!(!progress.paused);
-        assert_eq!(row.controls, [Control::OpenWhenDone { pressed: false }, Control::Pause, Control::Cancel]);
+        assert_eq!(
+            row.controls,
+            [
+                Control::OpenWhenDone { pressed: false },
+                Control::Pause,
+                Control::Cancel
+            ]
+        );
         assert_eq!(row.open_title, None);
         assert!(!row.struck_through);
     }
@@ -45,13 +55,27 @@ fn paused_with_unknown_total_keeps_resume_and_pressed_open_indicator() {
     assert!(progress.paused);
     assert_eq!(progress.amount, ProgressAmount::Indeterminate);
     assert_eq!(row.caption, "400 B · Paused");
-    assert_eq!(row.controls, [Control::OpenWhenDone { pressed: true }, Control::Resume, Control::Cancel]);
-    assert_eq!(row.controls[0].accessible_label(row.filename), "Open demo.zip when it's done");
+    assert_eq!(
+        row.controls,
+        [
+            Control::OpenWhenDone { pressed: true },
+            Control::Resume,
+            Control::Cancel
+        ]
+    );
+    assert_eq!(
+        row.controls[0].accessible_label(row.filename),
+        "Open demo.zip when it's done"
+    );
 }
 
 #[test]
 fn completed_picture_has_copy_and_folder_and_non_picture_omits_copy() {
-    for (filename, picture) in [("test.PNG", true), ("test.svg", false), ("test.webp.bak", false)] {
+    for (filename, picture) in [
+        ("test.PNG", true),
+        ("test.svg", false),
+        ("test.webp.bak", false),
+    ] {
         let entry = item(filename, State::Completed, 100, 100);
         let row = download_row_view(&entry);
         assert_eq!(row.open_title, Some(format!("Open {filename}")));
@@ -88,7 +112,10 @@ fn cancelled_and_interrupted_rows_are_struck_through_but_differ_on_remove() {
 #[test]
 fn panel_retains_order_and_counts_paused_as_active() {
     let empty = downloads_panel_view(&[]);
-    assert_eq!(empty.empty_message, Some("Files you download show here with their progress."));
+    assert_eq!(
+        empty.empty_message,
+        Some("Files you download show here with their progress.")
+    );
     assert!(!empty.can_clear_finished);
     let entries = [
         item("<paused>", State::Paused, 20, 100),
@@ -100,5 +127,12 @@ fn panel_retains_order_and_counts_paused_as_active() {
     assert_eq!(panel.active_count, 2);
     assert!(panel.can_clear_finished);
     assert_eq!(panel.empty_message, None);
-    assert_eq!(panel.rows.iter().map(|row| row.filename).collect::<Vec<_>>(), ["<paused>", "live", "done"]);
+    assert_eq!(
+        panel
+            .rows
+            .iter()
+            .map(|row| row.filename)
+            .collect::<Vec<_>>(),
+        ["<paused>", "live", "done"]
+    );
 }
