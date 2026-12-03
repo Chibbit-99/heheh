@@ -69,7 +69,7 @@ pub async fn fetch_search_suggestions(
         }
         if !trimmed.is_empty()
             && trimmed.encode_utf16().count() <= MAX_QUERY_UTF16
-            && let Some(template) = suggest_template.filter(|template| !template.is_empty())
+            && suggest_template.is_some_and(|template| !template.is_empty())
         {
             let (sender, receiver) = oneshot::channel();
             *current = Some(sender);
