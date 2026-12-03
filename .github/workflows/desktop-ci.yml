@@ -1,0 +1,47 @@
+name: Rust CI (desktop)
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: rust-desktop-${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  linux:
+    name: Ubuntu CEF tests and browser smoke
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Install CEF runtime and X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb
+
+      - name: Run desktop-enabled tests
+        run: cargo test --locked --features desktop
+
+      # The test launches the Linux browser against loopback fixtures and a throwaway profile.
+      # Keep the Chromium namespace sandbox enabled.
+      - name: Launch CEF and exercise the browser under private Xvfb
+        run: |
+          xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
+            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture
