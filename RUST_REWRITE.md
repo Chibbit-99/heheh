@@ -263,7 +263,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/QuestionCard.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/shared/ReplyContent.tsx` — shared scope
 - [ ] `apps/desktop/src/renderer/src/shared/ReportPane.tsx`
-- [ ] `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx` → [`src/resize_handle.rs`](src/resize_handle.rs) · [`tests/resize_handle.rs`](tests/resize_handle.rs) — in progress · Claimed by Dot (rust-site-font) · Local resize interaction model only; desktop integration excluded from this claim.
+- [ ] `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx` → [`src/resize_handle.rs`](src/resize_handle.rs) · [`tests/resize_handle.rs`](tests/resize_handle.rs) — in progress · Claimed by Dot (rust-site-font) · Resize model and input handling ported; native surfaces and styling pending.
 - [ ] `apps/desktop/src/renderer/src/shared/TabPicker.tsx`
 - [ ] `apps/desktop/src/renderer/src/shared/VoiceButton.tsx`
 - [ ] `apps/desktop/src/renderer/src/shared/chime.ts`
@@ -405,13 +405,13 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/chatExtras.ts`
 - [ ] `packages/shared/src/citations.test.ts` → [`tests/citations.rs`](tests/citations.rs) — in progress · Claimed by Dot (rust-paste) · Original citation cases and validation regressions pass in Rust.
 - [ ] `packages/shared/src/citations.ts` → [`src/citations.rs`](src/citations.rs) — in progress · Claimed by Dot (rust-paste) · Citation text, timestamps, and highlight URLs ported; browser capture and UI pending.
-- [ ] `packages/shared/src/clearData.ts` → [`src/clear_data.rs`](src/clear_data.rs) · [`tests/clear_data.rs`](tests/clear_data.rs) — in progress · Claimed by Dot (rust-snooze) · Typed clear-range metadata and date cutoffs only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/clearData.ts` → [`src/clear_data.rs`](src/clear_data.rs) · [`tests/clear_data.rs`](tests/clear_data.rs) — in progress · Claimed by Dot (rust-snooze) · Clear ranges, category metadata, and elapsed cutoffs ported; no browser deletion wiring.
 - [ ] `packages/shared/src/containers.ts` — shared scope
 - [ ] `packages/shared/src/downloadRules.ts`
 - [ ] `packages/shared/src/downloadText.test.ts` → [`tests/download_text.rs`](tests/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Original status, speed, and ETA cases now run in Rust.
 - [ ] `packages/shared/src/downloadText.ts` → [`src/download_text.rs`](src/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Shared download-status formatting ported; list and desktop wiring pending.
-- [ ] `packages/shared/src/files.test.ts` → [`tests/files.rs`](tests/files.rs) — in progress · Claimed by Dot (rust-paste) · Original pure parsing and formatting tests only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/files.ts` → [`src/files.rs`](src/files.rs) — in progress · Claimed by Dot (rust-paste) · In-memory text/file proposal parsing only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/files.test.ts` → [`tests/files.rs`](tests/files.rs) — in progress · Claimed by Dot (rust-paste) · Original parsing and edit assertions plus edge regressions pass in Rust.
+- [ ] `packages/shared/src/files.ts` → [`src/files.rs`](src/files.rs) — in progress · Claimed by Dot (rust-paste) · In-memory file proposal parsing and edit history ported; no I/O or execution.
 - [ ] `packages/shared/src/gestures.ts`
 - [ ] `packages/shared/src/highlights.test.ts` → [`tests/highlights.rs`](tests/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared Rust regressions cover grouping and formatting; browser integration is pending.
 - [ ] `packages/shared/src/highlights.ts` → [`src/highlights.rs`](src/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared grouping, exports, and local formatting ported. Capture, library, and browser wiring pending.

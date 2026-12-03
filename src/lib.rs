@@ -1,8 +1,10 @@
 pub mod calc;
 pub mod citations;
+pub mod clear_data;
 pub mod code_highlight;
 pub mod color_picker;
 pub mod download_text;
+pub mod files;
 pub mod highlights;
 pub mod native_theme;
 pub mod navigation;
@@ -11,6 +13,7 @@ pub mod paste;
 pub mod profile;
 pub mod reading_list;
 pub mod recap;
+pub mod resize_handle;
 pub mod site_font;
 pub mod site_tweaks;
 pub mod snooze;
