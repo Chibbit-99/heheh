@@ -95,7 +95,7 @@ pub fn next_focus(rows: &[FocusRow<'_>], current: Option<usize>, key: MenuKey) -
     let (first, _) = eligible.next()?;
     match key {
         MenuKey::Home => Some(first),
-        MenuKey::End => Some(eligible.last().map_or(first, |(i, _)| i)),
+        MenuKey::End => Some(eligible.next_back().map_or(first, |(i, _)| i)),
         MenuKey::ArrowDown => {
             if Some(first) != current && !eligible.any(|(index, _)| Some(index) == current) {
                 return Some(first);
