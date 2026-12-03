@@ -23,6 +23,7 @@ use super::{
 const KEEP_LOADED: usize = 4;
 const PANEL_WIDTH: i32 = 400;
 const RAIL_WIDTH: i32 = 44;
+type RenderedRail = (Vec<SidebarSite>, Option<String>, bool);
 
 #[derive(Clone)]
 pub(super) enum Action {
@@ -82,7 +83,7 @@ pub(super) struct SidebarSites {
     open: Cell<bool>,
     hidden: Cell<bool>,
     dark: Cell<bool>,
-    rendered_rail: RefCell<Option<(Vec<SidebarSite>, Option<String>, bool)>>,
+    rendered_rail: RefCell<Option<RenderedRail>>,
 }
 
 impl SidebarSites {

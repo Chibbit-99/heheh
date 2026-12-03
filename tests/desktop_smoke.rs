@@ -315,7 +315,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
 
     let saved = read_profile(profile.path()).unwrap();
-    let site_button_x = (saved.windows[0].size.unwrap()[0] - 32).to_string();
+    // The 44px rail begins below the toolbar. Its first 32px button starts
+    // 8px below the top of the body; the next button is Add.
+    let site_button_x = (saved.windows[0].size.unwrap()[0] - 22).to_string();
     let main_tabs = saved.windows[0].tabs.len();
     let press_site_button = || {
         xdotool(&[
@@ -323,7 +325,7 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             "--window",
             &window,
             &site_button_x,
-            "96",
+            "66",
             "click",
             "1",
         ]);
