@@ -535,8 +535,9 @@ fn diagnostic_log_keeps_fifty_newest_and_clears() {
     assert_eq!(
         scrub_stack(Some(
             "Error: x\n    at f (C:\\Users\\alex\\a.js:1:1)\n    at g (file:///home/alex/b.js:2:2)"
-        )),
-        Some("at f (a.js:1:1)\nat g (b.js:2:2)".into())
+        ))
+        .as_deref(),
+        Some("at f (a.js:1:1)\nat g (b.js:2:2)")
     );
     assert_eq!(scrub_stack(Some("Error: only a message")), None);
     assert_eq!(scrub_stack(None), None);

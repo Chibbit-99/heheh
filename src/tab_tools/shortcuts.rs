@@ -633,18 +633,14 @@ mod tests {
 
     #[test]
     fn keymap_prefers_overrides_and_reports_conflicts() {
-        assert_eq!(
-            keys_for(def("new-tab"), &ShortcutOverrides::new()),
-            vec!["Ctrl+T"]
-        );
+        let empty = ShortcutOverrides::new();
+        assert_eq!(keys_for(def("new-tab"), &empty), ["Ctrl+T"]);
         let mut overrides = ShortcutOverrides::new();
         overrides.insert("new-tab".into(), vec!["Ctrl+N".into()]);
-        assert_eq!(keys_for(def("new-tab"), &overrides), vec!["Ctrl+N"]);
-        let map = build_keymap(&ShortcutOverrides::new());
+        assert_eq!(keys_for(def("new-tab"), &overrides), ["Ctrl+N"]);
+        let map = build_keymap(&empty);
         assert_eq!(map.get("Ctrl+T").copied(), Some("new-tab"));
         // An override redirects the combo to its shortcut.
-        let mut overrides = ShortcutOverrides::new();
-        overrides.insert("new-tab".into(), vec!["Ctrl+N".into()]);
         let map = build_keymap(&overrides);
         assert_eq!(map.get("Ctrl+N").copied(), Some("new-tab"));
         assert_eq!(map.get("Ctrl+T"), None);
@@ -675,7 +671,7 @@ mod tests {
             shift: false,
             meta: false,
         };
-        assert_eq!(combo_from_key(&ctrl_t, false), Some("Ctrl+T".into()));
+        assert_eq!(combo_from_key(&ctrl_t, false).as_deref(), Some("Ctrl+T"));
         let shift_t = KeyEvent {
             key: "T",
             code: "KeyT",
@@ -684,7 +680,10 @@ mod tests {
             shift: true,
             meta: false,
         };
-        assert_eq!(combo_from_key(&shift_t, false), Some("Ctrl+Shift+T".into()));
+        assert_eq!(
+            combo_from_key(&shift_t, false).as_deref(),
+            Some("Ctrl+Shift+T")
+        );
         let meta_t = KeyEvent {
             key: "t",
             code: "KeyT",
@@ -693,7 +692,7 @@ mod tests {
             shift: false,
             meta: true,
         };
-        assert_eq!(combo_from_key(&meta_t, true), Some("Ctrl+T".into()));
+        assert_eq!(combo_from_key(&meta_t, true).as_deref(), Some("Ctrl+T"));
         assert_eq!(combo_label("Ctrl+T", false), "Ctrl T");
         assert_eq!(combo_label("Ctrl+Shift+T", false), "Ctrl Shift T");
         assert_eq!(combo_label("Ctrl+T", true), "⌘ T");

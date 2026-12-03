@@ -215,6 +215,7 @@ fn snooze_limits_titles_and_host_wake() {
             group: None,
         })
         .unwrap();
+    assert_eq!(waiting.visited("about:blank", |_| true), 0);
     assert_eq!(waiting.visited("sc://newtab/", |_| true), 0);
     assert_eq!(waiting.visited("https://www.example.test/b", |_| false), 0);
     assert_eq!(waiting.list().len(), 1);
