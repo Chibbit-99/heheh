@@ -75,20 +75,34 @@ pub fn vertical_bookmarks_view<'a>(
     let mut bookmarks_by_group: HashMap<_, Vec<_>> = HashMap::new();
     for bookmark in bookmarks {
         if !rail || bookmark.group_id.is_none() {
-            bookmarks_by_group.entry(bookmark.group_id).or_default().push(bookmark);
+            bookmarks_by_group
+                .entry(bookmark.group_id)
+                .or_default()
+                .push(bookmark);
         }
     }
     for siblings in bookmarks_by_group.values_mut() {
         siblings.sort_by_key(|bookmark| bookmark.position);
     }
-    let loose = bookmarks_by_group.get(&None).map(Vec::as_slice).unwrap_or_default();
+    let loose = bookmarks_by_group
+        .get(&None)
+        .map(Vec::as_slice)
+        .unwrap_or_default();
     if rail && loose.is_empty() {
         return None;
     }
-    let active_url = if rail { None } else { active_url.and_then(web_url) };
+    let active_url = if rail {
+        None
+    } else {
+        active_url.and_then(web_url)
+    };
     let tiles = loose
         .iter()
-        .take(if rail { RAIL_BOOKMARK_LIMIT } else { usize::MAX })
+        .take(if rail {
+            RAIL_BOOKMARK_LIMIT
+        } else {
+            usize::MAX
+        })
         .map(|bookmark| BookmarkTile {
             id: bookmark.id,
             label: label(bookmark),
@@ -101,12 +115,19 @@ pub fn vertical_bookmarks_view<'a>(
         })
         .collect();
     if rail {
-        return Some(VerticalBookmarksView {tiles, rows: Vec::new(), empty_hint: None});
+        return Some(VerticalBookmarksView {
+            tiles,
+            rows: Vec::new(),
+            empty_hint: None,
+        });
     }
 
     let mut groups_by_parent: HashMap<_, Vec<_>> = HashMap::new();
     for group in groups {
-        groups_by_parent.entry(group.parent_id).or_default().push(group);
+        groups_by_parent
+            .entry(group.parent_id)
+            .or_default()
+            .push(group);
     }
     for siblings in groups_by_parent.values_mut() {
         siblings.sort_by_key(|group| group.position);
@@ -141,7 +162,10 @@ pub fn vertical_bookmarks_view<'a>(
                 }
                 let is_expanded = expanded.contains(&group.id);
                 rows.push(BookmarkSidebarRow::Folder {
-                    id: group.id, label: &group.name, depth, expanded: is_expanded,
+                    id: group.id,
+                    label: &group.name,
+                    depth,
+                    expanded: is_expanded,
                 });
                 if !is_expanded {
                     continue;
@@ -151,16 +175,25 @@ pub fn vertical_bookmarks_view<'a>(
                 let children = groups_by_parent.get(&Some(group.id));
                 let inside = bookmarks_by_group.get(&Some(group.id));
                 if children.is_none() && inside.is_none() {
-                    rows.push(BookmarkSidebarRow::EmptyFolder {folder_id: group.id, depth: child_depth});
+                    rows.push(BookmarkSidebarRow::EmptyFolder {
+                        folder_id: group.id,
+                        depth: child_depth,
+                    });
                 }
                 // The reference displays folders before bookmarks independently
                 // of their relative positions; each group is sorted separately.
                 next.extend(
-                    inside.into_iter().flatten().rev()
+                    inside
+                        .into_iter()
+                        .flatten()
+                        .rev()
                         .map(|bookmark| Next::Bookmark(bookmark, child_depth)),
                 );
                 next.extend(
-                    children.into_iter().flatten().rev()
+                    children
+                        .into_iter()
+                        .flatten()
+                        .rev()
                         .map(|child| Next::Folder(child, child_depth)),
                 );
             }

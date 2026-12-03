@@ -1,6 +1,6 @@
 use scterra::ui_field::{
-    FieldState, InputKind, SelectOption, render_checkbox, render_input, render_select, render_switch,
-    render_textarea,
+    FieldState, InputKind, SelectOption, render_checkbox, render_input, render_select,
+    render_switch, render_textarea,
 };
 
 fn field(label: &str, disabled: bool) -> FieldState<'_> {
@@ -9,12 +9,28 @@ fn field(label: &str, disabled: bool) -> FieldState<'_> {
 
 #[test]
 fn input_uses_typed_attributes_original_classes_and_spellcheck_default() {
-    let input = render_input(field("Find \"word\"", true), InputKind::Search, "<&\"'", Some("<example>"), None);
+    let input = render_input(
+        field("Find \"word\"", true),
+        InputKind::Search,
+        "<&\"'",
+        Some("<example>"),
+        None,
+    );
     assert!(input.starts_with(r#"<input type="search" spellcheck="false" class="h-8"#));
     assert!(input.contains("focus-visible:outline-focus-ring"));
-    assert!(input.contains(r#"aria-label="Find &quot;word&quot;" disabled value="&lt;&amp;&quot;&#39;""#));
+    assert!(
+        input.contains(
+            r#"aria-label="Find &quot;word&quot;" disabled value="&lt;&amp;&quot;&#39;""#
+        )
+    );
     assert!(input.contains(r#"placeholder="&lt;example&gt;""#));
-    let custom = render_input(field("Address", false), InputKind::Url, "", None, Some(true));
+    let custom = render_input(
+        field("Address", false),
+        InputKind::Url,
+        "",
+        None,
+        Some(true),
+    );
     assert!(custom.contains(r#"type="url" spellcheck="true""#));
     assert!(!custom.contains(" disabled"));
     assert!(!custom.contains(" placeholder="));
@@ -22,7 +38,11 @@ fn input_uses_typed_attributes_original_classes_and_spellcheck_default() {
 
 #[test]
 fn textarea_preserves_initial_newlines_and_cannot_break_out_of_its_tag() {
-    let area = render_textarea(field("Notes", false), "\n</textarea><tag>&", Some("\"note\""));
+    let area = render_textarea(
+        field("Notes", false),
+        "\n</textarea><tag>&",
+        Some("\"note\""),
+    );
     assert!(area.contains("min-h-16 resize-y"));
     assert!(area.contains(r#"aria-label="Notes" placeholder="&quot;note&quot;""#));
     assert!(area.contains(">\n\n&lt;/textarea&gt;&lt;tag&gt;&amp;</textarea>"));
@@ -33,9 +53,21 @@ fn textarea_preserves_initial_newlines_and_cannot_break_out_of_its_tag() {
 #[test]
 fn select_keeps_order_and_only_the_first_matching_option_selected() {
     let options = [
-        SelectOption { label: "<first>", value: "a&\"", disabled: false },
-        SelectOption { label: "duplicate", value: "a&\"", disabled: true },
-        SelectOption { label: "last", value: "z", disabled: false },
+        SelectOption {
+            label: "<first>",
+            value: "a&\"",
+            disabled: false,
+        },
+        SelectOption {
+            label: "duplicate",
+            value: "a&\"",
+            disabled: true,
+        },
+        SelectOption {
+            label: "last",
+            value: "z",
+            disabled: false,
+        },
     ];
     let select = render_select(field("Pick one", false), &options, Some("a&\""));
     assert!(select.starts_with("<select"));

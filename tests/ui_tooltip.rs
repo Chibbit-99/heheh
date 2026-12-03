@@ -9,7 +9,10 @@ fn t(ms: u64) -> Duration {
 fn pointer_waits_exactly_500_ms_and_only_shows_once() {
     let mut timing = Timing::default();
     assert_eq!(SHOW_DELAY, t(500));
-    assert_eq!(timing.event(1, Event::PointerEnter, t(1000)), Transition::default());
+    assert_eq!(
+        timing.event(1, Event::PointerEnter, t(1000)),
+        Transition::default()
+    );
     assert_eq!(timing.poll(t(1499)), Transition::default());
     assert_eq!(timing.poll(t(1500)).show, Some(1));
     assert_eq!(timing.poll(t(2000)), Transition::default());
@@ -17,11 +20,19 @@ fn pointer_waits_exactly_500_ms_and_only_shows_once() {
 
 #[test]
 fn leaving_hiding_or_unmounting_before_show_never_unlocks_skip() {
-    for event in [Event::PointerLeave, Event::PointerDown, Event::Blur, Event::Unmount] {
+    for event in [
+        Event::PointerLeave,
+        Event::PointerDown,
+        Event::Blur,
+        Event::Unmount,
+    ] {
         let mut timing = Timing::default();
         timing.event(1, Event::PointerEnter, t(1000));
         assert_eq!(timing.event(1, event, t(1100)), Transition::default());
-        assert_eq!(timing.event(2, Event::PointerEnter, t(1200)), Transition::default());
+        assert_eq!(
+            timing.event(2, Event::PointerEnter, t(1200)),
+            Transition::default()
+        );
         assert_eq!(timing.poll(t(1500)), Transition::default());
         assert_eq!(timing.poll(t(1700)).show, Some(2));
     }
@@ -62,9 +73,15 @@ fn stale_target_events_never_cancel_or_revive_the_current_tip() {
     assert_eq!(timing.poll(t(1600)).show, Some(2));
     assert_eq!(
         timing.event(3, Event::FocusVisible, t(1700)),
-        Transition { hide: Some(2), show: Some(3) }
+        Transition {
+            hide: Some(2),
+            show: Some(3)
+        }
     );
-    assert_eq!(timing.event(2, Event::PointerLeave, t(1800)), Transition::default());
+    assert_eq!(
+        timing.event(2, Event::PointerLeave, t(1800)),
+        Transition::default()
+    );
     assert_eq!(timing.event(3, Event::Unmount, t(1900)).hide, Some(3));
 }
 

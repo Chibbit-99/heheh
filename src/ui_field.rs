@@ -1,11 +1,10 @@
 //! Script-free presentation for the original field controls. This emits
 //! fixed markup and class hooks, not handlers, settings writes, or CSS.
 
-const FOCUS: &str = "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring";
-const CONTROL: &str =
-    "h-8 rounded-md border border-border bg-field px-2.5 text-sm text-text outline-none placeholder:text-text-faint";
-const TEXTAREA: &str =
-    "min-h-16 resize-y rounded-md border border-border bg-field px-2.5 py-2 text-sm leading-relaxed text-text outline-none placeholder:text-text-faint";
+const FOCUS: &str =
+    "focus-visible:outline-2 focus-visible:outline-offset-1 focus-visible:outline-focus-ring";
+const CONTROL: &str = "h-8 rounded-md border border-border bg-field px-2.5 text-sm text-text outline-none placeholder:text-text-faint";
+const TEXTAREA: &str = "min-h-16 resize-y rounded-md border border-border bg-field px-2.5 py-2 text-sm leading-relaxed text-text outline-none placeholder:text-text-faint";
 
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]
 pub struct FieldState<'a> {
@@ -83,7 +82,11 @@ pub fn render_input(
     placeholder: Option<&str>,
     spellcheck: Option<bool>,
 ) -> String {
-    let spellcheck = if spellcheck.unwrap_or(false) { "true" } else { "false" };
+    let spellcheck = if spellcheck.unwrap_or(false) {
+        "true"
+    } else {
+        "false"
+    };
     let mut out = format!(
         "<input type=\"{}\" spellcheck=\"{spellcheck}\" class=\"{CONTROL} {FOCUS}\"",
         kind.attribute()
@@ -139,7 +142,11 @@ pub fn render_select(
 /// Render the switch's role and initial state. The caller must explicitly
 /// wire change handling if it later uses this in an interactive surface.
 pub fn render_switch(state: FieldState<'_>, checked: bool) -> String {
-    let fill = if checked { "bg-accent" } else { "bg-border-strong" };
+    let fill = if checked {
+        "bg-accent"
+    } else {
+        "bg-border-strong"
+    };
     let mut out = format!(
         "<button type=\"button\" role=\"switch\" aria-checked=\"{checked}\" class=\"relative h-5 w-9 shrink-0 rounded-full transition-colors disabled:pointer-events-none {FOCUS} {fill}\""
     );
@@ -155,7 +162,11 @@ pub fn render_switch(state: FieldState<'_>, checked: bool) -> String {
 /// Render a genuine, wrapping-label checkbox and an optional plain hint.
 /// The native input can change locally; this helper does not save that state.
 pub fn render_checkbox(state: FieldState<'_>, checked: bool, hint: Option<&str>) -> String {
-    let label_state = if state.disabled { "opacity-50" } else { "cursor-pointer" };
+    let label_state = if state.disabled {
+        "opacity-50"
+    } else {
+        "cursor-pointer"
+    };
     let mut out = format!(
         "<label class=\"flex min-w-0 items-start gap-2 text-xs text-text {label_state}\"><span class=\"relative mt-px grid size-4 shrink-0 place-items-center\"><input type=\"checkbox\" class=\"peer size-4 cursor-[inherit] appearance-none rounded-sm border border-border-strong bg-field transition-colors checked:border-accent checked:bg-accent {FOCUS}\""
     );
