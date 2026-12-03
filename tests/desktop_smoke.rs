@@ -709,11 +709,38 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     enter("sc://reading/");
     expect_title(&window, "Reading list");
 
-    enter(&format!("{home}appearance"));
+    let appearance_fixture = format!("{home}appearance");
+    let appearance_editor = "sc://site-appearance/?edit=127.0.0.1";
+    let appearance_settings = "sc://site-appearance/";
+    let active_appearance_tab = || {
+        let data = read_profile(profile.path())?;
+        let [session] = data.windows.as_slice() else {
+            return None;
+        };
+        session.tabs.get(session.active).cloned()
+    };
+
+    enter(&appearance_fixture);
     expect_title(&window, "Site appearance fixture");
+    let fixture_visit_count = wait_for("site appearance fixture navigation loaded", || {
+        let data = read_profile(profile.path())?;
+        let [session] = data.windows.as_slice() else {
+            return None;
+        };
+        if session.tabs.get(session.active)?.url != appearance_fixture {
+            return None;
+        }
+        data.history
+            .iter()
+            .find(|visit| visit.url == appearance_fixture)
+            .map(|visit| visit.count)
+    });
     xdotool(&["key", "ctrl+t"]);
-    enter("sc://site-appearance/?edit=127.0.0.1");
+    enter(appearance_editor);
     expect_title(&window, "Site appearance");
+    wait_for("site appearance editor active", || {
+        (active_appearance_tab()?.url == appearance_editor).then_some(())
+    });
     let css = "#appearance-target { display: none !important; }";
     xdotool(&["mousemove", "--window", &window, "620", "250", "click", "1"]);
     xdotool(&["type", "--clearmodifiers", css]);
@@ -722,8 +749,76 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         let settings = read_profile(profile.path())?.settings;
         (settings.site_appearance.css("127.0.0.1") == css).then_some(())
     });
-    xdotool(&["key", "ctrl+w"]);
-    expect_title(&window, "Site appearance applied");
+    // The save handler persists CSS before updating existing tabs and
+    // navigating the editor back to the settings index.
+    wait_for("site appearance editor returned to settings", || {
+        (active_appearance_tab()?.url == appearance_settings).then_some(())
+    });
+    let assert_open_appearance_tabs = || {
+        let data = read_profile(profile.path()).expect("site appearance profile");
+        let [session] = data.windows.as_slice() else {
+            panic!("expected one regular window for Site appearance");
+        };
+        assert_eq!(
+            session
+                .tabs
+                .iter()
+                .filter(|tab| tab.url == appearance_fixture)
+                .count(),
+            1,
+            "expected one already-open site appearance fixture"
+        );
+        assert_eq!(
+            session
+                .tabs
+                .iter()
+                .filter(|tab| tab.url == appearance_settings)
+                .count(),
+            1,
+            "expected the site appearance settings tab to remain open"
+        );
+        assert_eq!(
+            data.history
+                .iter()
+                .find(|visit| visit.url == appearance_fixture)
+                .map(|visit| visit.count),
+            Some(fixture_visit_count),
+            "site appearance fixture reloaded rather than staying open"
+        );
+    };
+    // Select the existing fixture rather than relying on tab-close order.
+    assert_open_appearance_tabs();
+    enter(&format!("@tabs {appearance_fixture}"));
+    wait_for("existing site appearance fixture made active", || {
+        (active_appearance_tab()?.url == appearance_fixture).then_some(())
+    });
+    expect_title_with_diagnostics(&window, "Site appearance applied", |actual_title| {
+        let title_kind = if actual_title.starts_with("Site appearance fixture — scTerra") {
+            "fixture_original"
+        } else if actual_title.starts_with("Site appearance — scTerra") {
+            "settings"
+        } else {
+            "other_redacted"
+        };
+        let active_kind = match active_appearance_tab() {
+            Some(tab) if tab.url == appearance_fixture => {
+                if tab.title == "Site appearance applied" {
+                    "fixture_applied"
+                } else {
+                    "fixture_without_applied_title"
+                }
+            }
+            Some(tab) if tab.url == appearance_editor || tab.url == appearance_settings => {
+                "settings"
+            }
+            Some(_) => "other_redacted",
+            None => "unavailable",
+        };
+        eprintln!(
+            "site appearance fixture timeout: title_kind={title_kind} active_kind={active_kind}"
+        );
+    });
+    assert_open_appearance_tabs();
 
     xdotool(&["key", "ctrl+shift+Delete"]);
     expect_title(&window, "Clear browsing data");
