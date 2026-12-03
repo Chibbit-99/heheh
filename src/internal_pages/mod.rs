@@ -6,7 +6,7 @@ pub mod history;
 
 use std::fmt::Write;
 
-use crate::web_ui::{cx, escape, icon, internal_styles, SCRIPT};
+use crate::web_ui::{SCRIPT, cx, escape, icon, internal_styles};
 
 /// One page in the sidebar. `bare` pages draw their own heading; `wide` ones use more of the window.
 #[derive(Clone, Copy, Debug)]
@@ -81,17 +81,72 @@ pub const NAV_ADVANCED: &[&str] = &["tasks", "flags"];
 
 /// The pages of Settings, listed under its entry in the sidebar while Settings is open.
 pub const SETTINGS_GROUPS: &[(&str, &str, &str, &str)] = &[
-    ("browsing", "General", "sliders-horizontal", "How scTerra starts, how pages open, downloads and spelling."),
-    ("appearance", "Appearance", "palette", "Theme, colours, page zoom and the new tab page."),
-    ("tabs", "Tabs and bookmarks", "panels-top-left", "Where tabs sit, how they behave, the bookmarks bar and the toolbar."),
-    ("search", "Search", "search", "The search engine, address bar suggestions and search keywords."),
-    ("privacy", "Privacy and security", "shield", "Tracking protection, clearing your data, and what scTerra sends."),
-    ("sites", "Site permissions", "globe", "What sites may do: notifications, pop-ups, camera, location and more."),
-    ("performance", "Performance", "gauge", "Memory, sleeping tabs and Performance Mode."),
-    ("ai", "AI", "bot", "The assistant, how it replies, and translation."),
-    ("extensions", "Extensions and apps", "puzzle", "Chrome extensions, sites installed as apps, and mini apps."),
-    ("data", "Your data", "database", "Sync, importing from another browser, profiles and backups."),
-    ("keyboard", "Keyboard shortcuts", "keyboard", "Every shortcut, and your own for any of them."),
+    (
+        "browsing",
+        "General",
+        "sliders-horizontal",
+        "How scTerra starts, how pages open, downloads and spelling.",
+    ),
+    (
+        "appearance",
+        "Appearance",
+        "palette",
+        "Theme, colours, page zoom and the new tab page.",
+    ),
+    (
+        "tabs",
+        "Tabs and bookmarks",
+        "panels-top-left",
+        "Where tabs sit, how they behave, the bookmarks bar and the toolbar.",
+    ),
+    (
+        "search",
+        "Search",
+        "search",
+        "The search engine, address bar suggestions and search keywords.",
+    ),
+    (
+        "privacy",
+        "Privacy and security",
+        "shield",
+        "Tracking protection, clearing your data, and what scTerra sends.",
+    ),
+    (
+        "sites",
+        "Site permissions",
+        "globe",
+        "What sites may do: notifications, pop-ups, camera, location and more.",
+    ),
+    (
+        "performance",
+        "Performance",
+        "gauge",
+        "Memory, sleeping tabs and Performance Mode.",
+    ),
+    (
+        "ai",
+        "AI",
+        "bot",
+        "The assistant, how it replies, and translation.",
+    ),
+    (
+        "extensions",
+        "Extensions and apps",
+        "puzzle",
+        "Chrome extensions, sites installed as apps, and mini apps.",
+    ),
+    (
+        "data",
+        "Your data",
+        "database",
+        "Sync, importing from another browser, profiles and backups.",
+    ),
+    (
+        "keyboard",
+        "Keyboard shortcuts",
+        "keyboard",
+        "Every shortcut, and your own for any of them.",
+    ),
     ("about", "About", "info", "Version, updates and what’s new."),
 ];
 
@@ -118,7 +173,11 @@ fn nav_link(output: &mut String, page: &PageInfo, current: &str, settings_group:
         r#"<a href="sc://{id}/" aria-label="{title}" title="{title}"{aria} class="{class}">{icon}<span class="truncate max-[720px]:sr-only">{title}</span></a>"#,
         id = page.id,
         title = escape(page.title),
-        aria = if is_current { r#" aria-current="page""# } else { "" },
+        aria = if is_current {
+            r#" aria-current="page""#
+        } else {
+            ""
+        },
         class = cx(&[LINK, state]),
         icon = icon(page.icon, 14, 1.75, "shrink-0"),
     );
@@ -137,7 +196,11 @@ fn settings_sections(output: &mut String, current: Option<&str>) {
         let _ = write!(
             output,
             r##"<a href="#{id}" data-settings-group="{id}" data-on-class="{on}" data-off-class="{off}"{aria} class="{class}">{icon}<span class="truncate">{title}</span></a>"##,
-            aria = if is_current { r#" aria-current="page""# } else { "" },
+            aria = if is_current {
+                r#" aria-current="page""#
+            } else {
+                ""
+            },
             class = if is_current { &on } else { &off },
             icon = icon(icon_name, 13, 1.75, "shrink-0 opacity-75"),
             title = escape(title),
@@ -197,7 +260,13 @@ fn document(title: &str, look: Look, extra_css: &str, body: &str) -> String {
 }
 
 /// A whole page in the original's frame: the sidebar and the page's column. `content` is markup.
-pub fn framed_page(page: &PageInfo, look: Look, settings_group: Option<&str>, content: &str, extra_css: &str) -> String {
+pub fn framed_page(
+    page: &PageInfo,
+    look: Look,
+    settings_group: Option<&str>,
+    content: &str,
+    extra_css: &str,
+) -> String {
     let heading = if page.bare {
         String::new()
     } else {
@@ -241,10 +310,29 @@ mod tests {
     #[test]
     fn sidebar_marks_the_open_page_and_keeps_the_original_order() {
         let nav = sidebar("history", None);
-        let order = ["settings", "history", "bookmarks", "downloads", "reading", "highlights", "watching", "archive", "assistant", "briefs", "ai", "focus", "blocker", "passwords", "tasks", "flags"];
+        let order = [
+            "settings",
+            "history",
+            "bookmarks",
+            "downloads",
+            "reading",
+            "highlights",
+            "watching",
+            "archive",
+            "assistant",
+            "briefs",
+            "ai",
+            "focus",
+            "blocker",
+            "passwords",
+            "tasks",
+            "flags",
+        ];
         let mut at = 0;
         for id in order {
-            let found = nav[at..].find(&format!(r#"href="sc://{id}/""#)).unwrap_or_else(|| panic!("{id} out of order"));
+            let found = nav[at..]
+                .find(&format!(r#"href="sc://{id}/""#))
+                .unwrap_or_else(|| panic!("{id} out of order"));
             at += found + 1;
         }
         assert!(nav.contains(r#"href="sc://history/" aria-label="History" title="History" aria-current="page" class="flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 transition-colors bg-surface-active font-medium text-text""#));
@@ -256,15 +344,33 @@ mod tests {
     fn settings_lists_its_pages_under_it() {
         let nav = sidebar("settings", Some("privacy"));
         assert!(nav.contains(r#"class="flex h-8 shrink-0 items-center gap-2.5 rounded-md px-2 transition-colors font-medium text-text hover:bg-surface-hover""#));
-        assert_eq!(nav.matches("data-settings-group=").count(), SETTINGS_GROUPS.len());
+        assert_eq!(
+            nav.matches("data-settings-group=").count(),
+            SETTINGS_GROUPS.len()
+        );
         assert!(nav.contains(r##"href="#privacy" data-settings-group="privacy""##));
         let privacy = nav.find(r#"data-settings-group="privacy""#).unwrap();
-        assert!(nav[privacy..].split('>').next().unwrap().contains(r#"aria-current="page""#));
+        assert!(
+            nav[privacy..]
+                .split('>')
+                .next()
+                .unwrap()
+                .contains(r#"aria-current="page""#)
+        );
     }
 
     #[test]
     fn framed_pages_have_headings_unless_bare() {
-        let history = framed_page(page_info("history").unwrap(), Look { theme: Some("dark"), accent: None }, None, "<p>x</p>", "");
+        let history = framed_page(
+            page_info("history").unwrap(),
+            Look {
+                theme: Some("dark"),
+                accent: None,
+            },
+            None,
+            "<p>x</p>",
+            "",
+        );
         assert!(history.contains(r#"<html lang="en" data-theme="dark" data-accent="teal">"#));
         assert!(history.contains("<title>History</title>"));
         assert!(history.contains(">History</h1>"));

@@ -8,7 +8,9 @@ use url::Url;
 use crate::{
     download_text::{DownloadState, DownloadText, download_line},
     profile::{Download, DownloadStatus},
-    web_ui::{Size, Variant, button_class, cx, empty_state, escape, icon, icon_button, input_class},
+    web_ui::{
+        Size, Variant, button_class, cx, empty_state, escape, icon, icon_button, input_class,
+    },
 };
 
 pub const PAGE: &str = "sc://downloads/";
@@ -61,7 +63,14 @@ pub fn change_url(id: u32, action: &str) -> String {
     url.into()
 }
 
-fn action_button(label: &str, id: u32, action: &str, class: &str, extra: &str, content: &str) -> String {
+fn action_button(
+    label: &str,
+    id: u32,
+    action: &str,
+    class: &str,
+    extra: &str,
+    content: &str,
+) -> String {
     icon_button(
         label,
         None,
@@ -77,12 +86,18 @@ fn rename_form(download: &Download, error: &str) -> String {
     let extension = if extension.is_empty() {
         String::new()
     } else {
-        format!(r#"<span class="text-xs text-text-faint">{}</span>"#, escape(extension))
+        format!(
+            r#"<span class="text-xs text-text-faint">{}</span>"#,
+            escape(extension)
+        )
     };
     let note = if error.is_empty() {
         String::new()
     } else {
-        format!(r#"<span role="alert" class="text-xs text-danger">{}</span>"#, escape(error))
+        format!(
+            r#"<span role="alert" class="text-xs text-danger">{}</span>"#,
+            escape(error)
+        )
     };
     format!(
         r#"<form action="sc://downloads/change" method="get" class="flex min-w-0 flex-1 flex-col gap-1" data-escape-href="{PAGE}"><input type="hidden" name="id" value="{id}"><input type="hidden" name="action" value="rename"><div class="flex items-center gap-1.5"><input name="name" required data-autofocus="select" spellcheck="false" autocomplete="off" aria-label="New name for {name}" class="{input}" value="{stem}">{extension}<button type="submit" class="{rename}">Rename</button><a href="{PAGE}" class="{cancel}">Cancel</a></div>{note}</form>"#,
@@ -98,7 +113,10 @@ fn rename_form(download: &Download, error: &str) -> String {
 fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &str) {
     let running = download.status.active();
     let completed = download.status == DownloadStatus::Complete;
-    let failed = matches!(download.status, DownloadStatus::Cancelled | DownloadStatus::Interrupted);
+    let failed = matches!(
+        download.status,
+        DownloadStatus::Cancelled | DownloadStatus::Interrupted
+    );
     let title = if completed && renaming != Some(download.id) {
         r#" title="Drag the file into another app""#
     } else {
@@ -109,7 +127,11 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
         r#"<li{title} class="{}">"#,
         cx(&[
             "group flex min-h-16 items-center gap-3 px-3 py-2.5 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-surface-hover",
-            if completed { "cursor-grab active:cursor-grabbing" } else { "" },
+            if completed {
+                "cursor-grab active:cursor-grabbing"
+            } else {
+                ""
+            },
         ])
     );
     if renaming == Some(download.id) && completed {
@@ -122,7 +144,11 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
         r#"<span aria-hidden="true" class="{}">{}</span>"#,
         cx(&[
             "grid size-9 shrink-0 place-items-center rounded-md border border-border",
-            if running { "bg-surface text-accent" } else { "bg-bg text-text-muted" },
+            if running {
+                "bg-surface text-accent"
+            } else {
+                "bg-bg text-text-muted"
+            },
         ]),
         if running {
             icon("arrow-down-to-line", 16, 1.75, "")
@@ -139,7 +165,11 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
             r#"<span class="block h-1 overflow-hidden rounded-full bg-surface-active"><span class="{}" style="width: {}%"></span></span>"#,
             cx(&[
                 "block h-full rounded-full",
-                if download.status == DownloadStatus::Paused { "bg-text-faint" } else { "bg-accent" },
+                if download.status == DownloadStatus::Paused {
+                    "bg-text-faint"
+                } else {
+                    "bg-accent"
+                },
             ]),
             (fraction.unwrap_or(0.3) * 100.0).max(2.0)
         )
@@ -149,7 +179,14 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
     let _ = write!(
         output,
         r#"<div class="flex min-w-0 flex-1 flex-col gap-1"><span class="{}">{}</span>{progress}<span class="truncate text-xs text-text-faint tabular-nums">{}</span></div>"#,
-        cx(&["truncate", if failed { "text-text-muted line-through decoration-text-faint" } else { "font-medium" }]),
+        cx(&[
+            "truncate",
+            if failed {
+                "text-text-muted line-through decoration-text-faint"
+            } else {
+                "font-medium"
+            }
+        ]),
         escape(&download.name),
         escape(&line(download)),
     );
@@ -170,12 +207,33 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
         ));
     }
     match download.status {
-        DownloadStatus::Running => output.push_str(&action_button("Pause", id, "pause", "", "", &icon("pause", 14, 2.0, ""))),
-        DownloadStatus::Paused => output.push_str(&action_button("Resume", id, "resume", "", "", &icon("play", 14, 2.0, ""))),
+        DownloadStatus::Running => output.push_str(&action_button(
+            "Pause",
+            id,
+            "pause",
+            "",
+            "",
+            &icon("pause", 14, 2.0, ""),
+        )),
+        DownloadStatus::Paused => output.push_str(&action_button(
+            "Resume",
+            id,
+            "resume",
+            "",
+            "",
+            &icon("play", 14, 2.0, ""),
+        )),
         _ => {}
     }
     if running {
-        output.push_str(&action_button("Cancel", id, "cancel", "", "", &icon("x", 15, 2.0, "")));
+        output.push_str(&action_button(
+            "Cancel",
+            id,
+            "cancel",
+            "",
+            "",
+            &icon("x", 15, 2.0, ""),
+        ));
     }
     if completed {
         let _ = write!(
@@ -189,7 +247,14 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
                 &format!(r#" data-href="{}""#, escape(&format!("{PAGE}?rename={id}"))),
                 &icon("pencil", 14, 1.75, ""),
             ),
-            action_button("Show in folder", id, "show", "", "", &icon("folder-open", 14, 1.75, "")),
+            action_button(
+                "Show in folder",
+                id,
+                "show",
+                "",
+                "",
+                &icon("folder-open", 14, 1.75, "")
+            ),
             escape(&change_url(id, "open")),
             button_class(Variant::Secondary, Size::Sm, ""),
         );
@@ -210,14 +275,30 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
 /// The page under its heading. `downloads` are oldest first, as the profile keeps them.
 pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> String {
     if downloads.is_empty() {
-        return empty_state("download", "No downloads yet", "Files you download appear here, with their progress.", false);
+        return empty_state(
+            "download",
+            "No downloads yet",
+            "Files you download appear here, with their progress.",
+            false,
+        );
     }
-    let running = downloads.iter().filter(|download| download.status.active()).count();
+    let running = downloads
+        .iter()
+        .filter(|download| download.status.active())
+        .count();
     let count = format!(
         "{} {}{}",
         downloads.len(),
-        if downloads.len() == 1 { "file" } else { "files" },
-        if running > 0 { format!(", {running} in progress") } else { String::new() }
+        if downloads.len() == 1 {
+            "file"
+        } else {
+            "files"
+        },
+        if running > 0 {
+            format!(", {running} in progress")
+        } else {
+            String::new()
+        }
     );
     let mut output = format!(
         r##"<div class="flex items-center justify-between gap-2"{poll}><span class="px-1 text-xs text-text-faint">{count}</span><span class="flex items-center gap-1"><a href="sc://settings/#browsing" class="{ghost}">Folders and rules</a><button type="button" data-href="sc://downloads/change?action=clear" class="{secondary}"{disabled}>Clear finished</button></span></div><ul aria-label="Downloads" class="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">"##,
@@ -228,7 +309,11 @@ pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> Str
         },
         ghost = button_class(Variant::Ghost, Size::Sm, ""),
         secondary = button_class(Variant::Secondary, Size::Sm, ""),
-        disabled = if running == downloads.len() { " disabled" } else { "" },
+        disabled = if running == downloads.len() {
+            " disabled"
+        } else {
+            ""
+        },
     );
     for download in downloads.iter().rev() {
         row(&mut output, download, renaming, error);
@@ -258,7 +343,10 @@ mod tests {
 
     #[test]
     fn renaming_keeps_the_extension_and_the_folder() {
-        assert_eq!(split_extension("report.final.pdf"), ("report.final", ".pdf"));
+        assert_eq!(
+            split_extension("report.final.pdf"),
+            ("report.final", ".pdf")
+        );
         assert_eq!(split_extension(".bashrc"), (".bashrc", ""));
         assert_eq!(split_extension("README"), ("README", ""));
         assert_eq!(renamed("report.pdf", " notes "), Some("notes.pdf".into()));
@@ -279,7 +367,10 @@ mod tests {
         assert!(html.contains(r#"data-poll="1000""#));
         assert!(html.find("failed.iso").unwrap() < html.find("done.txt").unwrap());
         assert!(html.contains(r#"aria-label="Pause""#) && html.contains(r#"aria-label="Cancel""#));
-        assert!(html.contains(r#"aria-label="Open when it’s done""#) && html.contains(r#"aria-pressed="false""#));
+        assert!(
+            html.contains(r#"aria-label="Open when it’s done""#)
+                && html.contains(r#"aria-pressed="false""#)
+        );
         assert!(html.contains("style=\"width: 50%\""));
         assert!(html.contains(r#"aria-label="Show in folder""#) && html.contains(">Open</button>"));
         assert!(html.contains("line-through decoration-text-faint\">failed.iso</span>"));

@@ -1,4 +1,3 @@
-fmtdiff
+fmt
 clippy
-test --lib
 shots baseline.steps

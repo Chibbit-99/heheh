@@ -190,7 +190,13 @@ pub fn no_matches() -> String {
 
 /// The original's `ConfirmButton`: the first press asks, the second goes to `href`, and it forgets
 /// after four seconds or when focus leaves. internal.js runs it.
-pub fn confirm_button(label: &str, confirm: &str, href: &str, disabled: bool, class: &str) -> String {
+pub fn confirm_button(
+    label: &str,
+    confirm: &str,
+    href: &str,
+    disabled: bool,
+    class: &str,
+) -> String {
     format!(
         r#"<button type="button" aria-live="polite" data-confirm="{}" data-href="{}" class="{}"{}>{}</button>"#,
         escape(confirm),
@@ -250,7 +256,13 @@ mod tests {
 
     #[test]
     fn confirm_button_escapes_its_target() {
-        let html = confirm_button("Clear all", "Clear everything?", "sc://history/change?a=1&b=2", false, "h-9");
+        let html = confirm_button(
+            "Clear all",
+            "Clear everything?",
+            "sc://history/change?a=1&b=2",
+            false,
+            "h-9",
+        );
         assert!(html.contains(r#"data-href="sc://history/change?a=1&amp;b=2""#));
         assert!(html.contains(">Clear all</button>"));
     }

@@ -52,7 +52,10 @@ fn local(ms: u64, zone: &TimeZone) -> jiff::Zoned {
 #[derive(Debug, PartialEq)]
 pub enum DayRow<'a> {
     Page(&'a Visit),
-    Site { host: String, visits: Vec<&'a Visit> },
+    Site {
+        host: String,
+        visits: Vec<&'a Visit>,
+    },
 }
 
 /// A day's visits with repeated sites folded together, each at the place of its newest visit.
@@ -83,7 +86,11 @@ pub fn fold_by_site<'a>(visits: &[&'a Visit]) -> Vec<DayRow<'a>> {
 }
 
 /// The visits a search shows, newest first, by day.
-pub fn days<'a>(history: &'a [Visit], query: &str, zone: &TimeZone) -> Vec<(String, Vec<&'a Visit>)> {
+pub fn days<'a>(
+    history: &'a [Visit],
+    query: &str,
+    zone: &TimeZone,
+) -> Vec<(String, Vec<&'a Visit>)> {
     let mut days: Vec<(String, Vec<&Visit>)> = Vec::new();
     for visit in crate::library::list_history(history, query, PAGE_SIZE, 0) {
         if !is_web(&visit.url) {
@@ -136,7 +143,10 @@ fn visit_row(output: &mut String, visit: &Visit, query: &str, zone: &TimeZone, h
         None,
         true,
         "opacity-0 group-focus-within:opacity-100 group-hover:opacity-100 focus-visible:opacity-100",
-        &format!(r#" data-href="{}""#, escape(&change_url(query, ("remove", &visit.url)))),
+        &format!(
+            r#" data-href="{}""#,
+            escape(&change_url(query, ("remove", &visit.url)))
+        ),
         &icon("x", 12, 2.0, ""),
     );
     let _ = write!(
@@ -156,14 +166,30 @@ pub fn render(history: &[Visit], query: &str, zone: &TimeZone) -> String {
     let _ = write!(
         output,
         r#"<div class="flex flex-col gap-2"><div class="flex gap-2"><form action="{PAGE}" method="get" role="search" class="relative min-w-0 flex-1"><label>{search_icon}<input name="q" aria-label="Search history" placeholder="Search, or describe a page you remember" spellcheck="false" autocomplete="off" class="{input}" value="{value}" data-search="{PAGE}"></label></form>{clear}</div></div>"#,
-        search_icon = icon("search", 15, 1.75, "pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-faint"),
+        search_icon = icon(
+            "search",
+            15,
+            1.75,
+            "pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-faint"
+        ),
         input = input_class("h-9 w-full pl-9"),
         value = escape(query),
-        clear = confirm_button("Clear all", "Clear everything?", &change_url(query, ("clear", "1")), days.is_empty(), "h-9 shrink-0"),
+        clear = confirm_button(
+            "Clear all",
+            "Clear everything?",
+            &change_url(query, ("clear", "1")),
+            days.is_empty(),
+            "h-9 shrink-0"
+        ),
     );
     if days.is_empty() {
         output.push_str(&if query.trim().is_empty() {
-            empty_state("history", "No history yet", "Pages you visit appear here, newest first.", false)
+            empty_state(
+                "history",
+                "No history yet",
+                "Pages you visit appear here, newest first.",
+                false,
+            )
         } else {
             no_matches()
         });
@@ -192,14 +218,21 @@ pub fn render(history: &[Visit], query: &str, zone: &TimeZone) -> String {
                     let span = if oldest == newest {
                         String::new()
                     } else {
-                        format!(r#"<span class="min-w-0 max-w-60 truncate text-xs text-text-faint">{oldest} to {newest}</span>"#)
+                        format!(
+                            r#"<span class="min-w-0 max-w-60 truncate text-xs text-text-faint">{oldest} to {newest}</span>"#
+                        )
                     };
                     let id = format!("site-{day_index}-{host}");
                     let _ = write!(
                         output,
                         r#"<li class="flex flex-col"><button type="button" aria-expanded="false" data-toggle="{id}" class="group/fold flex h-9 items-center gap-3 rounded-md px-2 text-left hover:bg-surface-hover"><span class="w-16 shrink-0 text-xs text-text-faint">{newest}</span><span class="flex min-w-0 flex-1 items-center gap-1.5">{chevron}<span class="truncate font-medium">{host_text}</span><span class="shrink-0 rounded-sm bg-surface-active px-1.5 text-2xs text-text-muted tabular-nums">{count} pages</span></span>{span}</button><ul id="{id}" hidden aria-label="Pages on {host_text}" class="ml-[5.25rem] border-l border-border pl-1">"#,
                         id = escape(&id),
-                        chevron = icon("chevron-right", 15, 2.0, "-ml-0.5 shrink-0 text-text-muted transition-transform group-aria-expanded/fold:rotate-90"),
+                        chevron = icon(
+                            "chevron-right",
+                            15,
+                            2.0,
+                            "-ml-0.5 shrink-0 text-text-muted transition-transform group-aria-expanded/fold:rotate-90"
+                        ),
                         host_text = escape(&host),
                         count = visits.len(),
                     );
@@ -234,9 +267,15 @@ mod tests {
 
     #[test]
     fn labels_read_as_the_original_wrote_them() {
-        assert_eq!(day_label(EVENING, &TimeZone::UTC), "Thursday, December 3, 2026");
+        assert_eq!(
+            day_label(EVENING, &TimeZone::UTC),
+            "Thursday, December 3, 2026"
+        );
         assert_eq!(time_label(EVENING, &TimeZone::UTC), "11:09 PM");
-        assert_eq!(time_label(EVENING - 23 * 60 * MINUTE, &TimeZone::UTC), "12:09 AM");
+        assert_eq!(
+            time_label(EVENING - 23 * 60 * MINUTE, &TimeZone::UTC),
+            "12:09 AM"
+        );
         assert_eq!(host_of("http://127.0.0.1:36785/a"), "127.0.0.1:36785");
         assert_eq!(host_of("https://example.com/"), "example.com");
         assert_eq!(host_of("not a url"), "");
@@ -255,7 +294,9 @@ mod tests {
         let refs: Vec<&Visit> = visits.iter().collect();
         let rows = fold_by_site(&refs);
         assert_eq!(rows.len(), 4);
-        assert!(matches!(&rows[0], DayRow::Site { host, visits } if host == "a.test" && visits.len() == 3 && visits[0].title == "A3"));
+        assert!(
+            matches!(&rows[0], DayRow::Site { host, visits } if host == "a.test" && visits.len() == 3 && visits[0].title == "A3")
+        );
         assert_eq!(rows[1], DayRow::Page(&visits[1]));
         assert_eq!(rows[2], DayRow::Page(&visits[4]));
         assert_eq!(rows[3], DayRow::Page(&visits[5]));
@@ -278,22 +319,36 @@ mod tests {
     #[test]
     fn page_shows_folds_rows_and_the_empty_states() {
         let history: Vec<Visit> = (0..3)
-            .map(|index| visit(&format!("http://127.0.0.1:36785/{index}"), &format!("Page {index}"), EVENING - index * MINUTE))
+            .map(|index| {
+                visit(
+                    &format!("http://127.0.0.1:36785/{index}"),
+                    &format!("Page {index}"),
+                    EVENING - index * MINUTE,
+                )
+            })
             .chain([visit("https://example.com/<x>", "", EVENING - 10 * MINUTE)])
             .collect();
         let html = render(&history, "", &TimeZone::UTC);
         assert!(html.contains(r#"placeholder="Search, or describe a page you remember""#));
-        assert!(html.contains(r#"data-confirm="Clear everything?" data-href="sc://history/change?clear=1""#));
+        assert!(html.contains(
+            r#"data-confirm="Clear everything?" data-href="sc://history/change?clear=1""#
+        ));
         assert!(html.contains(r#"<h2 class="sticky top-0 z-10 -mx-2 bg-surface/90 px-2 py-1.5 text-xs font-medium text-text-muted backdrop-blur-sm">Thursday, December 3, 2026</h2>"#));
         assert!(html.contains(">127.0.0.1:36785</span>"));
         assert!(html.contains(">3 pages</span>"));
         assert!(html.contains(">11:07 PM to 11:09 PM</span>"));
         assert!(html.contains(r#"<a href="https://example.com/&lt;x&gt;" class="min-w-0 flex-1 truncate">https://example.com/&lt;x&gt;</a>"#));
-        assert!(html.contains(r#"data-href="sc://history/change?remove=https%3A%2F%2Fexample.com%2F%3Cx%3E""#));
+        assert!(html.contains(
+            r#"data-href="sc://history/change?remove=https%3A%2F%2Fexample.com%2F%3Cx%3E""#
+        ));
 
         let searched = render(&history, "page", &TimeZone::UTC);
         assert!(!searched.contains("pages</span>"));
-        assert!(searched.contains("sc://history/change?remove=http%3A%2F%2F127.0.0.1%3A36785%2F0&amp;q=page"));
+        assert!(
+            searched.contains(
+                "sc://history/change?remove=http%3A%2F%2F127.0.0.1%3A36785%2F0&amp;q=page"
+            )
+        );
         assert!(render(&history, "zzz", &TimeZone::UTC).contains("Nothing matches that search"));
         let empty = render(&[], "", &TimeZone::UTC);
         assert!(empty.contains("No history yet") && empty.contains(" disabled>Clear all</button>"));
