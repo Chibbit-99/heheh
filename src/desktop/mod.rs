@@ -577,6 +577,11 @@ wrap_window_delegate! {
             show_tabs(&state);
             refresh_bookmarks(&state);
             sidebar_sites::refresh(&state);
+            #[cfg(target_os = "linux")]
+            if sidebar_smoke_enabled(self.id) {
+                window.set_accelerator(SIDEBAR_SMOKE_ACCELERATOR, 119, 1, 1, 0, 1);
+                window.set_accelerator(SIDEBAR_SMOKE_FOCUS_ACCELERATOR, 118, 1, 1, 0, 1);
+            }
             window.show();
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
@@ -584,6 +589,20 @@ wrap_window_delegate! {
         }
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
+            #[cfg(target_os = "linux")]
+            if sidebar_smoke_enabled(self.id) {
+                match index {
+                    SIDEBAR_SMOKE_ACCELERATOR => {
+                        let _ = sidebar_smoke_geometry(self.id);
+                        return 1;
+                    }
+                    SIDEBAR_SMOKE_FOCUS_ACCELERATOR => {
+                        let _ = sidebar_smoke_focus_reload(self.id);
+                        return 1;
+                    }
+                    _ => {}
+                }
+            }
             if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
                 enqueue(self.id, command.clone());
                 return 1;
@@ -604,6 +623,99 @@ wrap_window_delegate! {
             remove_window(self.id);
         }
     }
+}
+
+// Temporary, Linux smoke-only Control+Shift+F8 (Windows virtual-key F8 = 119).
+// A startup snapshot can precede native layout. Capture only in response to
+// the explicit diagnostic key after the smoke's real sidebar click times out.
+#[cfg(target_os = "linux")]
+const SIDEBAR_SMOKE_ACCELERATOR: i32 = 10_000;
+#[cfg(target_os = "linux")]
+const SIDEBAR_SMOKE_FOCUS_ACCELERATOR: i32 = 10_001;
+
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_enabled(id: WindowId) -> bool {
+    id == 1
+        && std::env::var_os("SCTERRA_DATA_DIR").is_some()
+        && std::env::var_os("SCTERRA_SMOKE_SIDEBAR_GEOMETRY").as_deref()
+            == Some(std::ffi::OsStr::new("1"))
+}
+
+// Draft diagnostic only: Ctrl+Shift+F7 requests ordinary Views focus, never
+// triggers the control. The external test verifies focus before sending Space.
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_focus_reload(id: WindowId) -> Option<()> {
+    let chrome = active_chrome(&state(id)?)?;
+    let toolbar = chrome.root.child_view_at(1)?.as_panel()?;
+    let reload = toolbar.child_view_at(2)?;
+    let label = reload.as_button()?.as_label_button()?;
+    if CefString::from(&label.text()).to_string() != "↻"
+        || reload.is_enabled() == 0
+        || reload.is_drawn() == 0
+    {
+        return None;
+    }
+    reload.request_focus();
+    Some(())
+}
+
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_geometry(id: WindowId) -> Option<()> {
+    let state = state(id)?;
+    let chrome = active_chrome(&state)?;
+    let native = state.borrow().window.clone()?;
+    let frame = native.bounds_in_screen();
+    let to_window = |rect: Rect| [rect.x - frame.x, rect.y - frame.y, rect.width, rect.height];
+    let snapshot = |view: View| {
+        let mut origin = Point { x: 0, y: 0 };
+        let has_position = view.convert_point_to_window(Some(&mut origin)) != 0;
+        let size = view.size();
+        let button_state = view.as_button().map(|button| match button.state() {
+            ButtonState::NORMAL => "normal",
+            ButtonState::HOVERED => "hovered",
+            ButtonState::PRESSED => "pressed",
+            ButtonState::DISABLED => "disabled",
+            _ => "unknown",
+        });
+        serde_json::json!({
+            "position": has_position.then_some([origin.x, origin.y, size.width, size.height]),
+            "from_screen": to_window(view.bounds_in_screen()),
+            "enabled": view.is_enabled() != 0,
+            "visible": view.is_visible() != 0,
+            "drawn": view.is_drawn() != 0,
+            "focused": view.has_focus() != 0,
+            "button_state": button_state,
+        })
+    };
+    // Chrome::new adds [top, toolbar, bookmarks, find_bar, body]; the toolbar
+    // starts with [back, forward, reload]. Reject a loading/Stop glyph.
+    let toolbar_view = chrome.root.child_view_at(1)?;
+    let toolbar = toolbar_view.as_panel()?;
+    let reload = toolbar.child_view_at(2)?;
+    let reload_label = reload.as_button()?.as_label_button()?;
+    let verified_reload = CefString::from(&reload_label.text()).to_string() == "↻";
+    let body = chrome.root.child_view_at(4)?.as_panel()?;
+    let rail = &chrome.sidebar_sites.rail;
+    let geometry = serde_json::json!({
+        "scale": native.display().map(|display| display.device_scale_factor()),
+        "client": to_window(native.client_area_bounds_in_screen()),
+        "root": snapshot(View::from(&chrome.root)),
+        "toolbar": snapshot(toolbar_view),
+        "verified_reload": verified_reload,
+        "reload": snapshot(reload),
+        "rail_first": rail.child_view_at(0).map(snapshot),
+        "rail": snapshot(View::from(rail)),
+        "active_web": active_view(&state).map(|view| snapshot(View::from(&view))),
+        // Child indices in actual paint order: sidebar, pages, panel, rail.
+        "body_children": (0..4).map(|index| body.child_view_at(index).map(snapshot)).collect::<Vec<_>>(),
+    });
+    let directory = PathBuf::from(std::env::var_os("SCTERRA_DATA_DIR")?);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("sidebar-smoke-geometry.json"))
+        .ok()?;
+    serde_json::to_writer(file, &geometry).ok()
 }
 
 fn set_drag_area(window: &Window) {
@@ -1691,7 +1803,13 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
-        Command::SidebarSites(action) => sidebar_sites::run(&window, action),
+        Command::SidebarSites(action) => {
+            #[cfg(target_os = "linux")]
+            if sidebar_smoke_enabled(id) && matches!(&action, sidebar_sites::Action::Toggle(_)) {
+                eprintln!("sidebar fixture: native rail Toggle command received");
+            }
+            sidebar_sites::run(&window, action);
+        }
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::EditWorkspace(target) => {
@@ -1964,6 +2082,10 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Reload(force) => {
+            #[cfg(target_os = "linux")]
+            if !force && sidebar_smoke_enabled(id) {
+                eprintln!("sidebar fixture: native Reload command received");
+            }
             if let Some(browser) = browser(&window) {
                 if force {
                     browser.reload_ignore_cache();
