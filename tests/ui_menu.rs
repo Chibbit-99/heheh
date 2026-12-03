@@ -4,11 +4,31 @@ use scterra::ui_menu::{
 };
 
 const ROWS: [FocusRow<'_>; 5] = [
-    FocusRow { role: "menuitem", disabled: true, aria_disabled: false },
-    FocusRow { role: "menuitemradio", disabled: false, aria_disabled: false },
-    FocusRow { role: "option", disabled: false, aria_disabled: true },
-    FocusRow { role: "separator", disabled: false, aria_disabled: false },
-    FocusRow { role: "option", disabled: false, aria_disabled: false },
+    FocusRow {
+        role: "menuitem",
+        disabled: true,
+        aria_disabled: false,
+    },
+    FocusRow {
+        role: "menuitemradio",
+        disabled: false,
+        aria_disabled: false,
+    },
+    FocusRow {
+        role: "option",
+        disabled: false,
+        aria_disabled: true,
+    },
+    FocusRow {
+        role: "separator",
+        disabled: false,
+        aria_disabled: false,
+    },
+    FocusRow {
+        role: "option",
+        disabled: false,
+        aria_disabled: false,
+    },
 ];
 
 #[test]
@@ -61,10 +81,16 @@ fn honors_role_alignment_placement_and_trigger_semantics() {
     assert!(menu.contains(r#"class="absolute z-30 bottom-full mb-1.5 right-0""#));
     assert!(menu.contains(r#"role="menu" aria-label="Choices" tabindex="-1""#));
     assert!(menu.contains("w-32 max-h-[min(28rem,70vh)] overflow-y-auto"));
-    assert!(render_menu("Choices", "Open", true, &MenuOptions::default(), &[])
-        .contains("top-full mt-1 left-0"));
-    assert!(render_panel("Options", PanelRole::Listbox, "", &[]).starts_with(r#"<div role="listbox""#));
-    assert!(render_panel("Options", PanelRole::Dialog, "", &[]).starts_with(r#"<div role="dialog""#));
+    assert!(
+        render_menu("Choices", "Open", true, &MenuOptions::default(), &[])
+            .contains("top-full mt-1 left-0")
+    );
+    assert!(
+        render_panel("Options", PanelRole::Listbox, "", &[]).starts_with(r#"<div role="listbox""#)
+    );
+    assert!(
+        render_panel("Options", PanelRole::Dialog, "", &[]).starts_with(r#"<div role="dialog""#)
+    );
 
     let closed = render_menu("Choices", "Open", false, &opts, &[Row::Label("hidden")]);
     assert!(closed.contains(r#"aria-expanded="false""#));
@@ -92,7 +118,10 @@ fn escapes_all_text_and_only_ticks_checked_rows() {
             checked: Some(false),
             ..Item::default()
         }),
-        Row::Item(Item { label: "Open", ..Item::default() }),
+        Row::Item(Item {
+            label: "Open",
+            ..Item::default()
+        }),
     ];
     let panel = render_panel("A\"<B>", PanelRole::Menu, "wide\" onclick=\"bad", &rows);
     for fragment in [

@@ -18,7 +18,10 @@ const ROW_START: &str = r#"<label class="flex flex-col gap-1 text-xs text-text-m
 const BUTTONS: &str = r#"<div class="mt-1 flex justify-between gap-2"><button type="button" disabled>Remove</button><div class="flex gap-2"><button type="button" disabled>Cancel</button><button type="button" disabled>Save</button></div></div>"#;
 
 fn field(label: &str) -> FieldState<'_> {
-    FieldState { label, disabled: false }
+    FieldState {
+        label,
+        disabled: false,
+    }
 }
 
 fn labelled_row(out: &mut String, label: &'static str, control: &str) {
@@ -51,25 +54,48 @@ pub fn render_bookmark_editor(view: BookmarkEditorView<'_>) -> String {
     labelled_row(
         &mut out,
         "Name",
-        &render_input(field("Bookmark name"), InputKind::Text, view.title, None, None),
+        &render_input(
+            field("Bookmark name"),
+            InputKind::Text,
+            view.title,
+            None,
+            None,
+        ),
     );
     if let Some(address) = view.editable_address {
         labelled_row(
             &mut out,
             "Address",
-            &render_input(field("Bookmark address"), InputKind::Text, address, None, None),
+            &render_input(
+                field("Bookmark address"),
+                InputKind::Text,
+                address,
+                None,
+                None,
+            ),
         );
     }
 
     let tree = folder_tree(view.groups);
-    let ids: Vec<_> = tree.iter().map(|(group, _, _)| group.id.to_string()).collect();
+    let ids: Vec<_> = tree
+        .iter()
+        .map(|(group, _, _)| group.id.to_string())
+        .collect();
     let mut options = Vec::with_capacity(tree.len() + 1);
-    options.push(SelectOption { label: "None", value: "", disabled: false });
-    options.extend(tree.iter().zip(&ids).map(|((_, _, path), id)| SelectOption {
-        label: path,
-        value: id,
+    options.push(SelectOption {
+        label: "None",
+        value: "",
         disabled: false,
-    }));
+    });
+    options.extend(
+        tree.iter()
+            .zip(&ids)
+            .map(|((_, _, path), id)| SelectOption {
+                label: path,
+                value: id,
+                disabled: false,
+            }),
+    );
     let selected = view
         .group_id
         .and_then(|id| tree.iter().position(|(group, _, _)| group.id == id))

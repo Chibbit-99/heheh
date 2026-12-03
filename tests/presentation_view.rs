@@ -56,14 +56,20 @@ fn deck_shrink_and_empty_decks_do_not_leave_a_dangling_slide_index() {
 }
 
 fn line(text: &str, numbered: bool, bullet: bool, level: u8) -> SlideLine {
-    SlideLine { text:text.into(), numbered, bullet, level, ..SlideLine::default() }
+    SlideLine {
+        text: text.into(),
+        numbered,
+        bullet,
+        level,
+        ..SlideLine::default()
+    }
 }
 
 #[test]
 fn numbered_lines_continue_across_nested_lines_and_reset_after_top_level_text() {
     let slide = Slide::Text {
-        title:"Outline".into(),
-        lines:vec![
+        title: "Outline".into(),
+        lines: vec![
             line("first", true, false, 0),
             line("follow-up", false, true, 1),
             line("second", true, true, 0),
@@ -75,20 +81,38 @@ fn numbered_lines_continue_across_nested_lines_and_reset_after_top_level_text() 
     };
     let view = text_slide_view(&slide).unwrap();
     assert_eq!(view.scale, TextScale::Standard);
-    assert_eq!(view.lines.iter().map(|line| line.marker).collect::<Vec<_>>(), [
-        Some(LineMarker::Number(1)), Some(LineMarker::Bullet), Some(LineMarker::Number(2)),
-        None, Some(LineMarker::Number(1)), Some(LineMarker::Bullet), Some(LineMarker::Number(1)),
-    ]);
+    assert_eq!(
+        view.lines
+            .iter()
+            .map(|line| line.marker)
+            .collect::<Vec<_>>(),
+        [
+            Some(LineMarker::Number(1)),
+            Some(LineMarker::Bullet),
+            Some(LineMarker::Number(2)),
+            None,
+            Some(LineMarker::Number(1)),
+            Some(LineMarker::Bullet),
+            Some(LineMarker::Number(1)),
+        ]
+    );
 }
 
 #[test]
 fn keeps_short_text_large_and_preserves_plain_text_and_style_flags() {
     let slide = Slide::Text {
-        title:"Literal <title>".into(),
-        lines:vec![
-            SlideLine {text:"<em>literal</em>".into(), lead:"A & B".into(), bold:true,
-                italic:true, accent:true, ..SlideLine::default()},
-            line("two", false, false, 0), line("three", false, false, 0),
+        title: "Literal <title>".into(),
+        lines: vec![
+            SlideLine {
+                text: "<em>literal</em>".into(),
+                lead: "A & B".into(),
+                bold: true,
+                italic: true,
+                accent: true,
+                ..SlideLine::default()
+            },
+            line("two", false, false, 0),
+            line("three", false, false, 0),
             line("four", false, false, 0),
         ],
     };
@@ -104,6 +128,10 @@ fn keeps_short_text_large_and_preserves_plain_text_and_style_flags() {
 
 #[test]
 fn does_not_create_text_lines_for_other_slide_kinds() {
-    let slide = Slide::Title {title:"A title".into(), subtitle:"".into(), label:"".into()};
+    let slide = Slide::Title {
+        title: "A title".into(),
+        subtitle: "".into(),
+        label: "".into(),
+    };
     assert!(text_slide_view(&slide).is_none());
 }

@@ -135,5 +135,9 @@ pub fn text_slide_view(slide: &Slide) -> Option<TextSlideView<'_>> {
             PresentedLine { line, marker }
         })
         .collect();
-    Some(TextSlideView { title, scale, lines })
+    Some(TextSlideView {
+        title,
+        scale,
+        lines,
+    })
 }

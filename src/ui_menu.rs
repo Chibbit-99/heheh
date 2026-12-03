@@ -191,7 +191,11 @@ fn append_item(out: &mut String, item: Item<'_>) {
     } else {
         "menuitem"
     };
-    let tone = if item.danger { "text-danger" } else { "text-text" };
+    let tone = if item.danger {
+        "text-danger"
+    } else {
+        "text-text"
+    };
     let _ = write!(out, r#"<button type="button" role="{role}""#);
     if let Some(checked) = item.checked {
         let _ = write!(out, r#" aria-checked="{checked}""#);
@@ -206,8 +210,15 @@ fn append_item(out: &mut String, item: Item<'_>) {
     }
     let _ = write!(out, r#" class="{ITEM} {tone}">"#);
     if let Some(icon) = item.icon_text.filter(|icon| !icon.is_empty()) {
-        let tone = if item.danger { "text-danger" } else { "text-text-muted" };
-        let _ = write!(out, r#"<span class="flex size-4 shrink-0 items-center justify-center {tone}">"#);
+        let tone = if item.danger {
+            "text-danger"
+        } else {
+            "text-text-muted"
+        };
+        let _ = write!(
+            out,
+            r#"<span class="flex size-4 shrink-0 items-center justify-center {tone}">"#
+        );
         escape(out, icon);
         out.push_str("</span>");
     }
@@ -285,7 +296,10 @@ pub fn render_menu(
             Align::End => "right-0",
         };
         let _ = write!(out, r#"<div class="absolute z-30 {placement} {align}">"#);
-        let classes = format!("{} max-h-[min(28rem,70vh)] overflow-y-auto", options.width_class);
+        let classes = format!(
+            "{} max-h-[min(28rem,70vh)] overflow-y-auto",
+            options.width_class
+        );
         out.push_str(&render_panel(label, PanelRole::Menu, &classes, rows));
         out.push_str("</div>");
     }
