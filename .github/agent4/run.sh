@@ -20,7 +20,7 @@ while read -r task args; do
     check) run_task check cargo check --locked --all-targets ;;
     test) run_task test cargo test --locked $args ;;
     nodesk) run_task nodesk cargo test --locked --no-default-features $args ;;
-    smoke) run_task smoke xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' cargo test --locked --test desktop_smoke -- --ignored --test-threads=1 --nocapture $args ;;
+    smoke) . .github/agent4/cef-env.sh; run_task smoke xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' cargo test --locked --test desktop_smoke -- --ignored --test-threads=1 --nocapture $args ;;
     shots) run_task shots xvfb-run -a -s '-screen 0 1280x860x24 -nolisten tcp' bash .github/agent4/shots.sh "$out/shots" .github/agent4/$args ;;
     *) echo "unknown task $task" >> "$summary" ;;
   esac
