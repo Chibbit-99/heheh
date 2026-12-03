@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 514 files. **12 complete**, **76 in progress**, and **426 pending**.
+This checklist tracks 514 files. **12 complete**, **79 in progress**, and **423 pending**.
 The 86 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 Check off a file after its in-scope behavior and appearance match the reference and the replacement has been verified. The linked destination on each started row identifies the Rust code, test, or retained resource. Several original files can map to one Rust module.
@@ -266,7 +266,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/ResizeHandle.tsx` → [`src/resize_handle.rs`](src/resize_handle.rs) · [`tests/resize_handle.rs`](tests/resize_handle.rs) — in progress · Claimed by Dot (rust-site-font) · Resize model and input handling ported; native surfaces and styling pending.
 - [ ] `apps/desktop/src/renderer/src/shared/TabPicker.tsx`
 - [ ] `apps/desktop/src/renderer/src/shared/VoiceButton.tsx`
-- [ ] `apps/desktop/src/renderer/src/shared/chime.ts`
+- [ ] `apps/desktop/src/renderer/src/shared/chime.ts` → [`src/chime.rs`](src/chime.rs) · [`tests/chime.rs`](tests/chime.rs) — in progress · Claimed by Dot (rust-site-font) · Local tone presets and timing only; desktop integration excluded from this claim.
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.css`
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts` → [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) — in progress · Claimed by Dot (rust-site-font) · Daylight/disco accents and reduced-motion precedence tested; DOM, style and sound wiring pending.
 - [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts` → [`tests/code_highlight.rs`](tests/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Original tokenization fixtures run in Rust. Renderer parity remains separate.
@@ -397,7 +397,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/archive.ts` → [`src/archive.rs`](src/archive.rs) · [`tests/archive.rs`](tests/archive.rs) — in progress · Claimed by Dot (rust-snooze) · Archive JSON data, delay choices and limits tested; browser archive and restore logic pending.
 - [ ] `packages/shared/src/blocker.test.ts`
 - [ ] `packages/shared/src/blocker.ts`
-- [ ] `packages/shared/src/bookmarksHtml.ts`
+- [ ] `packages/shared/src/bookmarksHtml.ts` → [`src/bookmarks_html.rs`](src/bookmarks_html.rs) · [`tests/bookmarks_html.rs`](tests/bookmarks_html.rs) — in progress · Claimed by Dot (rust-paste) · Bounded, in-memory bookmark import and escaped HTML export only; desktop integration excluded from this claim.
 - [ ] `packages/shared/src/briefs.ts`
 - [x] `packages/shared/src/calc.test.ts` → [`tests/calc.rs`](tests/calc.rs) — All original test cases ported.
 - [x] `packages/shared/src/calc.ts` → [`src/calc.rs`](src/calc.rs) — Integrated into the address bar. All original calculator cases pass.
@@ -470,7 +470,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/settings.ts` → [`src/profile.rs`](src/profile.rs) — shared scope · in progress · Rust defaults, parsed preferences and persistence.
 - [ ] `packages/shared/src/settingsFile.ts`
 - [ ] `packages/shared/src/shortcuts.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — in progress · Core key bindings.
-- [ ] `packages/shared/src/sidebarSites.ts`
+- [ ] `packages/shared/src/sidebarSites.ts` → [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) — in progress · Claimed by Dot (rust-snooze) · Shared site-state contracts and bounded URL/title validation only; desktop integration excluded from this claim.
 - [ ] `packages/shared/src/siteAiTweak.test.ts`
 - [ ] `packages/shared/src/siteAiTweak.ts`
 - [ ] `packages/shared/src/siteContent.ts`
