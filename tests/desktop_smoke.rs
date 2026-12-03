@@ -5,6 +5,10 @@ use std::{
     net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -60,10 +64,23 @@ fn window_with_title(title: &str) -> Option<String> {
 }
 
 fn expect_title(window: &str, title: &str) {
-    wait_for(&format!("browser window did not show {title}"), || {
+    expect_title_with_diagnostics(window, title, |_| {});
+}
+
+fn expect_title_with_diagnostics(window: &str, title: &str, diagnose: impl FnOnce(&str)) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let prefix = format!("{title} — scTerra");
+    loop {
         let actual = xdotool(&["getwindowname", window]);
-        (actual.starts_with(&format!("{title} — scTerra"))).then_some(())
-    });
+        if actual.starts_with(&prefix) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            diagnose(&actual);
+            panic!("browser window did not show {title}");
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
 }
 
 fn read_profile(directory: &Path) -> Option<Data> {
@@ -120,12 +137,60 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
     }
 }
 
-fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+#[derive(Default)]
+struct FixtureLoads {
+    article_requested: AtomicUsize,
+    article_response_written: AtomicUsize,
+    signal_requested: AtomicUsize,
+    signal_incomplete: AtomicUsize,
+    signal_with_header: AtomicUsize,
+    signal_without_header: AtomicUsize,
+    signal_response_written: AtomicUsize,
+}
+
+fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
     let mut buffer = [0; 4096];
-    let received = stream.read(&mut buffer)?;
+    let mut received: usize = 0;
+    let headers_complete = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || received == buffer.len() {
+            break false;
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        match stream.read(&mut buffer[received..]) {
+            Ok(0) => break false,
+            Ok(size) => {
+                let start = received.saturating_sub(3);
+                received += size;
+                if buffer[start..received]
+                    .windows(4)
+                    .any(|part| part == b"\r\n\r\n")
+                {
+                    break true;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break false,
+        }
+    };
     let request = String::from_utf8_lossy(&buffer[..received]);
-    let path = request.split_whitespace().nth(1).unwrap_or("/");
+    let path = request
+        .split_once("\r\n")
+        .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
+        .unwrap_or_default();
+    if path == "/signal" {
+        loads.signal_requested.fetch_add(1, Ordering::Relaxed);
+        if !headers_complete {
+            loads.signal_incomplete.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if !headers_complete {
+        return Ok(());
+    }
+    if path == "/article" {
+        loads.article_requested.fetch_add(1, Ordering::Relaxed);
+    }
     if path == "/favicon.ico" {
         return stream.write_all(
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -133,8 +198,16 @@ fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
     }
     let (title, html) = if path == "/signal" {
         let gpc = request
-            .lines()
-            .any(|line| line.eq_ignore_ascii_case("sec-gpc: 1"));
+            .split("\r\n")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.split_once(':'))
+            .any(|(name, value)| name.eq_ignore_ascii_case("sec-gpc") && value.trim() == "1");
+        if gpc {
+            loads.signal_with_header.fetch_add(1, Ordering::Relaxed);
+        } else {
+            loads.signal_without_header.fetch_add(1, Ordering::Relaxed);
+        }
         (
             if gpc {
                 "Privacy signal received"
@@ -147,11 +220,23 @@ fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
         local_page(port, path)
     };
     let page = format!("<!doctype html><meta charset=utf-8><title>{title}</title>{html}");
-    write!(
+    let response = write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
-    )
+    );
+    if response.is_ok() {
+        if path == "/article" {
+            loads
+                .article_response_written
+                .fetch_add(1, Ordering::Relaxed);
+        } else if path == "/signal" {
+            loads
+                .signal_response_written
+                .fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    response
 }
 
 #[test]
@@ -160,12 +245,15 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let profile = tempfile::tempdir().expect("test profile");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
     let port = listener.local_addr().expect("local address").port();
+    let fixture_loads = Arc::new(FixtureLoads::default());
+    let server_fixture_loads = Arc::clone(&fixture_loads);
     thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
             // Chromium can issue several requests at once. Do not let a slow
             // connection (for example, a favicon request) block the main page.
+            let fixture_loads = Arc::clone(&server_fixture_loads);
             thread::spawn(move || {
-                let _ = serve(stream, port);
+                let _ = serve(stream, port, &fixture_loads);
             });
         }
     });
@@ -385,12 +473,67 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
     assert!(exit.success());
 
+    let second_visits = || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .find(|visit| visit.url == second)
+            .map(|visit| visit.count)
+    };
+    let visits_before_restore = second_visits().expect("fixture visit before restore");
     let mut restored = launch(profile.path(), None);
     let window = wait_for("restored page", || window_with_title("^Second smoke page"));
+    // The saved title can appear before the new CEF view has finished loading.
+    wait_for("restored fixture page loaded again", || {
+        (second_visits()? > visits_before_restore).then_some(())
+    });
+    expect_title(&window, "Second smoke page");
     xdotool(&["windowfocus", &window]);
     let article = format!("{home}article");
     enter(&article);
-    expect_title(&window, "Reader smoke article");
+    expect_title_with_diagnostics(&window, "Reader smoke article", |actual_title| {
+        let title_kind = if actual_title.starts_with("Second smoke page — scTerra") {
+            "restored_fixture"
+        } else {
+            "other_redacted"
+        };
+        let active_kind = read_profile(profile.path())
+            .and_then(|data| {
+                let session = data.windows.first()?;
+                let tab = session.tabs.get(session.active)?;
+                Some(if tab.url == article {
+                    "article_fixture"
+                } else if tab.url == second {
+                    "restored_fixture"
+                } else {
+                    "other_redacted"
+                })
+            })
+            .unwrap_or("unavailable");
+        let focus_matches = Command::new("xdotool")
+            .arg("getwindowfocus")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
+        eprintln!(
+            "reader fixture timeout: article_requests={} article_responses_written={} title_kind={title_kind} active_kind={active_kind} focus_matches={focus_matches:?}",
+            fixture_loads.article_requested.load(Ordering::Relaxed),
+            fixture_loads
+                .article_response_written
+                .load(Ordering::Relaxed),
+        );
+    });
+    let article_visits = || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .find(|visit| visit.url == article)
+            .map(|visit| visit.count)
+    };
+    // Title can arrive before load completion. Take the baseline only after
+    // the first article's main-frame load has been recorded.
+    let visits_before_reader = wait_for("initial article page loaded", &article_visits);
     xdotool(&["key", "F9"]);
     wait_for("reader view opened", || {
         read_profile(profile.path())?
@@ -413,8 +556,37 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             })
             .then_some(())
     });
+    // The persisted address alone only proves the navigation committed.
+    wait_for("article page loaded after leaving Reader", || {
+        (article_visits()? > visits_before_reader).then_some(())
+    });
+    expect_title(&window, "Reader smoke article");
     enter(&format!("{home}signal"));
-    expect_title(&window, "Privacy signal received");
+    expect_title_with_diagnostics(&window, "Privacy signal received", |actual_title| {
+        let title_kind = if actual_title.starts_with("Privacy signal missing — scTerra") {
+            "signal_missing"
+        } else if actual_title.starts_with("Reader smoke article — scTerra") {
+            "article_fixture"
+        } else {
+            "other_redacted"
+        };
+        let focus_matches = Command::new("xdotool")
+            .arg("getwindowfocus")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
+        eprintln!(
+            "privacy fixture timeout: signal_requests={} incomplete_headers={} with_gpc={} without_gpc={} responses_written={} title_kind={title_kind} focus_matches={focus_matches:?}",
+            fixture_loads.signal_requested.load(Ordering::Relaxed),
+            fixture_loads.signal_incomplete.load(Ordering::Relaxed),
+            fixture_loads.signal_with_header.load(Ordering::Relaxed),
+            fixture_loads.signal_without_header.load(Ordering::Relaxed),
+            fixture_loads
+                .signal_response_written
+                .load(Ordering::Relaxed),
+        );
+    });
     let mut qr = url::Url::parse("sc://qr/").unwrap();
     qr.query_pairs_mut().append_pair("url", &home);
     enter(qr.as_str());
