@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **91 done**, **120 in progress**, and **301 pending**.
+This checklist tracks 512 files. **94 done**, **117 in progress**, and **301 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -112,11 +112,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/release092.test.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/release093.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/release103.test.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/reportDocx.ts` | **In progress** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportDocx.ts` | **Done** | [`src/reports/office/docx.rs`](src/reports/office/docx.rs) · [`src/reports/office/mod.rs`](src/reports/office/mod.rs) · [`src/reports/export.rs`](src/reports/export.rs) | Builds Word documents with original styles, tables, independent list numbering and sources. Verified ZIP contents, escaped XML and a Word-format reader. |
 | `apps/desktop/src/main/reportExport.ts` | **In progress** | [`src/reports/export.rs`](src/reports/export.rs) | Ports save validation source checks notes selection and file writing with desktop dialog PDF and structured document rendering still pending. |
 | `apps/desktop/src/main/reportNotes.ts` | **Done** | [`src/reports/notes.rs`](src/reports/notes.rs) | Ports model-independent speaker notes prompts and parsing with slide count normalization. |
-| `apps/desktop/src/main/reportPptx.test.ts` | **In progress** |  | Assigned to Office export |
-| `apps/desktop/src/main/reportPptx.ts` | **In progress** |  | Assigned to Office export |
+| `apps/desktop/src/main/reportPptx.test.ts` | **Done** | [`tests/report_office.rs`](tests/report_office.rs) | Ports all six original test cases and adds independent archive validation, Word export and report-save coverage. Eight tests passed. |
+| `apps/desktop/src/main/reportPptx.ts` | **Done** | [`src/reports/office/pptx.rs`](src/reports/office/pptx.rs) · [`src/reports/office/mod.rs`](src/reports/office/mod.rs) · [`src/reports/export.rs`](src/reports/export.rs) | Builds themed PowerPoint decks with slide splitting, tables, figures and optional speaker notes. Verified ZIP contents, relationships and a PowerPoint-format reader. |
 | `apps/desktop/src/main/reporter.test.ts` | **In progress** | [`tests/reports.rs`](tests/reports.rs) | Exercises log scrubbing opt-in behavior daily deduplication and unclean restart with actual telemetry dispatch and profile storage tests pending. |
 | `apps/desktop/src/main/reporter.ts` | **In progress** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports crash logs unclean-exit detection and consent-gated usage payloads with native persistence timer and telemetry delivery pending. |
 | `apps/desktop/src/main/savePage.ts` | **In progress** | [`src/desktop/file_actions.rs`](src/desktop/file_actions.rs) · [`src/page_tools/save.rs`](src/page_tools/save.rs) | Ctrl+S opens a native chooser and saves current HTML. Complete page bundles and MHTML export remain. |

@@ -5,6 +5,7 @@ pub mod diagnostics;
 pub mod diff;
 pub mod export;
 pub mod notes;
+pub mod office;
 pub mod presets;
 pub mod projects;
 pub mod questions;

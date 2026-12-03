@@ -13,6 +13,8 @@ desktop = ["dep:base64", "dep:cef", "dep:directories", "dep:readability"]
 ammonia = "4"
 async-stream = "0.3"
 axum = "0.8"
+crc32fast = "1"
+flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
 rand = "0.9"
 qrcodegen = "1.8"

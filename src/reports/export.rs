@@ -3,7 +3,10 @@ use std::{fs, io, path::Path, sync::LazyLock};
 use regex::Regex;
 use serde_json::Value;
 
-use super::report::{Report, ReportFormat, ReportSource, prefix, to_report};
+use super::{
+    office::{report_docx, report_pptx},
+    report::{Report, ReportFormat, ReportSource, prefix, to_report},
+};
 
 const MAX_SIZE: usize = 8_000_000;
 
@@ -109,6 +112,11 @@ pub fn write_report(
 ) -> io::Result<()> {
     match payload {
         ReportExport::Text(content) => fs::write(location, content),
+        ReportExport::Word(report) => fs::write(location, report_docx(&report)?),
+        ReportExport::Slides {
+            report,
+            notes: false,
+        } => fs::write(location, report_pptx(&report, &[])?),
         document => fs::write(location, render_document(document)?),
     }
 }
