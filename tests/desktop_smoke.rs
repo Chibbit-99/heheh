@@ -182,7 +182,7 @@ fn sidebar_x11_fields<const N: usize>(args: &[&str], keys: [&str; N]) -> Option<
     Some(values)
 }
 
-fn sidebar_send_mouse(args: &[&str]) -> bool {
+fn sidebar_xdotool_send(args: &[&str]) -> bool {
     Command::new("xdotool")
         .args(args)
         .stdout(Stdio::null())
@@ -210,7 +210,7 @@ fn sidebar_web_control(
     let x = center_x.to_string();
     let y = center_y.to_string();
     let mouse = mouse_click(window, &x, &y);
-    if !sidebar_send_mouse(&mouse[..5]) {
+    if !sidebar_xdotool_send(&mouse[..5]) {
         return None;
     }
     let (position_matches, top_level_matches) = pointer_matches(center_x, center_y)?;
@@ -222,7 +222,7 @@ fn sidebar_web_control(
     }
     let baseline_press = loads.web_control_pointer_down.load(Ordering::Relaxed);
     let baseline_click = loads.web_control_click.load(Ordering::Relaxed);
-    if !sidebar_send_mouse(&mouse[5..]) {
+    if !sidebar_xdotool_send(&mouse[5..]) {
         return None;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
@@ -241,6 +241,59 @@ fn sidebar_web_control(
         }
         thread::sleep(Duration::from_millis(40));
     }
+}
+
+fn sidebar_home_visits(directory: &Path, home: &str) -> Option<u32> {
+    read_profile(directory)?
+        .history
+        .iter()
+        .find(|visit| visit.url == home)
+        .map(|visit| visit.count)
+}
+
+fn sidebar_wait_for_reload(directory: &Path, home: &str, baseline: u32) -> bool {
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if sidebar_home_visits(directory, home).is_some_and(|count| count > baseline) {
+            return true;
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
+fn sidebar_keyboard_reload_control(directory: &Path, window: &str, home: &str) -> Option<bool> {
+    if !sidebar_xdotool_send(&["key", "ctrl+shift+F7"]) {
+        return None;
+    }
+    let geometry = sidebar_probe_geometry(directory)?;
+    let reload = &geometry["reload"];
+    let focused = reload["focused"].as_bool()?;
+    let x11_focus = Command::new("xdotool")
+        .arg("getwindowfocus")
+        .output()
+        .ok()
+        .filter(|out| out.status.success())
+        .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
+    eprintln!(
+        "sidebar fixture keyboard control: reload_focused={focused} x11_top_level_focused={x11_focus:?}",
+    );
+    if !focused
+        || x11_focus != Some(true)
+        || !geometry["verified_reload"].as_bool()?
+        || !reload["enabled"].as_bool()?
+        || !reload["drawn"].as_bool()?
+    {
+        return None;
+    }
+    let baseline = sidebar_home_visits(directory, home)?;
+    eprintln!("sidebar fixture keyboard control: sending physical Space");
+    if !sidebar_xdotool_send(&["key", "space"]) {
+        return None;
+    }
+    Some(sidebar_wait_for_reload(directory, home, baseline))
 }
 
 fn sidebar_reload_control(
@@ -318,18 +371,11 @@ fn sidebar_reload_control(
     let center_y = y.checked_add(height / 2)?;
     let x = center_x.to_string();
     let y = center_y.to_string();
-    let visits = || {
-        read_profile(directory)?
-            .history
-            .iter()
-            .find(|visit| visit.url == home)
-            .map(|visit| visit.count)
-    };
-    let baseline = visits()?;
+    let baseline = sidebar_home_visits(directory, home)?;
     let mouse = mouse_click(window, &x, &y);
     // As in the original click, use window-relative movement and an XTEST
     // click with no --window override. Verify the position before clicking.
-    if !sidebar_send_mouse(&mouse[..5]) || !pointer_matches(center_x, center_y)?.0 {
+    if !sidebar_xdotool_send(&mouse[..5]) || !pointer_matches(center_x, center_y)?.0 {
         return None;
     }
     // Observe the native display states without holding a button or changing
@@ -342,19 +388,10 @@ fn sidebar_reload_control(
         "sidebar fixture native button states: rail_after_sidebar_click={:?} reload_before_control_click={reload_state:?}",
         geometry["rail_first"]["button_state"].as_str(),
     );
-    if !pointer_matches(center_x, center_y)?.0 || !sidebar_send_mouse(&mouse[5..]) {
+    if !pointer_matches(center_x, center_y)?.0 || !sidebar_xdotool_send(&mouse[5..]) {
         return None;
     }
-    let deadline = Instant::now() + Duration::from_secs(3);
-    let reloaded = loop {
-        if visits().is_some_and(|count| count > baseline) {
-            break true;
-        }
-        if Instant::now() >= deadline {
-            break false;
-        }
-        thread::sleep(Duration::from_millis(40));
-    };
+    let reloaded = sidebar_wait_for_reload(directory, home, baseline);
     if !reloaded {
         let web_control = read_profile(directory).and_then(|profile| {
             let [session] = profile.windows.as_slice() else {
@@ -366,6 +403,8 @@ fn sidebar_reload_control(
             sidebar_web_control(&geometry, root, window, loads, pointer_matches)
         });
         eprintln!("sidebar fixture web positive control: fresh_receipt={web_control:?}");
+        let keyboard_reload = sidebar_keyboard_reload_control(directory, window, home);
+        eprintln!("sidebar fixture keyboard control: fresh_home_visit={keyboard_reload:?}");
     }
     Some(reloaded)
 }

@@ -570,6 +570,7 @@ wrap_window_delegate! {
             #[cfg(target_os = "linux")]
             if sidebar_smoke_enabled(self.id) {
                 window.set_accelerator(SIDEBAR_SMOKE_ACCELERATOR, 119, 1, 1, 0, 1);
+                window.set_accelerator(SIDEBAR_SMOKE_FOCUS_ACCELERATOR, 118, 1, 1, 0, 1);
             }
             window.show();
             if is_new_tab(&active_saved(&state).url) {
@@ -579,9 +580,18 @@ wrap_window_delegate! {
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
             #[cfg(target_os = "linux")]
-            if index == SIDEBAR_SMOKE_ACCELERATOR && sidebar_smoke_enabled(self.id) {
-                let _ = sidebar_smoke_geometry(self.id);
-                return 1;
+            if sidebar_smoke_enabled(self.id) {
+                match index {
+                    SIDEBAR_SMOKE_ACCELERATOR => {
+                        let _ = sidebar_smoke_geometry(self.id);
+                        return 1;
+                    }
+                    SIDEBAR_SMOKE_FOCUS_ACCELERATOR => {
+                        let _ = sidebar_smoke_focus_reload(self.id);
+                        return 1;
+                    }
+                    _ => {}
+                }
             }
             if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
                 enqueue(self.id, command.clone());
@@ -610,6 +620,8 @@ wrap_window_delegate! {
 // the explicit diagnostic key after the smoke's real sidebar click times out.
 #[cfg(target_os = "linux")]
 const SIDEBAR_SMOKE_ACCELERATOR: i32 = 10_000;
+#[cfg(target_os = "linux")]
+const SIDEBAR_SMOKE_FOCUS_ACCELERATOR: i32 = 10_001;
 
 #[cfg(target_os = "linux")]
 fn sidebar_smoke_enabled(id: WindowId) -> bool {
@@ -617,6 +629,24 @@ fn sidebar_smoke_enabled(id: WindowId) -> bool {
         && std::env::var_os("SCTERRA_DATA_DIR").is_some()
         && std::env::var_os("SCTERRA_SMOKE_SIDEBAR_GEOMETRY").as_deref()
             == Some(std::ffi::OsStr::new("1"))
+}
+
+// Draft diagnostic only: Ctrl+Shift+F7 requests ordinary Views focus, never
+// triggers the control. The external test verifies focus before sending Space.
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_focus_reload(id: WindowId) -> Option<()> {
+    let chrome = active_chrome(&state(id)?)?;
+    let toolbar = chrome.root.child_view_at(1)?.as_panel()?;
+    let reload = toolbar.child_view_at(2)?;
+    let label = reload.as_button()?.as_label_button()?;
+    if CefString::from(&label.text()).to_string() != "↻"
+        || reload.is_enabled() == 0
+        || reload.is_drawn() == 0
+    {
+        return None;
+    }
+    reload.request_focus();
+    Some(())
 }
 
 #[cfg(target_os = "linux")]
@@ -643,6 +673,7 @@ fn sidebar_smoke_geometry(id: WindowId) -> Option<()> {
             "enabled": view.is_enabled() != 0,
             "visible": view.is_visible() != 0,
             "drawn": view.is_drawn() != 0,
+            "focused": view.has_focus() != 0,
             "button_state": button_state,
         })
     };
