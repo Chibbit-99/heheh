@@ -46,10 +46,16 @@ pub fn download_rules_from_value(value: &Value) -> Option<Vec<DownloadRule>> {
             };
             let pattern = rule.get("match")?.as_str()?;
             let folder = rule.get("folder")?.as_str()?;
-            if !bounded_nonempty(pattern, MAX_MATCH_UNITS) || !bounded_nonempty(folder, MAX_FOLDER_UNITS) {
+            if !bounded_nonempty(pattern, MAX_MATCH_UNITS)
+                || !bounded_nonempty(folder, MAX_FOLDER_UNITS)
+            {
                 return None;
             }
-            Some(DownloadRule { kind, pattern: pattern.into(), folder: folder.into() })
+            Some(DownloadRule {
+                kind,
+                pattern: pattern.into(),
+                folder: folder.into(),
+            })
         })
         .collect()
 }
@@ -63,7 +69,8 @@ fn js_whitespace(ch: char) -> bool {
 }
 
 fn is_extension(extension: &str) -> bool {
-    (1..=12).contains(&extension.len()) && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
+    (1..=12).contains(&extension.len())
+        && extension.bytes().all(|byte| byte.is_ascii_alphanumeric())
 }
 
 fn file_extension(name: &str) -> Option<&str> {
@@ -72,7 +79,9 @@ fn file_extension(name: &str) -> Option<&str> {
 }
 
 fn has_scheme(text: &str) -> bool {
-    let Some((scheme, _)) = text.split_once("://") else { return false };
+    let Some((scheme, _)) = text.split_once("://") else {
+        return false;
+    };
     let mut bytes = scheme.bytes();
     bytes.next().is_some_and(|byte| byte.is_ascii_alphabetic())
         && bytes.all(|byte| byte.is_ascii_alphanumeric() || matches!(byte, b'+' | b'.' | b'-'))
@@ -82,7 +91,10 @@ pub fn clean_rule_match(kind: RuleKind, text: &str) -> Option<String> {
     let clean = text.trim_matches(js_whitespace).to_lowercase();
     match kind {
         RuleKind::Type => {
-            let extension = clean.strip_prefix("*.").or_else(|| clean.strip_prefix('.')).unwrap_or(&clean);
+            let extension = clean
+                .strip_prefix("*.")
+                .or_else(|| clean.strip_prefix('.'))
+                .unwrap_or(&clean);
             is_extension(extension).then(|| extension.into())
         }
         RuleKind::Site => {
@@ -105,7 +117,10 @@ fn host_of(url: &str) -> Option<String> {
 }
 
 fn on_site(host: &str, site: &str) -> bool {
-    host == site || host.strip_suffix(site).is_some_and(|prefix| prefix.ends_with('.'))
+    host == site
+        || host
+            .strip_suffix(site)
+            .is_some_and(|prefix| prefix.ends_with('.'))
 }
 
 /// Find the first matching rule's configured destination label, without
@@ -116,7 +131,9 @@ pub fn download_folder_for<'a>(
     file_url: &str,
     page_url: &str,
 ) -> Option<&'a str> {
-    let extension = file_extension(filename).unwrap_or_default().to_ascii_lowercase();
+    let extension = file_extension(filename)
+        .unwrap_or_default()
+        .to_ascii_lowercase();
     let hosts = [host_of(page_url), host_of(file_url)];
     let matches = |candidate: &&DownloadRule| match candidate.kind {
         RuleKind::Type => candidate.pattern == extension,
@@ -146,9 +163,11 @@ fn prefix_utf16(text: &str, mut remaining: usize) -> &str {
 /// its platform; this helper doesn't authorize paths or open any files.
 pub fn safe_suggested_name(suggestion: &str, original: &str) -> Option<String> {
     let extension = file_extension(original);
-    let first_line = suggestion.split('\n').next().unwrap_or_default().trim_matches(|ch| {
-        matches!(ch, '"' | '\'' | '\x60') || js_whitespace(ch)
-    });
+    let first_line = suggestion
+        .split('\n')
+        .next()
+        .unwrap_or_default()
+        .trim_matches(|ch| matches!(ch, '"' | '\'' | '\x60') || js_whitespace(ch));
     let stem = file_extension(first_line).map_or(first_line, |suggested_extension| {
         &first_line[..first_line.len() - suggested_extension.len() - 1]
     });

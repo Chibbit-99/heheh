@@ -44,11 +44,17 @@ fn formats_progress_rate_eta_and_known_totals() {
 #[test]
 fn describes_terminal_states_and_pause_without_speed() {
     use DownloadState::{Cancelled, Completed, Interrupted, Paused};
-    assert_eq!(line(Paused, KB, 4.0 * KB, Some(MB)), "1.0 KB of 4.0 KB · Paused");
+    assert_eq!(
+        line(Paused, KB, 4.0 * KB, Some(MB)),
+        "1.0 KB of 4.0 KB · Paused"
+    );
     assert_eq!(line(Completed, 240_000.0, 240_000.0, None), "234 KB · Done");
     assert_eq!(line(Completed, KB, 0.0, None), "1.0 KB · Done");
     assert_eq!(line(Cancelled, 0.0, 0.0, None), "Cancelled");
-    assert_eq!(line(Interrupted, KB, MB, None), "Failed. Try again from the page.");
+    assert_eq!(
+        line(Interrupted, KB, MB, None),
+        "Failed. Try again from the page."
+    );
 }
 
 #[test]

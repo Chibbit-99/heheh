@@ -90,10 +90,16 @@ pub fn bookmarks_html(
 ) -> String {
     let mut groups = HashMap::<Option<i64>, Vec<Entry<'_>>>::new();
     for &folder in folders {
-        groups.entry(folder.parent_id).or_default().push(Entry::Folder(folder));
+        groups
+            .entry(folder.parent_id)
+            .or_default()
+            .push(Entry::Folder(folder));
     }
     for &bookmark in bookmarks {
-        groups.entry(bookmark.group_id).or_default().push(Entry::Bookmark(bookmark));
+        groups
+            .entry(bookmark.group_id)
+            .or_default()
+            .push(Entry::Bookmark(bookmark));
     }
     for entries in groups.values_mut() {
         entries.sort_by_key(|entry| entry.position());
@@ -143,12 +149,21 @@ pub fn bookmarks_html(
                 )
                 .unwrap();
                 stack.push(ExportAction::EndFolder(depth));
-                for entry in groups.remove(&Some(folder.id)).unwrap_or_default().into_iter().rev() {
+                for entry in groups
+                    .remove(&Some(folder.id))
+                    .unwrap_or_default()
+                    .into_iter()
+                    .rev()
+                {
                     stack.push(ExportAction::WriteEntry(entry, depth + 1));
                 }
             }
             ExportAction::WriteEntry(Entry::Bookmark(bookmark), depth) => {
-                let title = if bookmark.title.is_empty() { bookmark.url } else { bookmark.title };
+                let title = if bookmark.title.is_empty() {
+                    bookmark.url
+                } else {
+                    bookmark.title
+                };
                 writeln!(
                     out,
                     "{:width$}<DT><A HREF=\"{}\" ADD_DATE=\"{}\">{}</A>",
@@ -215,14 +230,18 @@ fn attribute(mut tag: &str, wanted: &str) -> Option<String> {
     // contains the word HREF. No HTML renderer or script evaluation is used.
     while !tag.is_empty() {
         tag = tag.trim_start_matches(js_whitespace);
-        let name_end = tag.find(|ch| js_whitespace(ch) || ch == '=').unwrap_or(tag.len());
+        let name_end = tag
+            .find(|ch| js_whitespace(ch) || ch == '=')
+            .unwrap_or(tag.len());
         if name_end == 0 {
             tag = tag.strip_prefix('=').unwrap_or_default();
             continue;
         }
         let name = &tag[..name_end];
         tag = tag[name_end..].trim_start_matches(js_whitespace);
-        let Some(after_equals) = tag.strip_prefix('=') else { continue };
+        let Some(after_equals) = tag.strip_prefix('=') else {
+            continue;
+        };
         tag = after_equals.trim_start_matches(js_whitespace);
         let attribute_value;
         if let Some(quote @ ('"' | '\'')) = tag.chars().next() {
@@ -282,17 +301,27 @@ pub fn parse_bookmarks_html(html: &str) -> Result<Vec<ImportedBookmark>, Bookmar
                 None
             } else {
                 let name = plain_label(heading.as_str());
-                Some(if name.is_empty() { "Folder".into() } else { name })
+                Some(if name.is_empty() {
+                    "Folder".into()
+                } else {
+                    name
+                })
             };
         } else if let Some(title) = token.get(4) {
-            let Some(url) = attribute(&token[3], "href") else { continue };
+            let Some(url) = attribute(&token[3], "href") else {
+                continue;
+            };
             let url = trim(&url);
             if !is_web_url(url) {
                 continue;
             }
             let mut title = plain_label(title.as_str());
             limit_title(&mut title);
-            found.push(ImportedBookmark { url: url.into(), title, folder: folder.clone() });
+            found.push(ImportedBookmark {
+                url: url.into(),
+                title,
+                folder: folder.clone(),
+            });
             if found.len() == MAX_IMPORTED_BOOKMARKS {
                 break;
             }

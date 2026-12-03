@@ -104,5 +104,11 @@ pub fn find_tab_text(id: TabId, text: &str, query: &str) -> Option<TabTextMatch>
     if end + right.len() < text.len() {
         after.push('…');
     }
-    Some(TabTextMatch { id, before, matched: tidy(&source[start..end]), after, count })
+    Some(TabTextMatch {
+        id,
+        before,
+        matched: tidy(&source[start..end]),
+        after,
+        count,
+    })
 }

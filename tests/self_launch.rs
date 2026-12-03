@@ -11,7 +11,10 @@ fn pair(key: &str, value: &str) -> (OsString, OsString) {
 #[test]
 fn preserves_path_and_overrides_but_omits_inherited_desktop_name() {
     let env = self_env(
-        [pair("CHROME_DESKTOP", "scterra.desktop"), pair("PATH", "/usr/bin")],
+        [
+            pair("CHROME_DESKTOP", "scterra.desktop"),
+            pair("PATH", "/usr/bin"),
+        ],
         [pair("EXTRA", "1")],
     );
     assert_eq!(env.get(OsStr::new("CHROME_DESKTOP")), None);
@@ -20,7 +23,10 @@ fn preserves_path_and_overrides_but_omits_inherited_desktop_name() {
 
     let explicit = self_env(
         [pair("CHROME_DESKTOP", "old.desktop"), pair("EXTRA", "old")],
-        [pair("CHROME_DESKTOP", "selected.desktop"), pair("EXTRA", "new")],
+        [
+            pair("CHROME_DESKTOP", "selected.desktop"),
+            pair("EXTRA", "new"),
+        ],
     );
     assert_eq!(explicit[OsStr::new("CHROME_DESKTOP")], "selected.desktop");
     assert_eq!(explicit[OsStr::new("EXTRA")], "new");
@@ -35,7 +41,10 @@ fn picks_appimage_or_existing_linux_wrapper_and_otherwise_uses_binary() {
         self_launcher(bin, Some(image), true, |_| panic!("AppImage wins")),
         image
     );
-    assert_eq!(self_launcher(bin, None, true, |path| path == wrapper), wrapper);
+    assert_eq!(
+        self_launcher(bin, None, true, |path| path == wrapper),
+        wrapper
+    );
     assert_eq!(self_launcher(bin, None, true, |_| false), bin);
     assert_eq!(
         self_launcher(wrapper, None, true, |_| panic!("not a -bin executable")),
@@ -57,5 +66,8 @@ fn preserves_non_utf8_native_paths() {
     use std::os::unix::ffi::OsStrExt;
     let bin = Path::new(OsStr::from_bytes(b"/root/\xff/scterra-bin"));
     let wrapper = Path::new(OsStr::from_bytes(b"/root/\xff/scterra"));
-    assert_eq!(self_launcher(bin, None, true, |path| path == wrapper), wrapper);
+    assert_eq!(
+        self_launcher(bin, None, true, |path| path == wrapper),
+        wrapper
+    );
 }

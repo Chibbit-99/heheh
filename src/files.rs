@@ -19,8 +19,16 @@ pub struct FileEdit {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ReplySegment {
     Text(String),
-    File { name: String, content: String, done: bool },
-    Edit { name: String, edits: Vec<FileEdit>, done: bool },
+    File {
+        name: String,
+        content: String,
+        done: bool,
+    },
+    Edit {
+        name: String,
+        edits: Vec<FileEdit>,
+        done: bool,
+    },
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -81,10 +89,16 @@ static OPENING: LazyLock<Regex> = LazyLock::new(|| {
         .unwrap()
 });
 static QUOTED_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r#"(?i-u:name|file|path){JS_SPACE}*={JS_SPACE}*["']([^"'\n]+)["']"#)).unwrap()
+    Regex::new(&format!(
+        r#"(?i-u:name|file|path){JS_SPACE}*={JS_SPACE}*["']([^"'\n]+)["']"#
+    ))
+    .unwrap()
 });
 static BARE_NAME: LazyLock<Regex> = LazyLock::new(|| {
-    Regex::new(&format!(r"(?i-u:name|file|path){JS_SPACE}*={JS_SPACE}*({JS_NONSPACE}+)")).unwrap()
+    Regex::new(&format!(
+        r"(?i-u:name|file|path){JS_SPACE}*={JS_SPACE}*({JS_NONSPACE}+)"
+    ))
+    .unwrap()
 });
 static EDIT_PAIRS: LazyLock<Regex> = LazyLock::new(|| {
     Regex::new(r"(?m)^<{5,}[ \t]*FIND[ \t]*\n(?s:(.*?))\n?^={5,}[ \t]*\n(?s:(.*?))\n?^>{5,}[ \t]*REPLACE[ \t]*(?:\r?$|[\r\u{2028}\u{2029}])").unwrap()
@@ -133,11 +147,21 @@ pub fn safe_file_name(raw: &str) -> String {
             break;
         }
     }
-    if name.is_empty() { "file.txt".into() } else { name }
+    if name.is_empty() {
+        "file.txt".into()
+    } else {
+        name
+    }
 }
 
 pub fn language_of(name: &str) -> &'static str {
-    match name.rsplit('.').next().unwrap_or_default().to_ascii_lowercase().as_str() {
+    match name
+        .rsplit('.')
+        .next()
+        .unwrap_or_default()
+        .to_ascii_lowercase()
+        .as_str()
+    {
         "html" | "htm" => "html",
         "svg" => "svg",
         "css" => "css",
@@ -181,14 +205,19 @@ fn name_from(attrs: &str) -> String {
         .or_else(|| BARE_NAME.captures(attrs))
         .and_then(|m| m.get(1))
         .map(|m| m.as_str());
-    safe_file_name(matched.unwrap_or_else(|| trim(attrs).split(js_whitespace).next().unwrap_or_default()))
+    safe_file_name(
+        matched.unwrap_or_else(|| trim(attrs).split(js_whitespace).next().unwrap_or_default()),
+    )
 }
 
 /// Unfinished FIND/REPLACE pairs are not returned.
 pub fn parse_edits(body: &str) -> Vec<FileEdit> {
     EDIT_PAIRS
         .captures_iter(body)
-        .map(|part| FileEdit { find: part[1].into(), replace: part[2].into() })
+        .map(|part| FileEdit {
+            find: part[1].into(),
+            replace: part[2].into(),
+        })
         .collect()
 }
 
@@ -196,7 +225,10 @@ fn closing_fence(body: &str, fence: &str) -> Option<(usize, usize)> {
     let marker = fence.as_bytes()[0];
     let mut offset = 0usize;
     for line in body.split_inclusive('\n') {
-        let candidate = line.strip_suffix('\n').unwrap_or(line).trim_matches([' ', '\t']);
+        let candidate = line
+            .strip_suffix('\n')
+            .unwrap_or(line)
+            .trim_matches([' ', '\t']);
         let end = offset + line.len();
         if candidate.len() >= fence.len() && candidate.bytes().all(|ch| ch == marker) {
             // The reference consumes the line break preceding the closing fence.
@@ -219,13 +251,24 @@ pub fn split_files(text: &str, complete: bool) -> Vec<ReplySegment> {
 
         let body = &rest[marker.end()..];
         let close = closing_fence(body, &open[1]);
-        let content = prefix_utf16(close.map_or(body, |(start, _)| &body[..start]), MAX_FILE_CHARS);
+        let content = prefix_utf16(
+            close.map_or(body, |(start, _)| &body[..start]),
+            MAX_FILE_CHARS,
+        );
         let done = close.is_some() || complete;
         let name = name_from(&open[3]);
         if open[2].eq_ignore_ascii_case(EDIT_FENCE) {
-            segments.push(ReplySegment::Edit { name, edits: parse_edits(content), done });
+            segments.push(ReplySegment::Edit {
+                name,
+                edits: parse_edits(content),
+                done,
+            });
         } else {
-            segments.push(ReplySegment::File { name, content: content.into(), done });
+            segments.push(ReplySegment::File {
+                name,
+                content: content.into(),
+                done,
+            });
         }
         let Some((_, end)) = close else {
             return segments;
@@ -313,7 +356,10 @@ pub fn apply_edits(content: &str, edits: &[FileEdit]) -> Result<String, &'static
             }
             if matches!(first, ' ' | '\t') {
                 let line_start = next[..at].rfind('\n').map_or(0, |at| at + 1);
-                if next[line_start..at].bytes().all(|ch| matches!(ch, b' ' | b'\t')) {
+                if next[line_start..at]
+                    .bytes()
+                    .all(|ch| matches!(ch, b' ' | b'\t'))
+                {
                     (line_start, find.len() + at - line_start)
                 } else {
                     (at, find.len())
@@ -333,22 +379,42 @@ pub fn conversation_files(turns: &[FileTurn<'_>]) -> FileHistory {
     let mut history = FileHistory::default();
     let mut index_by_name = HashMap::new();
 
-    for (turn, reply) in turns.iter().enumerate().filter(|(_, reply)| reply.role == "assistant") {
+    for (turn, reply) in turns
+        .iter()
+        .enumerate()
+        .filter(|(_, reply)| reply.role == "assistant")
+    {
         let mut changes = Vec::new();
         for segment in split_files(reply.content, true) {
             let version = match segment {
                 ReplySegment::Text(_) => continue,
                 ReplySegment::File { name, content, .. } => {
-                    let how = if index_by_name.contains_key(&name) { VersionKind::Rewritten } else { VersionKind::Created };
-                    FileVersion { name, content, turn, how }
+                    let how = if index_by_name.contains_key(&name) {
+                        VersionKind::Rewritten
+                    } else {
+                        VersionKind::Created
+                    };
+                    FileVersion {
+                        name,
+                        content,
+                        turn,
+                        how,
+                    }
                 }
                 ReplySegment::Edit { name, edits, .. } => {
                     let latest = index_by_name
                         .get(&name)
                         .and_then(|&index: &usize| history.files[index].1.last());
-                    let content = latest.map_or(Err(MISSING_FILE), |latest| apply_edits(&latest.content, &edits));
+                    let content = latest.map_or(Err(MISSING_FILE), |latest| {
+                        apply_edits(&latest.content, &edits)
+                    });
                     match content {
-                        Ok(content) => FileVersion { name, content, turn, how: VersionKind::Edited },
+                        Ok(content) => FileVersion {
+                            name,
+                            content,
+                            turn,
+                            how: VersionKind::Edited,
+                        },
                         Err(error) => {
                             changes.push(FileChange::Failed { name, error });
                             continue;
@@ -356,10 +422,12 @@ pub fn conversation_files(turns: &[FileTurn<'_>]) -> FileHistory {
                     }
                 }
             };
-            let index = *index_by_name.entry(version.name.clone()).or_insert_with(|| {
-                history.files.push((version.name.clone(), Vec::new()));
-                history.files.len() - 1
-            });
+            let index = *index_by_name
+                .entry(version.name.clone())
+                .or_insert_with(|| {
+                    history.files.push((version.name.clone(), Vec::new()));
+                    history.files.len() - 1
+                });
             history.files[index].1.push(version.clone());
             changes.push(FileChange::Applied(version));
         }

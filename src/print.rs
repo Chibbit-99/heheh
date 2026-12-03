@@ -92,7 +92,10 @@ fn page_number(text: &str) -> Option<u32> {
 pub fn parse_page_ranges(text: &str, page_count: u32) -> Option<Vec<PageRange>> {
     let text = trim(text);
     if text.is_empty() {
-        return Some(vec![PageRange { from: 1, to: page_count }]);
+        return Some(vec![PageRange {
+            from: 1,
+            to: page_count,
+        }]);
     }
     text.split(',')
         .map(|part| {
@@ -112,11 +115,18 @@ pub fn parse_page_ranges(text: &str, page_count: u32) -> Option<Vec<PageRange>> 
 /// Yield the covered pages in ascending order, each once. Merging intervals
 /// first avoids materializing every page in a very large range.
 pub fn pages_in(ranges: &[PageRange]) -> impl Iterator<Item = u32> {
-    let mut sorted: Vec<_> = ranges.iter().copied().filter(|range| range.from <= range.to).collect();
+    let mut sorted: Vec<_> = ranges
+        .iter()
+        .copied()
+        .filter(|range| range.from <= range.to)
+        .collect();
     sorted.sort_unstable_by_key(|range| range.from);
     let mut merged: Vec<PageRange> = Vec::with_capacity(sorted.len());
     for range in sorted {
-        if let Some(last) = merged.last_mut().filter(|last| range.from <= last.to.saturating_add(1)) {
+        if let Some(last) = merged
+            .last_mut()
+            .filter(|last| range.from <= last.to.saturating_add(1))
+        {
             last.to = last.to.max(range.to);
         } else {
             merged.push(range);

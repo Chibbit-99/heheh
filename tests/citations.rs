@@ -5,7 +5,10 @@ use scterra::citations::{
 };
 
 fn options(sources: usize, timestamps: bool) -> CitationOptions {
-    CitationOptions { sources, timestamps }
+    CitationOptions {
+        sources,
+        timestamps,
+    }
 }
 
 #[test]
@@ -14,7 +17,10 @@ fn links_numbered_citations_and_exact_quotes() {
         "Cats sleep a lot [1]. They purr [2: \"a low hum\"].",
         options(2, false),
     );
-    assert_eq!(actual, "Cats sleep a lot [1](#sc-cite-1). They purr [2](#sc-cite-2~a%20low%20hum).");
+    assert_eq!(
+        actual,
+        "Cats sleep a lot [1](#sc-cite-1). They purr [2](#sc-cite-2~a%20low%20hum)."
+    );
     assert_eq!(
         link_citations("Accents [2: “ 日本語 ”].", options(2, false)),
         "Accents [2](#sc-cite-2~%E6%97%A5%E6%9C%AC%E8%AA%9E)."
@@ -27,7 +33,10 @@ fn splits_valid_lists_and_ignores_invalid_groups() {
         link_citations("Both say so [1, 2].", options(2, false)),
         "Both say so [1](#sc-cite-1)[2](#sc-cite-2)."
     );
-    assert_eq!(link_citations("[0, 1] [1, 3] [3]", options(2, false)), "[0, 1] [1, 3] [3]");
+    assert_eq!(
+        link_citations("[0, 1] [1, 3] [3]", options(2, false)),
+        "[0, 1] [1, 3] [3]"
+    );
 }
 
 #[test]
@@ -58,13 +67,22 @@ fn reads_links_and_treats_invalid_encoding_as_missing_quote() {
     let link = |n, quote: Option<&str>, seconds| {
         Some(CitationLink {
             n,
-            target: CitationTarget { quote: quote.map(str::to_owned), seconds },
+            target: CitationTarget {
+                quote: quote.map(str::to_owned),
+                seconds,
+            },
         })
     };
-    assert_eq!(parse_citation_href("#sc-cite-2~a%20low%20hum"), link(2, Some("a low hum"), None));
+    assert_eq!(
+        parse_citation_href("#sc-cite-2~a%20low%20hum"),
+        link(2, Some("a low hum"), None)
+    );
     assert_eq!(parse_citation_href("#sc-time-83"), link(0, None, Some(83)));
     assert_eq!(parse_citation_href("#sc-cite-x"), None);
-    assert_eq!(parse_citation_href("#sc-cite-1~%E0%A4%A"), link(1, None, None));
+    assert_eq!(
+        parse_citation_href("#sc-cite-1~%E0%A4%A"),
+        link(1, None, None)
+    );
     assert_eq!(parse_citation_href("#sc-cite-1~%XY"), link(1, None, None));
     assert_eq!(parse_citation_href("https://example.com"), None);
 }
@@ -82,9 +100,18 @@ fn reads_and_writes_times_with_bounds() {
 
 #[test]
 fn checks_typed_targets_and_source_urls() {
-    assert!(is_citation_target(&CitationTarget { quote: Some("words".into()), seconds: None }));
-    assert!(!is_citation_target(&CitationTarget { quote: None, seconds: Some(360_000) }));
-    assert!(!is_citation_target(&CitationTarget { quote: Some("😀".repeat(121)), seconds: None }));
+    assert!(is_citation_target(&CitationTarget {
+        quote: Some("words".into()),
+        seconds: None
+    }));
+    assert!(!is_citation_target(&CitationTarget {
+        quote: None,
+        seconds: Some(360_000)
+    }));
+    assert!(!is_citation_target(&CitationTarget {
+        quote: Some("😀".repeat(121)),
+        seconds: None
+    }));
     let mut source = CitationSource {
         n: 1,
         tab_id: None,
@@ -111,7 +138,10 @@ fn builds_addresses_that_find_the_spot() {
         video_time_url("https://www.youtube.com/watch?t=1&v=abc&t=2#old", Some(3)),
         "https://www.youtube.com/watch?t=3s&v=abc#old"
     );
-    assert_eq!(text_fragment_url("not a URL", Some("a low hum")), "not a URL");
+    assert_eq!(
+        text_fragment_url("not a URL", Some("a low hum")),
+        "not a URL"
+    );
 }
 
 #[test]

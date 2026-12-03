@@ -1,6 +1,6 @@
 use scterra::bookmarks_html::{
-    BookmarkFileTooLarge, ExportBookmark, ExportFolder, ImportedBookmark,
-    MAX_BOOKMARK_FILE_BYTES, MAX_IMPORTED_BOOKMARKS, bookmarks_html, parse_bookmarks_html,
+    BookmarkFileTooLarge, ExportBookmark, ExportFolder, ImportedBookmark, MAX_BOOKMARK_FILE_BYTES,
+    MAX_IMPORTED_BOOKMARKS, bookmarks_html, parse_bookmarks_html,
 };
 use std::sync::Arc;
 
@@ -10,7 +10,13 @@ fn bookmark<'a>(
     group_id: Option<i64>,
     position: i64,
 ) -> ExportBookmark<'a> {
-    ExportBookmark { url, title, created_at: 1_700_000_000_000, group_id, position }
+    ExportBookmark {
+        url,
+        title,
+        created_at: 1_700_000_000_000,
+        group_id,
+        position,
+    }
 }
 
 fn imported(url: &str, title: &str, path: &[&str]) -> ImportedBookmark {
@@ -24,12 +30,27 @@ fn imported(url: &str, title: &str, path: &[&str]) -> ImportedBookmark {
 #[test]
 fn writes_folders_and_bookmarks_in_order_and_round_trips() {
     let folders = [
-        ExportFolder { id: 1, name: "Work", parent_id: None, position: 1 },
-        ExportFolder { id: 2, name: "Docs & guides", parent_id: Some(1), position: 0 },
+        ExportFolder {
+            id: 1,
+            name: "Work",
+            parent_id: None,
+            position: 1,
+        },
+        ExportFolder {
+            id: 2,
+            name: "Docs & guides",
+            parent_id: Some(1),
+            position: 0,
+        },
     ];
     let bookmarks = [
         bookmark("https://news.example.com/", "News", None, 0),
-        bookmark("https://work.example.com/?a=1&b=2", "Board <team>", Some(1), 1),
+        bookmark(
+            "https://work.example.com/?a=1&b=2",
+            "Board <team>",
+            Some(1),
+            1,
+        ),
         bookmark("https://docs.example.com/", "Docs", Some(2), 0),
     ];
     let html = bookmarks_html(&bookmarks, &folders, 1_700_000_000_000);
@@ -41,8 +62,16 @@ fn writes_folders_and_bookmarks_in_order_and_round_trips() {
         parse_bookmarks_html(&html).unwrap(),
         [
             imported("https://news.example.com/", "News", &[]),
-            imported("https://docs.example.com/", "Docs", &["Work", "Docs & guides"]),
-            imported("https://work.example.com/?a=1&b=2", "Board <team>", &["Work"]),
+            imported(
+                "https://docs.example.com/",
+                "Docs",
+                &["Work", "Docs & guides"]
+            ),
+            imported(
+                "https://work.example.com/?a=1&b=2",
+                "Board <team>",
+                &["Work"]
+            ),
         ]
     );
 }
@@ -81,7 +110,11 @@ fn reads_chrome_and_firefox_toolbar_fixtures() {
             imported("https://d.example/", "D", &[]),
         ]
     );
-    assert!(parse_bookmarks_html("<html><body>No bookmarks here</body></html>").unwrap().is_empty());
+    assert!(
+        parse_bookmarks_html("<html><body>No bookmarks here</body></html>")
+            .unwrap()
+            .is_empty()
+    );
 }
 
 #[test]
@@ -94,7 +127,11 @@ fn parses_actual_href_attributes_and_decodes_plain_labels() {
 </dl></dl>"#;
     assert_eq!(
         parse_bookmarks_html(html).unwrap(),
-        [imported("https://right.test/", "A&B 🚀 &#xD800; &unknown;", &["Work 🚀"])]
+        [imported(
+            "https://right.test/",
+            "A&B 🚀 &#xD800; &unknown;",
+            &["Work 🚀"]
+        )]
     );
 }
 
@@ -105,7 +142,9 @@ fn enforces_import_limits_and_shares_folder_text() {
         html.push_str(&format!("<h3>Folder {level}</h3><dl>"));
     }
     let label = "😀".repeat(300);
-    html.push_str(&format!("<a href=https://one.test>{label}</a><a href=https://two.test>Two</a>"));
+    html.push_str(&format!(
+        "<a href=https://one.test>{label}</a><a href=https://two.test>Two</a>"
+    ));
     let items = parse_bookmarks_html(&html).unwrap();
     assert_eq!(items[0].title.encode_utf16().count(), 500);
     assert_eq!(items[0].folder.len(), 8);
@@ -113,7 +152,10 @@ fn enforces_import_limits_and_shares_folder_text() {
     assert!(Arc::ptr_eq(&items[0].folder[0], &items[1].folder[0]));
 
     let many = "<a href=https://example.test/>A</a>".repeat(MAX_IMPORTED_BOOKMARKS + 5);
-    assert_eq!(parse_bookmarks_html(&many).unwrap().len(), MAX_IMPORTED_BOOKMARKS);
+    assert_eq!(
+        parse_bookmarks_html(&many).unwrap().len(),
+        MAX_IMPORTED_BOOKMARKS
+    );
     let oversized = " ".repeat(MAX_BOOKMARK_FILE_BYTES + 1);
     assert_eq!(parse_bookmarks_html(&oversized), Err(BookmarkFileTooLarge));
 }
@@ -122,7 +164,12 @@ fn enforces_import_limits_and_shares_folder_text() {
 fn export_escapes_quotes_and_uses_address_when_title_is_empty() {
     let html = bookmarks_html(
         &[bookmark("https://a.test/?q=\"&x=1", "", None, 0)],
-        &[ExportFolder { id: 1, name: "\"<name>\"", parent_id: None, position: 1 }],
+        &[ExportFolder {
+            id: 1,
+            name: "\"<name>\"",
+            parent_id: None,
+            position: 1,
+        }],
         -1,
     );
     assert!(html.contains("ADD_DATE=\"-1\""));
@@ -130,6 +177,10 @@ fn export_escapes_quotes_and_uses_address_when_title_is_empty() {
     assert!(html.contains(">&quot;&lt;name&gt;&quot;</H3>"));
     assert_eq!(
         parse_bookmarks_html(&html).unwrap(),
-        [imported("https://a.test/?q=\"&x=1", "https://a.test/?q=\"&x=1", &[])]
+        [imported(
+            "https://a.test/?q=\"&x=1",
+            "https://a.test/?q=\"&x=1",
+            &[]
+        )]
     );
 }

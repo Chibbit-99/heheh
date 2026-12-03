@@ -4,13 +4,13 @@ pub mod certificates;
 pub mod containers;
 pub mod cookie_banners;
 pub mod permissions;
-pub mod service;
 pub mod secrets;
-pub mod totp;
+pub mod service;
 pub mod site_ai_tweak;
 pub mod site_content;
 pub mod site_notifications;
 pub mod stats;
+pub mod totp;
 
 pub use crate::{site_font, site_tweaks};
 pub use blocker::{BlockerConfig, BlockerState};

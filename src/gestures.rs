@@ -37,7 +37,11 @@ pub struct GestureDefinition {
 
 impl GestureDefinition {
     const fn new(action: GestureAction, label: &'static str, path: &'static str) -> Self {
-        Self { action, label, path }
+        Self {
+            action,
+            label,
+            path,
+        }
     }
 }
 
@@ -54,11 +58,16 @@ pub const GESTURE_ACTIONS: [GestureDefinition; 8] = [
 ];
 
 pub fn gesture_from(path: &str) -> Option<GestureAction> {
-    GESTURE_ACTIONS.iter().find(|entry| entry.path == path).map(|entry| entry.action)
+    GESTURE_ACTIONS
+        .iter()
+        .find(|entry| entry.path == path)
+        .map(|entry| entry.action)
 }
 
 pub fn is_gesture_action(value: &str) -> bool {
-    GESTURE_ACTIONS.iter().any(|entry| entry.action.id() == value)
+    GESTURE_ACTIONS
+        .iter()
+        .any(|entry| entry.action.id() == value)
 }
 
 pub fn gesture_arrows(path: &str) -> String {

@@ -24,8 +24,10 @@ fn only_accepts_original_ascii_name_characters_and_length() {
     }
     assert!(ProfileName::new(&"a".repeat(40)).is_some());
     assert!(ProfileName::new(&"a".repeat(41)).is_none());
-    for bad in ["", ".", "..", "../work", "a/b", "a\\b", "/abs", "C:drive",
-                "name\n", "name\t", "é", "foo;bar", "a\0b"] {
+    for bad in [
+        "", ".", "..", "../work", "a/b", "a\\b", "/abs", "C:drive", "name\n", "name\t", "é",
+        "foo;bar", "a\0b",
+    ] {
         assert!(ProfileName::new(bad).is_none(), "{bad:?}");
     }
 }
@@ -37,13 +39,25 @@ fn keeps_the_default_path_and_builds_args_without_shell_quoting() {
     let default = ProfileName::default();
     assert_eq!(default.storage_path(base), base);
     assert_eq!(default.relaunch_args(None), Vec::<OsString>::new());
-    assert_eq!(default.relaunch_args(Some(dev)), [dev.as_os_str().to_owned()]);
+    assert_eq!(
+        default.relaunch_args(Some(dev)),
+        [dev.as_os_str().to_owned()]
+    );
     let named = ProfileName::new("My Work - 1").unwrap();
-    assert_eq!(named.storage_path(base), base.join("profiles").join("My Work - 1"));
-    assert_eq!(named.relaunch_args(None), [OsString::from("--profile=My Work - 1")]);
+    assert_eq!(
+        named.storage_path(base),
+        base.join("profiles").join("My Work - 1")
+    );
+    assert_eq!(
+        named.relaunch_args(None),
+        [OsString::from("--profile=My Work - 1")]
+    );
     assert_eq!(
         named.relaunch_args(Some(dev)),
-        [dev.as_os_str().to_owned(), OsString::from("--profile=My Work - 1")]
+        [
+            dev.as_os_str().to_owned(),
+            OsString::from("--profile=My Work - 1")
+        ]
     );
 }
 
@@ -52,6 +66,9 @@ fn lists_default_first_and_sorts_directory_names_like_javascript() {
     let selected = ProfileName::new("Work").unwrap();
     let list = selected.list(["Work", "\u{e000}", "alpha", "Zed", "😀"]);
     assert_eq!(list.current, selected);
-    assert_eq!(list.names, ["Default", "Work", "Zed", "alpha", "😀", "\u{e000}"]);
+    assert_eq!(
+        list.names,
+        ["Default", "Work", "Zed", "alpha", "😀", "\u{e000}"]
+    );
     assert_eq!(selected.list([]).names, ["Default"]);
 }

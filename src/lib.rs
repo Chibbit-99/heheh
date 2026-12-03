@@ -47,13 +47,13 @@ pub mod empty_state;
 pub mod release_selection;
 
 pub mod choice_list;
-pub mod self_launch;
-pub mod study_runtime;
-pub mod tab_text;
 pub mod named_profiles;
+pub mod self_launch;
 pub mod settings_navigation;
+pub mod study_runtime;
 pub mod sync_model;
 pub mod tab_group_header;
+pub mod tab_text;
 
 pub mod http_auth;
 pub mod settings_backup;

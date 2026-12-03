@@ -19,7 +19,12 @@ pub struct DownloadText {
 
 fn number_label(value: f64) -> String {
     if value.is_infinite() {
-        return if value.is_sign_positive() { "Infinity" } else { "-Infinity" }.into();
+        return if value.is_sign_positive() {
+            "Infinity"
+        } else {
+            "-Infinity"
+        }
+        .into();
     }
     if value == 0.0 {
         return "0".into();
@@ -39,7 +44,11 @@ fn number_label(value: f64) -> String {
 fn round_positive(value: f64) -> f64 {
     // Avoid adding 0.5, which can round up to the next integer too soon.
     let down = value.floor();
-    if value - down >= 0.5 { down + 1.0 } else { down }
+    if value - down >= 0.5 {
+        down + 1.0
+    } else {
+        down
+    }
 }
 
 fn one_decimal(value: f64) -> String {
@@ -85,7 +94,12 @@ fn time_left(seconds: f64) -> String {
 
 /// The status caption: amount transferred, optional rate and ETA, or outcome.
 pub fn download_line(download: DownloadText) -> String {
-    let DownloadText { state, received_bytes, total_bytes, speed } = download;
+    let DownloadText {
+        state,
+        received_bytes,
+        total_bytes,
+        speed,
+    } = download;
     match state {
         DownloadState::Completed => {
             let transferred = if total_bytes == 0.0 || total_bytes.is_nan() {

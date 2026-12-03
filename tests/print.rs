@@ -22,7 +22,10 @@ fn choice() -> Value {
 #[test]
 fn parses_lists_and_ranges_and_deduplicates_pages() {
     assert_eq!(parse_page_ranges("", 4), Some(vec![range(1, 4)]));
-    assert_eq!(parse_page_ranges("1-2, 4", 4), Some(vec![range(1, 2), range(4, 4)]));
+    assert_eq!(
+        parse_page_ranges("1-2, 4", 4),
+        Some(vec![range(1, 2), range(4, 4)])
+    );
     let ranges = parse_page_ranges("3, 1-2, 2", 4).unwrap();
     assert_eq!(pages_in(&ranges).collect::<Vec<_>>(), [1, 2, 3]);
 
@@ -35,7 +38,18 @@ fn parses_lists_and_ranges_and_deduplicates_pages() {
 
 #[test]
 fn refuses_invalid_out_of_range_and_reversed_pages() {
-    for text in ["5", "3-1", "0", "a", "+1", "1,,2", "1-2-3", "٤", "4294967296", "1\u{85}"] {
+    for text in [
+        "5",
+        "3-1",
+        "0",
+        "a",
+        "+1",
+        "1,,2",
+        "1-2-3",
+        "٤",
+        "4294967296",
+        "1\u{85}",
+    ] {
         assert_eq!(parse_page_ranges(text, 4), None, "{text:?}");
     }
 }
@@ -46,9 +60,17 @@ fn validates_choices_and_preserves_original_wire_names() {
     let mut invalid = choice();
     invalid["copies"] = 0.into();
     assert!(!is_print_choice(&invalid));
-    assert_eq!(to_value(PrintChoice::default()).unwrap(), to_value(DEFAULT_PRINT).unwrap());
     assert_eq!(
-        to_value(PrinterChoice { name: "example".into(), display_name: "Example Printer".into(), is_default: true }).unwrap(),
+        to_value(PrintChoice::default()).unwrap(),
+        to_value(DEFAULT_PRINT).unwrap()
+    );
+    assert_eq!(
+        to_value(PrinterChoice {
+            name: "example".into(),
+            display_name: "Example Printer".into(),
+            is_default: true
+        })
+        .unwrap(),
         json!({"name": "example", "displayName": "Example Printer", "isDefault": true})
     );
 

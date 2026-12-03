@@ -15,17 +15,27 @@ fn edit_block(name: &str, find: &str, replace: &str) -> String {
 }
 
 fn edit(find: &str, replace: &str) -> FileEdit {
-    FileEdit { find: find.into(), replace: replace.into() }
+    FileEdit {
+        find: find.into(),
+        replace: replace.into(),
+    }
 }
 
 #[test]
 fn splits_file_and_text_preserving_shorter_inner_fences() {
     let body = "const a = 1\n```\nnot the end\n```\nconst b = 2";
     assert_eq!(
-        split_files(&format!("Here you go.\n{}\nEnjoy.", file("app.js", body)), false),
+        split_files(
+            &format!("Here you go.\n{}\nEnjoy.", file("app.js", body)),
+            false
+        ),
         vec![
             ReplySegment::Text("Here you go.".into()),
-            ReplySegment::File { name: "app.js".into(), content: body.into(), done: true },
+            ReplySegment::File {
+                name: "app.js".into(),
+                content: body.into(),
+                done: true
+            },
             ReplySegment::Text("Enjoy.".into()),
         ]
     );
@@ -36,11 +46,19 @@ fn distinguishes_unfinished_streaming_block_from_complete_reply() {
     let text = "Making it.\n````scterra-file name=\"index.html\"\n<h1>Hi";
     assert_eq!(
         split_files(text, false)[1],
-        ReplySegment::File { name: "index.html".into(), content: "<h1>Hi".into(), done: false }
+        ReplySegment::File {
+            name: "index.html".into(),
+            content: "<h1>Hi".into(),
+            done: false
+        }
     );
     assert_eq!(
         split_files(text, true)[1],
-        ReplySegment::File { name: "index.html".into(), content: "<h1>Hi".into(), done: true }
+        ReplySegment::File {
+            name: "index.html".into(),
+            content: "<h1>Hi".into(),
+            done: true
+        }
     );
 }
 
@@ -48,7 +66,11 @@ fn distinguishes_unfinished_streaming_block_from_complete_reply() {
 fn extracts_multiple_complete_pairs_and_leaves_plain_text_alone() {
     assert_eq!(
         split_files(&edit_block("a.txt", "old", "new"), false),
-        [ReplySegment::Edit { name: "a.txt".into(), edits: vec![edit("old", "new")], done: true }]
+        [ReplySegment::Edit {
+            name: "a.txt".into(),
+            edits: vec![edit("old", "new")],
+            done: true
+        }]
     );
     assert_eq!(
         split_files("Just words.", false),
@@ -60,12 +82,18 @@ fn extracts_multiple_complete_pairs_and_leaves_plain_text_alone() {
         ),
         vec![edit("a", "b"), edit("x", "y")]
     );
-    assert_eq!(parse_edits("<<<<< FIND\nbefore\n=====\n>>>>> REPLACE"), vec![edit("before", "")]);
+    assert_eq!(
+        parse_edits("<<<<< FIND\nbefore\n=====\n>>>>> REPLACE"),
+        vec![edit("before", "")]
+    );
 }
 
 #[test]
 fn applies_exact_edits_and_rejects_missing_repeated_or_overlapping_matches() {
-    assert_eq!(apply_edits("a\nb\nc", &[edit("b", "B")]), Ok("a\nB\nc".into()));
+    assert_eq!(
+        apply_edits("a\nb\nc", &[edit("b", "B")]),
+        Ok("a\nB\nc".into())
+    );
     assert!(apply_edits("a", &[edit("zzz", "B")]).is_err());
     assert!(apply_edits("x x", &[edit("x", "y")]).is_err());
     assert!(apply_edits("ééé", &[edit("éé", "y")]).is_err());
@@ -76,11 +104,17 @@ fn applies_exact_edits_and_rejects_missing_repeated_or_overlapping_matches() {
 #[test]
 fn applies_indented_and_loose_matches_without_inserting_twice() {
     assert_eq!(
-        apply_edits("<div>\n    <p>Hi</p>\n</div>", &[edit("  <p>Hi</p>", "    <p>Hello</p>")]),
+        apply_edits(
+            "<div>\n    <p>Hi</p>\n</div>",
+            &[edit("  <p>Hi</p>", "    <p>Hello</p>")]
+        ),
         Ok("<div>\n    <p>Hello</p>\n</div>".into())
     );
     assert_eq!(
-        apply_edits("a\n\tbefore \n  line  \nz", &[edit("before\nline\n\n", "updated")]),
+        apply_edits(
+            "a\n\tbefore \n  line  \nz",
+            &[edit("before\nline\n\n", "updated")]
+        ),
         Ok("a\nupdated\nz".into())
     );
     assert!(apply_edits("  q\n  q\n  q", &[edit("q\nq", "new")]).is_err());
@@ -95,10 +129,22 @@ fn keeps_versions_and_failed_edits_do_not_change_the_latest_file() {
         edit_block("index.html", "missing", "x")
     );
     let history = conversation_files(&[
-        FileTurn { role: "user", content: "Make a page" },
-        FileTurn { role: "assistant", content: &initial },
-        FileTurn { role: "user", content: "Change it" },
-        FileTurn { role: "assistant", content: &changed },
+        FileTurn {
+            role: "user",
+            content: "Make a page",
+        },
+        FileTurn {
+            role: "assistant",
+            content: &initial,
+        },
+        FileTurn {
+            role: "user",
+            content: "Change it",
+        },
+        FileTurn {
+            role: "assistant",
+            content: &changed,
+        },
     ]);
     let versions: Vec<_> = history
         .versions("index.html")
@@ -108,7 +154,10 @@ fn keeps_versions_and_failed_edits_do_not_change_the_latest_file() {
         .collect();
     assert_eq!(
         versions,
-        vec![(VersionKind::Created, "<h1>One</h1>", 1), (VersionKind::Edited, "<h1>Two</h1>", 3)]
+        vec![
+            (VersionKind::Created, "<h1>One</h1>", 1),
+            (VersionKind::Edited, "<h1>Two</h1>", 3)
+        ]
     );
     assert!(matches!(
         history.changes[&3].as_slice(),
@@ -126,7 +175,13 @@ fn names_a_plain_file_label_and_maps_preview_metadata() {
     assert_eq!(safe_file_name(&"a".repeat(90)).len(), 80);
     assert_eq!(
         ["a.html", "a.svg", "a.md", "a.js", "a.py"].map(preview_kind),
-        [Some(PreviewKind::Html), Some(PreviewKind::Svg), Some(PreviewKind::Markdown), Some(PreviewKind::Script), None]
+        [
+            Some(PreviewKind::Html),
+            Some(PreviewKind::Svg),
+            Some(PreviewKind::Markdown),
+            Some(PreviewKind::Script),
+            None
+        ]
     );
     assert_eq!(language_of("file.TSX"), "typescript");
 }
@@ -134,7 +189,11 @@ fn names_a_plain_file_label_and_maps_preview_metadata() {
 #[test]
 fn displays_revision_message_without_including_prior_file_body() {
     assert_eq!(
-        shown_file_message(&revise_file_prompt("index.html", "<p>x</p>", "make it blue")),
+        shown_file_message(&revise_file_prompt(
+            "index.html",
+            "<p>x</p>",
+            "make it blue"
+        )),
         Some("Change to index.html: make it blue".into())
     );
     assert_eq!(shown_file_message("Not a revision"), None);
@@ -144,11 +203,17 @@ fn displays_revision_message_without_including_prior_file_body() {
 fn caps_proposal_content_without_cutting_unicode_and_handles_empty_content() {
     let body = "😀".repeat(200_001);
     let content = split_files(&file("x.txt", &body), false).pop().unwrap();
-    let ReplySegment::File { content, done, .. } = content else { panic!("missing file") };
+    let ReplySegment::File { content, done, .. } = content else {
+        panic!("missing file")
+    };
     assert!(done);
     assert_eq!(content.encode_utf16().count(), 400_000);
     assert_eq!(
         split_files("~~~SCTERRA-FILE PATH=empty.txt\n~~~~\n", false),
-        vec![ReplySegment::File { name: "empty.txt".into(), content: String::new(), done: true }]
+        vec![ReplySegment::File {
+            name: "empty.txt".into(),
+            content: String::new(),
+            done: true
+        }]
     );
 }

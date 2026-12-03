@@ -17,7 +17,10 @@ fn preserves_original_gesture_order_paths_and_labels() {
     ];
     assert_eq!(GESTURE_ACTIONS.len(), rows.len());
     for ((id, label, path, action), entry) in rows.into_iter().zip(GESTURE_ACTIONS) {
-        assert_eq!((entry.action.id(), entry.label, entry.path), (id, label, path));
+        assert_eq!(
+            (entry.action.id(), entry.label, entry.path),
+            (id, label, path)
+        );
         assert_eq!(gesture_from(path), Some(action));
         assert!(is_gesture_action(id));
         assert_eq!(to_value(action).unwrap(), json!(id));

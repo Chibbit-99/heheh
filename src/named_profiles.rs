@@ -20,8 +20,10 @@ impl Default for ProfileName {
 impl ProfileName {
     pub fn new(name: &str) -> Option<Self> {
         ((1..=40).contains(&name.len())
-            && name.bytes().all(|c| matches!(c, b'_' | b' ' | b'-') || c.is_ascii_alphanumeric()))
-            .then(|| Self(name.into()))
+            && name
+                .bytes()
+                .all(|c| matches!(c, b'_' | b' ' | b'-') || c.is_ascii_alphanumeric()))
+        .then(|| Self(name.into()))
     }
 
     /// Only the first profile flag is honored, even if its name is invalid.
@@ -61,14 +63,14 @@ impl ProfileName {
 
     /// Match the original list ordering. The caller supplies names of
     /// directories only; this helper never enumerates the filesystem.
-    pub fn list<'a>(
-        &self,
-        directory_names: impl IntoIterator<Item = &'a str>,
-    ) -> ProfileList {
+    pub fn list<'a>(&self, directory_names: impl IntoIterator<Item = &'a str>) -> ProfileList {
         let mut names = vec![DEFAULT_PROFILE.to_owned()];
         names.extend(directory_names.into_iter().map(str::to_owned));
         names[1..].sort_by(|a, b| a.encode_utf16().cmp(b.encode_utf16()));
-        ProfileList { current: self.clone(), names }
+        ProfileList {
+            current: self.clone(),
+            names,
+        }
     }
 }
 
