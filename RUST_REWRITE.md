@@ -82,7 +82,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/main/menus.ts` → [`src/desktop/mod.rs`](src/desktop/mod.rs) — shared scope · in progress · Native browser command menu.
 - [ ] `apps/desktop/src/main/miniApps.ts`
 - [ ] `apps/desktop/src/main/omnibox/searchSuggestions.ts`
-- [ ] `apps/desktop/src/main/onboarding.ts` → [`src/onboarding.rs`](src/onboarding.rs) · [`tests/onboarding.rs`](tests/onboarding.rs) — in progress · Claimed by Dot (rust-site-font) · Pure onboarding progress transitions only, no persistence; desktop integration excluded from this claim.
+- [ ] `apps/desktop/src/main/onboarding.ts` → [`src/onboarding.rs`](src/onboarding.rs) · [`tests/onboarding.rs`](tests/onboarding.rs) — in progress · Claimed by Dot (rust-site-font) · Saved progress validation and pure state transitions tested; persistence and UI wiring pending.
 - [ ] `apps/desktop/src/main/overlay.ts` — shared scope
 - [ ] `apps/desktop/src/main/pageErrors.ts` → [`src/desktop/client.rs`](src/desktop/client.rs) — shared scope · in progress · Top-level error pages and renderer crash recovery path.
 - [ ] `apps/desktop/src/main/pageWatch.ts`
@@ -407,7 +407,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/citations.ts` → [`src/citations.rs`](src/citations.rs) — in progress · Claimed by Dot (rust-paste) · Citation text, timestamps, and highlight URLs ported; browser capture and UI pending.
 - [ ] `packages/shared/src/clearData.ts` → [`src/clear_data.rs`](src/clear_data.rs) · [`tests/clear_data.rs`](tests/clear_data.rs) — in progress · Claimed by Dot (rust-snooze) · Clear ranges, category metadata, and elapsed cutoffs ported; no browser deletion wiring.
 - [ ] `packages/shared/src/containers.ts` — shared scope
-- [ ] `packages/shared/src/downloadRules.ts` → [`src/download_rules.rs`](src/download_rules.rs) · [`tests/download_rules.rs`](tests/download_rules.rs) — in progress · Claimed by Dot (rust-paste) · Pure rule normalization and destination/filename selection only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/downloadRules.ts` → [`src/download_rules.rs`](src/download_rules.rs) · [`tests/download_rules.rs`](tests/download_rules.rs) — in progress · Claimed by Dot (rust-paste) · Rule validation, first-match selection and filename cleanup tested; native settings/download wiring pending.
 - [ ] `packages/shared/src/downloadText.test.ts` → [`tests/download_text.rs`](tests/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Original status, speed, and ETA cases now run in Rust.
 - [ ] `packages/shared/src/downloadText.ts` → [`src/download_text.rs`](src/download_text.rs) — in progress · Claimed by Dot (rust-paste) · Shared download-status formatting ported; list and desktop wiring pending.
 - [ ] `packages/shared/src/files.test.ts` → [`tests/files.rs`](tests/files.rs) — in progress · Claimed by Dot (rust-paste) · Original parsing and edit assertions plus edge regressions pass in Rust.
@@ -425,7 +425,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/newtab.ts`
 - [x] `packages/shared/src/omnibox.test.ts` → [`tests/omnibox.rs`](tests/omnibox.rs) — The original suggestion and autofill cases pass.
 - [x] `packages/shared/src/omnibox.ts` → [`src/omnibox.rs`](src/omnibox.rs) — Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows.
-- [ ] `packages/shared/src/onboarding.ts` → [`src/onboarding.rs`](src/onboarding.rs) · [`tests/onboarding.rs`](tests/onboarding.rs) — in progress · Claimed by Dot (rust-site-font) · Onboarding checklist metadata and identifiers only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/onboarding.ts` → [`src/onboarding.rs`](src/onboarding.rs) · [`tests/onboarding.rs`](tests/onboarding.rs) — in progress · Claimed by Dot (rust-site-font) · Checklist metadata and IDs match the original.
 - [ ] `packages/shared/src/overlay.test.ts`
 - [ ] `packages/shared/src/overlay.ts` — shared scope
 - [ ] `packages/shared/src/passwords.ts`
@@ -479,7 +479,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/siteTweaks.ts` → [`src/site_tweaks.rs`](src/site_tweaks.rs) — in progress · Claimed by Dot (rust-site-font) · Shared site matching and CSS composition ported. Browser settings and page application pending.
 - [ ] `packages/shared/src/snooze.test.ts` → [`tests/snooze.rs`](tests/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Snooze-specific logic covered in Rust; unrelated briefs cases and desktop smoke remain pending.
 - [ ] `packages/shared/src/snooze.ts` → [`src/snooze.rs`](src/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Shared choices, host matching and wall-clock timing ported. Desktop scheduling and wake integration pending.
-- [ ] `packages/shared/src/study.ts` → [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) — in progress · Claimed by Dot (rust-snooze) · Local study-session date ranges and totals only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/study.ts` → [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) — in progress · Claimed by Dot (rust-snooze) · Session contracts, calendar splitting, statistics, streaks and labels ported. Preference sanitizers, distraction helpers and recap prompts remain pending.
 - [ ] `packages/shared/src/sync.test.ts`
 - [ ] `packages/shared/src/sync.ts` — shared scope
 - [ ] `packages/shared/src/tabs.test.ts`
