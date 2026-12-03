@@ -245,7 +245,8 @@ pub fn is_totp_config(value: &serde_json::Value) -> bool {
     };
     clean_totp_secret(secret).as_deref() == Some(secret)
         && matches!(digits, 6.0 | 7.0 | 8.0)
-        && period.is_finite()
+        // The shared TypeScript type guard checks only that period is a number;
+        // parse_totp applies the stricter 10..=300 integer rule for QR imports.
         && matches!(algorithm, "SHA1" | "SHA256" | "SHA512")
 }
 
@@ -284,7 +285,76 @@ mod tests {
     const RFC_KEY: &str = "GEZDGNBVGY3TQOJQGEZDGNBVGY3TQOJQ";
 
     #[test]
-    fn exposes_base32_and_counter_primitives() {
+    fn matches_original_rfc_truncation_example() {
+        let hmac = [
+            0x1f, 0x86, 0x98, 0x69, 0x0e, 0x02, 0xca, 0x16, 0x61, 0x85, 0x50, 0xef, 0x7f,
+            0x19, 0xda, 0x8e, 0x94, 0x5b, 0x55, 0x5a,
+        ];
+        assert_eq!(truncate_hmac(&hmac, 6), Ok("872921".into()));
+    }
+
+    #[test]
+    fn matches_original_secret_and_qr_import_boundaries() {
+        assert_eq!(parse_totp(""), None);
+        assert_eq!(parse_totp("ABCDEFGH"), None);
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=9")),
+            None
+        );
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=301")),
+            None
+        );
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&period=30.5")),
+            None
+        );
+        assert_eq!(
+            parse_totp(&format!("otpauth://totp/x?secret={RFC_KEY}&digits=7")),
+            Some(TotpConfig {
+                secret: RFC_KEY.into(),
+                digits: 7,
+                period: 30,
+                algorithm: TotpAlgorithm::Sha1,
+            })
+        );
+        for algorithm in ["sha256", "sha512"] {
+            assert!(parse_totp(&format!(
+                "otpauth://totp/x?secret={RFC_KEY}&algorithm={algorithm}"
+            ))
+            .is_some());
+        }
+    }
+
+    #[test]
+    fn type_guard_matches_shared_typescript_structural_checks() {
+        let base = serde_json::json!({
+            "secret": RFC_KEY,
+            "digits": 6,
+            "period": 30,
+            "algorithm": "SHA1"
+        });
+        assert!(is_totp_config(&base));
+        assert!(is_totp_config(&serde_json::json!({
+            "secret": RFC_KEY,
+            "digits": 8,
+            "period": 0.5,
+            "algorithm": "SHA512"
+        })));
+        for invalid in [
+            serde_json::json!(null),
+            serde_json::json!([]),
+            serde_json::json!({"secret":"bad key","digits":6,"period":30,"algorithm":"SHA1"}),
+            serde_json::json!({"secret":RFC_KEY,"digits":5,"period":30,"algorithm":"SHA1"}),
+            serde_json::json!({"secret":RFC_KEY,"digits":6,"period":"30","algorithm":"SHA1"}),
+            serde_json::json!({"secret":RFC_KEY,"digits":6,"period":30,"algorithm":"MD5"}),
+        ] {
+            assert!(!is_totp_config(&invalid));
+        }
+    }
+
+    #[test]
+    fn matches_original_rfc_truncation_example() {
         assert_eq!(base32_decode(RFC_KEY).unwrap(), b"12345678901234567890");
         assert_eq!(base32_decode("MZXW6YTBOI").unwrap(), b"foobar");
         assert_eq!(counter_bytes(1), [0, 0, 0, 0, 0, 0, 0, 1]);
