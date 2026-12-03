@@ -186,3 +186,70 @@ fn append_node(
     }
     output.push_str("</span></div>");
 }
+
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+    use url::Url;
+
+    fn url(address: &str) -> Url {
+        Url::parse(address).unwrap()
+    }
+
+    #[test]
+    fn rejects_non_web_schemes() {
+        assert_eq!(
+            parse_document(&url("ftp://example.test/x"), "application/json", "{\"a\":1}"),
+            Err(UnsupportedJson::Address)
+        );
+    }
+
+    #[test]
+    fn rejects_unknown_content_type() {
+        assert_eq!(
+            parse_document(&url("https://example.test/x"), "text/html", "{\"a\":1}"),
+            Err(UnsupportedJson::ContentType)
+        );
+    }
+
+    #[test]
+    fn accepts_json_content_types() {
+        for ct in ["application/json", "text/json", "application/vnd.api+json"] {
+            assert!(parse_document(&url("https://example.test/x"), ct, "{\"a\":1}").is_ok());
+        }
+    }
+
+    #[test]
+    fn rejects_empty_and_invalid_bodies() {
+        assert_eq!(
+            parse_document(&url("https://example.test/x"), "application/json", "   "),
+            Err(UnsupportedJson::Size)
+        );
+        assert_eq!(
+            parse_document(&url("https://example.test/x"), "application/json", "{not json"),
+            Err(UnsupportedJson::Syntax)
+        );
+    }
+
+    #[test]
+    fn parses_into_a_renderable_document() {
+        let doc = parse_document(&url("https://example.test/x"), "application/json", "{\"name\":\"x\"}").unwrap();
+        assert_eq!(doc.value["name"], json!("x"));
+        let html = doc.render();
+        assert!(html.contains("JSON"));
+        assert!(html.contains("name"));
+    }
+
+    #[test]
+    fn sizes_bytes_human_readably() {
+        let doc = parse_document(&url("https://example.test/x"), "application/json", "1").unwrap();
+        assert_eq!(doc.bytes_label(), "1 bytes");
+        let doc = parse_document(&url("https://example.test/x"), "application/json", &format!("\"{}\"", "a".repeat(2046))).unwrap();
+        assert_eq!(doc.bytes_label(), "2 KB");
+        let doc = parse_document(&url("https://example.test/x"), "application/json", &format!("\"{}\"", "a".repeat(2_000_000))).unwrap();
+        assert_eq!(doc.bytes_label(), "1.9 MB");
+    }
+}
+
