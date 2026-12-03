@@ -237,7 +237,7 @@ pub fn is_totp_config(value: &serde_json::Value) -> bool {
     let Some(digits) = object.get("digits").and_then(serde_json::Value::as_f64) else {
         return false;
     };
-    let Some(period) = object.get("period").and_then(serde_json::Value::as_f64) else {
+    let Some(_period) = object.get("period").and_then(serde_json::Value::as_f64) else {
         return false;
     };
     let Some(algorithm) = object.get("algorithm").and_then(serde_json::Value::as_str) else {
@@ -356,7 +356,7 @@ mod tests {
     }
 
     #[test]
-    fn matches_original_rfc_truncation_example() {
+    fn exposes_base32_and_counter_primitives() {
         assert_eq!(base32_decode(RFC_KEY).unwrap(), b"12345678901234567890");
         assert_eq!(base32_decode("MZXW6YTBOI").unwrap(), b"foobar");
         assert_eq!(counter_bytes(1), [0, 0, 0, 0, 0, 0, 0, 1]);
