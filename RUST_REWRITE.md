@@ -440,7 +440,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/omnibox.ts` | **Done** |  | [`src/omnibox.rs`](src/omnibox.rs) | Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows. |
 | `packages/shared/src/onboarding.ts` | **Done** |  | [`src/onboarding.rs`](src/onboarding.rs) | Keeps the upstream Rust onboarding checklist, item validation, and state model with persisted transitions. |
 | `packages/shared/src/overlay.test.ts` | **Done** |  | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original tooltip, overlay priority / empty, download panel, and link-preview dimensions and footprint cases. |
-| `packages/shared/src/overlay.ts` | **In progress** | Not recorded | [`src/tab_tools/overlay.rs`](src/tab_tools/overlay.rs) | Shared scope · Tooltip, popup, link preview, z-order footprint and hit-test geometry. Renderer-specific data and native overlay wiring remain. |
+| `packages/shared/src/overlay.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/overlay.rs`](src/tab_tools/overlay.rs) | Shared scope · Tooltip, popup, link preview, z-order footprint and hit-test geometry. Renderer-specific data and native overlay wiring remain. |
 | `packages/shared/src/passwords.ts` | **Pending** |  |  |  |
 | `packages/shared/src/paste.test.ts` | **Done** |  | [`tests/paste.rs`](tests/paste.rs) | Keeps the upstream Rust paste tests for prose, code, whitespace, and entities. |
 | `packages/shared/src/paste.ts` | **Done** |  | [`src/paste.rs`](src/paste.rs) | Keeps the upstream Rust paste cleanup and entity decoding, including preservation of code-like pasted content. |
@@ -450,29 +450,29 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/privacy.test.ts` | **Done** |  | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported local/public host, HTTPS upgrade and command matching cases. |
 | `packages/shared/src/privacy.ts` | **Done** |  | [`src/privacy/mod.rs`](src/privacy/mod.rs) | Shared scope · Ported HTTPS upgrade and local-host checks, accent choices, scoped command palette metadata and search, and shortcut labels. |
 | `packages/shared/src/projects.ts` | **Done** |  | [`src/reports/projects.rs`](src/reports/projects.rs) | Ports project limits summaries and prompts plus report and file artifacts folded to their newest drafts. |
-| `packages/shared/src/projectsAndLinks.test.ts` | **In progress** | Not recorded | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises project prompts and report or file artifact discovery while notification and tab-sync fixtures are outside this module. |
+| `packages/shared/src/projectsAndLinks.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises project prompts and report or file artifact discovery while notification and tab-sync fixtures are outside this module. |
 | `packages/shared/src/qr.ts` | **Done** |  | [`src/page_tools/qr.rs`](src/page_tools/qr.rs) | Uses the Rust QR engine for local UTF-8 byte mode, version and error correction selection, automatic masks, and an SVG path with a quiet zone. |
-| `packages/shared/src/questions.test.ts` | **In progress** | Not recorded | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises browser question handling and export with some individual browser fixtures unported and Terra Code cases excluded. |
+| `packages/shared/src/questions.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Shared scope · Exercises browser question handling and export with some individual browser fixtures unported and Terra Code cases excluded. |
 | `packages/shared/src/questions.ts` | **Done** |  | [`src/reports/questions.rs`](src/reports/questions.rs) | Shared scope · Ports browser assistant question blocks unfinished streams and answer summaries without importing Terra Code. |
 | `packages/shared/src/quiz.ts` | **Done** |  | [`src/reports/quiz.rs`](src/reports/quiz.rs) | Ports Leitner scheduling and stable question IDs plus quiz worksheets and Anki CSV. |
 | `packages/shared/src/reader.ts` | **Done** |  | [`src/page_tools/reader.rs`](src/page_tools/reader.rs) | Ports reader style options, validation, defaults, and choice labels. |
 | `packages/shared/src/readingList.ts` | **Done** |  | [`src/reading_list.rs`](src/reading_list.rs) | The shared helpers preserve reading time estimates, selection priority, and safe digest material formatting. |
 | `packages/shared/src/recap.ts` | **Done** |  | [`src/recap.rs`](src/recap.rs) | Ports bounded browsing recap text with local daily and weekly date ranges using the merged upstream implementation. |
-| `packages/shared/src/release0100.test.ts` | **In progress** | Not recorded | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported per-site content rules, CSP preservation, DRM status and notification hold cases from this mixed release suite. |
+| `packages/shared/src/release0100.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported per-site content rules, CSP preservation, DRM status and notification hold cases from this mixed release suite. |
 | `packages/shared/src/release046.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release051.test.ts` | **Pending** |  |  |  |
 | `packages/shared/src/release052.test.ts` | **Pending** |  |  | Shared scope |
-| `packages/shared/src/release064.test.ts` | **In progress** | Not recorded | [`src/units.rs`](src/units.rs) | The original unit-conversion cases pass. The rest of the release tests are pending. |
+| `packages/shared/src/release064.test.ts` | **In progress** | arena.ai agent #6 | [`src/units.rs`](src/units.rs) | The original unit-conversion cases pass. The rest of the release tests are pending. |
 | `packages/shared/src/release090.test.ts` | **Pending** |  |  |  |
 | `packages/shared/src/release092.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release093.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release101.test.ts` | **Pending** |  |  |  |
-| `packages/shared/src/release102.test.ts` | **In progress** | Not recorded | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported autoplay precedence, default-relative rule removal and invalid stored choice cases. |
+| `packages/shared/src/release102.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported autoplay precedence, default-relative rule removal and invalid stored choice cases. |
 | `packages/shared/src/release103.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release104.test.ts` | **Pending** |  |  | Shared scope |
-| `packages/shared/src/report.test.ts` | **In progress** | Not recorded | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization and streaming with escaped HTML exports and editing while some individual original fixtures remain unported. |
+| `packages/shared/src/report.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization and streaming with escaped HTML exports and editing while some individual original fixtures remain unported. |
 | `packages/shared/src/report.ts` | **Done** |  | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
-| `packages/shared/src/report055.test.ts` | **In progress** | Not recorded | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output draft rendering continuation recovery changed report names report diffs slides and quiz CSV with some individual original fixtures unported. |
+| `packages/shared/src/report055.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output draft rendering continuation recovery changed report names report diffs slides and quiz CSV with some individual original fixtures unported. |
 | `packages/shared/src/reportDiff.ts` | **Done** |  | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
 | `packages/shared/src/reportPresets.ts` | **Done** |  | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
 | `packages/shared/src/reportSlides.ts` | **Done** |  | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |
@@ -480,9 +480,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/secrets.ts` | **Done** |  | [`src/privacy/secrets.rs`](src/privacy/secrets.rs) | Compared with the original snapshot; preserves all eight secret patterns, placeholder exclusions, added-line tracking, and bounded warnings. |
 | `packages/shared/src/settingCommands.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/settings.test.ts` | **Pending** |  |  |  |
-| `packages/shared/src/settings.ts` | **In progress** | Not recorded | [`src/profile.rs`](src/profile.rs) | Shared scope · Rust defaults, parsed preferences and persistence. |
+| `packages/shared/src/settings.ts` | **In progress** | arena.ai agent #6 | [`src/profile.rs`](src/profile.rs) | Shared scope · Rust defaults, parsed preferences and persistence. |
 | `packages/shared/src/settingsFile.ts` | **In progress** | Dot (rust-snooze) | [`src/settings_backup.rs`](src/settings_backup.rs) · [`tests/settings_backup.rs`](tests/settings_backup.rs) | Versioned local envelope and explicit portable validation only; no profile I/O. First explicit portable subset tested; remaining settings and browser wiring pending. |
-| `packages/shared/src/shortcuts.ts` | **In progress** | Not recorded | [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) · [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original definitions and key validation/remapping/labels, fixed bindings and palette mapping. Native menu and Settings behavior remain to be driven by this table. |
+| `packages/shared/src/shortcuts.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) · [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original definitions and key validation/remapping/labels, fixed bindings and palette mapping. Native menu and Settings behavior remain to be driven by this table. |
 | `packages/shared/src/sidebarSites.ts` | **Done** |  | [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) | Rail site schema and input validation. Retained Dots port and tests. |
 | `packages/shared/src/siteAiTweak.test.ts` | **Done** |  | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported command matching, safe CSS rejection and stacked undo cases. |
 | `packages/shared/src/siteAiTweak.ts` | **Done** |  | [`src/privacy/site_ai_tweak.rs`](src/privacy/site_ai_tweak.rs) | Ported slash command, CSS prompt, response validation and bounded history with undo. |
@@ -490,13 +490,13 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/siteFont.ts` | **Done** |  | [`src/site_font.rs`](src/site_font.rs) | Ported the font choices and CSS marker detection and replacement. |
 | `packages/shared/src/siteTweaks.test.ts` | **Done** |  | [`tests/site_tweaks.rs`](tests/site_tweaks.rs) | Ported site matching, constraint validation and generated stylesheet cases. |
 | `packages/shared/src/siteTweaks.ts` | **Done** |  | [`src/site_tweaks.rs`](src/site_tweaks.rs) | Ported site matching, selector validation and site stylesheet composition. |
-| `packages/shared/src/snooze.test.ts` | **In progress** | Not recorded | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze date cases ported. The two unrelated Brief helpers are tracked with Briefs. |
+| `packages/shared/src/snooze.test.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze date cases ported. The two unrelated Brief helpers are tracked with Briefs. |
 | `packages/shared/src/snooze.ts` | **Done** |  | [`src/snooze.rs`](src/snooze.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze choice and label mapping, host normalization, local scheduling, and time-zone tests. Retained Dots port and enabled time helpers in the core build. |
-| `packages/shared/src/study.ts` | **In progress** | Not recorded | [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) | Session contracts, calendar splitting, statistics, streaks and labels ported. Preference sanitizers, distraction helpers and recap prompts remain pending. |
+| `packages/shared/src/study.ts` | **In progress** | arena.ai agent #6 | [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) | Session contracts, calendar splitting, statistics, streaks and labels ported. Preference sanitizers, distraction helpers and recap prompts remain pending. |
 | `packages/shared/src/sync.test.ts` | **Done** | Dot (rust-snooze) | [`tests/sync_model.rs`](tests/sync_model.rs) | Original local merge tests only. All original dedicated in-memory sync cases ported and passing. |
 | `packages/shared/src/sync.ts` | **In progress** | Dot (rust-snooze) | [`src/sync_model.rs`](src/sync_model.rs) | Shared scope · In-memory wire data and merge only; no transport, secrets, or platform integrations. Local merge verified; settings allowlist and live sync pending. |
 | `packages/shared/src/tabs.test.ts` | **Done** |  | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
-| `packages/shared/src/tabs.ts` | **In progress** | Not recorded | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
+| `packages/shared/src/tabs.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
 | `packages/shared/src/totp.test.ts` | **Done** |  | [`src/privacy/totp.rs`](src/privacy/totp.rs) | All eight original test cases are represented by Rust tests, including RFC 4226 truncation, Base32, setup/QR parsing, validation, URI round-trip, countdown, and formatting. |
 | `packages/shared/src/totp.ts` | **Done** |  | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Compared against the original shared implementation; parsing, normalization, otpauth URI generation, structural validation, counters, countdown, Base32, RFC truncation and formatting are covered by Rust tests. |
 | `packages/shared/src/units.ts` | **Done** |  | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
@@ -526,7 +526,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/index.ts` | **Pending** |  |  |  |
 | `packages/ui/src/native-theme.ts` | **Done** |  | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
 | `packages/ui/src/theme.css` | **Pending** |  |  |  |
-| `packages/ui/src/tokens.css` | **In progress** | Not recorded | [`assets/tokens.css`](assets/tokens.css) | Original design values are reused by the Rust pages. The remaining interface ports still need visual checks. |
+| `packages/ui/src/tokens.css` | **In progress** | arena.ai agent #6 | [`assets/tokens.css`](assets/tokens.css) | Original design values are reused by the Rust pages. The remaining interface ports still need visual checks. |
 | `packages/ui/tsconfig.json` | **Pending** |  |  |  |
 
 ## Hosted assistant service
@@ -537,18 +537,18 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `server/README.md` | **Pending** |  |  |  |
 | `server/deno.json` | **Pending** |  |  |  |
 | `server/deno.lock` | **Pending** |  |  |  |
-| `server/main.ts` | **In progress** | Not recorded | [`src/hosted_ai/main.rs`](src/hosted_ai/main.rs) | Provides an executable entry point and HTTP listener with in-memory accounting; Deno KV configuration remains pending. |
+| `server/main.ts` | **In progress** | arena.ai agent #6 | [`src/hosted_ai/main.rs`](src/hosted_ai/main.rs) | Provides an executable entry point and HTTP listener with in-memory accounting; Deno KV configuration remains pending. |
 | `server/package-lock.json` | **Pending** |  |  |  |
 | `server/package.json` | **Pending** |  |  |  |
 | `server/src/app.ts` | **Done** |  | [`src/hosted_ai/app.rs`](src/hosted_ai/app.rs) | Serves hosted chat, health, discovery and opt-in diagnostics with bounded bodies and SSE streams. |
-| `server/src/app_test.ts` | **In progress** | Not recorded | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify HTTP discovery, tool and usage SSE, limits, cancellation, reports and secret-redacted failures. |
+| `server/src/app_test.ts` | **In progress** | arena.ai agent #6 | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify HTTP discovery, tool and usage SSE, limits, cancellation, reports and secret-redacted failures. |
 | `server/src/config.ts` | **Done** |  | [`src/hosted_ai/config.rs`](src/hosted_ai/config.rs) | Rust environment configuration retains hosted API default limits. |
 | `server/src/deno_kv.ts` | **Pending** |  |  |  |
-| `server/src/limits.ts` | **In progress** | Not recorded | [`src/hosted_ai/limits.rs`](src/hosted_ai/limits.rs) | Provides time-window and per-IP token/concurrency limits with private IPv6 prefixes and cancellation accounting. Distributed counters remain pending. |
+| `server/src/limits.ts` | **In progress** | arena.ai agent #6 | [`src/hosted_ai/limits.rs`](src/hosted_ai/limits.rs) | Provides time-window and per-IP token/concurrency limits with private IPv6 prefixes and cancellation accounting. Distributed counters remain pending. |
 | `server/src/routes.ts` | **Done** |  | [`src/hosted_ai/routes.rs`](src/hosted_ai/routes.rs) | Loads numbered secrets and route settings with weighted selection and fallback order. |
 | `server/src/routes_test.ts` | **Done** |  | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests verify numbered routes, validation and weights, failover before output, and outgoing route model, authorization and reasoning. |
 | `server/src/upstream.ts` | **Done** |  | [`src/hosted_ai/upstream.rs`](src/hosted_ai/upstream.rs) | Reuses the Anthropic and OpenAI REST clients with per-route effort overrides and retries before sending output. |
-| `server/test/worker.test.mjs` | **In progress** | Not recorded | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Rust HTTP fixtures cover shared hosted API responses; Cloudflare worker execution and the Durable Object are pending. |
+| `server/test/worker.test.mjs` | **In progress** | arena.ai agent #6 | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Rust HTTP fixtures cover shared hosted API responses; Cloudflare worker execution and the Durable Object are pending. |
 | `server/tsconfig.json` | **Pending** |  |  |  |
 | `server/worker.ts` | **Pending** |  |  |  |
 | `server/wrangler.toml` | **Pending** |  |  |  |
@@ -563,12 +563,12 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 | Original file | Status | Claimed by | Rust destination | Notes |
 | --- | --- | --- | --- | --- |
-| `.github/workflows/ci.yml` | **In progress** | Not recorded | [`README.md`](README.md#rust-rewrite) | The Electron workflow lives on original. Add automatic Rust builds after the rewrite reaches parity. |
+| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`README.md`](README.md#rust-rewrite) | The Electron workflow lives on original. Add automatic Rust builds after the rewrite reaches parity. |
 | `.github/workflows/macos.yml` | **Pending** |  |  |  |
 | `.github/workflows/release.yml` | **Pending** |  |  | Shared scope |
 | `.gitignore` | **Done** |  | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
 | `LICENSE` | **Done** |  | [`LICENSE`](LICENSE) | Original license retained. |
-| `README.md` | **In progress** | Not recorded | [`README.md`](README.md#rust-rewrite) | Shared scope · Rust build and scope documented; the full browser and release instructions are pending. |
+| `README.md` | **In progress** | arena.ai agent #6 | [`README.md`](README.md#rust-rewrite) | Shared scope · Rust build and scope documented; the full browser and release instructions are pending. |
 | `package.json` | **Pending** |  |  |  |
 | `playwright.config.ts` | **Pending** |  |  |  |
 | `pnpm-lock.yaml` | **Pending** |  |  |  |
