@@ -1,15 +1,19 @@
 use std::{
+    cell::RefCell,
+    collections::{HashMap, HashSet, VecDeque},
     fmt::Write,
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
+    rc::{Rc, Weak},
     sync::{Mutex, OnceLock},
+    time::Instant,
 };
 
 use cef::*;
 use scterra::{
     library::{self, BookmarkGroup, BrowserData, LibraryBookmark, MAX_BOOKMARK_FILE_BYTES},
-    link_check::{LinkCheck, LinkState},
+    link_check::{LinkCheck, LinkState, apply_offline_safeguard, classify},
     navigation::is_web,
     profile::{Data, now_ms},
 };
@@ -25,9 +29,14 @@ const PAGE: &str = "sc://bookmarks/";
 const CHANGE: &str = "sc://bookmarks/change";
 type CheckCache = Vec<(String, Option<Vec<LinkCheck>>)>;
 static CHECKS: OnceLock<Mutex<CheckCache>> = OnceLock::new();
+static DEAD_CONFIRMATIONS: OnceLock<Mutex<HashMap<String, Instant>>> = OnceLock::new();
 
 fn checks() -> &'static Mutex<CheckCache> {
     CHECKS.get_or_init(|| Mutex::new(Vec::new()))
+}
+
+fn confirmations() -> &'static Mutex<HashMap<String, Instant>> {
+    DEAD_CONFIRMATIONS.get_or_init(|| Mutex::new(HashMap::new()))
 }
 
 fn action(name: &str, fields: &[(&str, &str)]) -> String {
@@ -246,15 +255,34 @@ fn render_link_checks(
                     "<p role=\"status\">No gone pages found. {unknown} did not give a definite answer and were left alone.</p>"
                 );
             } else {
+                if dead.len() > 1 {
+                    let armed = confirmations()
+                        .lock()
+                        .ok()
+                        .is_some_and(|mut confirmations| {
+                            confirmations.retain(|_, started| {
+                                started.elapsed() < scterra::confirm_button::CONFIRM_WINDOW
+                            });
+                            confirmations.contains_key(&token)
+                        });
+                    let label = if armed {
+                        format!("Remove {}?", dead.len())
+                    } else {
+                        format!("Remove all {}", dead.len())
+                    };
+                    let url = action("remove-dead", &[("check", &token)]);
+                    let _ = write!(out, "<a href=\"{}\">{label}</a>", escape(&url));
+                }
                 out.push_str("<ul aria-label=\"Pages that are gone\">");
                 for bookmark in dead {
                     row(out, bookmark, "", tree, false, false);
                 }
                 out.push_str("</ul>");
                 if unknown > 0 {
+                    let noun = if unknown == 1 { "page" } else { "pages" };
                     let _ = write!(
                         out,
-                        "<p>{unknown} pages did not give a definite answer and were left alone.</p>"
+                        "<p>{unknown} {noun} did not give a definite answer and were left alone.</p>"
                     );
                 }
             }
@@ -373,9 +401,9 @@ fn move_form(
 }
 
 fn start_link_check(window: &BrowserWindow, tab: TabId) {
-    let (id, profile) = {
+    let (id, profile, context) = {
         let window = window.borrow();
-        (window.id, window.profile.clone())
+        (window.id, window.profile.clone(), window.context.clone())
     };
     let urls = {
         let Ok(profile) = profile.lock() else { return };
@@ -409,33 +437,138 @@ fn start_link_check(window: &BrowserWindow, tab: TabId) {
     }
     let address = make_url(PAGE, &[("tidy", "1"), ("check", &token)]);
     load_tab(window, tab, &address);
-    std::thread::spawn(move || {
-        let results = tokio::runtime::Builder::new_current_thread()
-            .enable_all()
-            .build()
-            .ok()
-            .and_then(|runtime| {
-                runtime
-                    .block_on(scterra::link_check::check_links(&urls))
-                    .ok()
+    let mut seen = HashSet::new();
+    let queue = urls
+        .into_iter()
+        .filter(|url| {
+            let lower = url.to_ascii_lowercase();
+            (lower.starts_with("http://") || lower.starts_with("https://"))
+                && seen.insert(url.clone())
+        })
+        .take(scterra::link_check::MAX_LINKS_CHECKED)
+        .map(|url| (url, false))
+        .collect();
+    let check = Rc::new(RefCell::new(BrowserLinkCheck {
+        context,
+        queue,
+        active: HashMap::new(),
+        next: 0,
+        results: Vec::new(),
+        window: id,
+        tab,
+        token,
+        address,
+    }));
+    run_checks(&check);
+}
+
+struct BrowserLinkCheck {
+    context: RequestContext,
+    queue: VecDeque<(String, bool)>,
+    active: HashMap<u64, Urlrequest>,
+    next: u64,
+    results: Vec<LinkCheck>,
+    window: WindowId,
+    tab: TabId,
+    token: String,
+    address: String,
+}
+
+fn run_checks(check: &Rc<RefCell<BrowserLinkCheck>>) {
+    loop {
+        let next = {
+            let mut check = check.borrow_mut();
+            if check.active.len() >= 6 {
+                return;
+            }
+            check.queue.pop_front().map(|(url, get)| {
+                check.next += 1;
+                (check.next, url, get, check.context.clone())
             })
-            .unwrap_or_else(|| {
-                urls.into_iter()
-                    .map(|url| LinkCheck {
-                        url,
-                        state: LinkState::Unknown,
-                        status: None,
-                    })
-                    .collect()
+        };
+        let Some((id, url, get, mut context)) = next else {
+            let mut check = check.borrow_mut();
+            if !check.active.is_empty() {
+                return;
+            }
+            apply_offline_safeguard(&mut check.results);
+            post_delayed_task(
+                ThreadId::UI,
+                Some(&mut LinkCheckFinished::new(
+                    check.window,
+                    check.tab,
+                    check.token.clone(),
+                    check.address.clone(),
+                    check.results.clone(),
+                )),
+                250,
+            );
+            return;
+        };
+        let Some(mut request) = request_create() else {
+            check.borrow_mut().results.push(LinkCheck {
+                url,
+                state: LinkState::Unknown,
+                status: None,
             });
-        post_delayed_task(
-            ThreadId::UI,
-            Some(&mut LinkCheckFinished::new(
-                id, tab, token, address, results,
-            )),
-            250,
-        );
-    });
+            continue;
+        };
+        request.set_url(Some(&CefString::from(url.as_str())));
+        request.set_method(Some(&CefString::from(if get { "GET" } else { "HEAD" })));
+        // Omitting ALLOW_STORED_CREDENTIALS prevents sending or saving cookies.
+        request.set_flags(0);
+        let mut client = LinkRequest::new(check.clone(), id, url.clone(), get);
+        if let Some(request) =
+            urlrequest_create(Some(&mut request), Some(&mut client), Some(&mut context))
+        {
+            check.borrow_mut().active.insert(id, request);
+            post_delayed_task(
+                ThreadId::UI,
+                Some(&mut LinkTimeout::new(Rc::downgrade(check), id)),
+                8_000,
+            );
+        } else {
+            check.borrow_mut().results.push(LinkCheck {
+                url,
+                state: LinkState::Unknown,
+                status: None,
+            });
+        }
+    }
+}
+
+wrap_urlrequest_client! {
+    struct LinkRequest { check: Rc<RefCell<BrowserLinkCheck>>, id: u64, url: String, get: bool }
+    impl UrlrequestClient {
+        fn on_download_data(&self, request: Option<&mut Urlrequest>, _data: *const u8, _length: usize) {
+            // Only headers are needed; cancel a GET fallback as soon as it starts sending a body.
+            if let Some(request) = request { request.cancel(); }
+        }
+        fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+            let Some(request) = request else { return };
+            let status = request.response().and_then(|response| u16::try_from(response.status()).ok()).filter(|status| *status > 0);
+            {
+                let mut check = self.check.borrow_mut();
+                if check.active.remove(&self.id).is_none() { return; }
+                if !self.get && status.is_some_and(|status| matches!(status, 403 | 405 | 501)) {
+                    check.queue.push_front((self.url.clone(), true));
+                } else {
+                    check.results.push(classify(self.url.clone(), status, request.request_error() == Errorcode::NAME_NOT_RESOLVED));
+                }
+            }
+            run_checks(&self.check);
+        }
+    }
+}
+
+wrap_task! {
+    struct LinkTimeout { check: Weak<RefCell<BrowserLinkCheck>>, id: u64 }
+    impl Task {
+        fn execute(&self) {
+            let request = self.check.upgrade().and_then(|check| check.borrow().active.get(&self.id).cloned());
+            if let Some(request) = request { request.cancel(); }
+        }
+    }
 }
 
 wrap_task! {
@@ -461,6 +594,60 @@ pub(super) fn change(window: &BrowserWindow, tab: TabId, route: &Url) {
     let action = parameter(route, "action");
     if action == "check-links" {
         start_link_check(window, tab);
+        return;
+    }
+    if action == "remove-dead" {
+        let token = parameter(route, "check");
+        let dead = checks().lock().ok().and_then(|cache| {
+            cache
+                .iter()
+                .find(|(id, _)| id == &token)
+                .and_then(|(_, result)| result.as_ref())
+                .map(|results| {
+                    results
+                        .iter()
+                        .filter(|result| result.state == LinkState::Dead)
+                        .map(|result| result.url.clone())
+                        .collect::<HashSet<_>>()
+                })
+        });
+        let Some(dead) = dead else { return };
+        if dead.is_empty() {
+            return;
+        }
+        let confirmed = if let Ok(mut confirmations) = confirmations().lock() {
+            confirmations
+                .retain(|_, started| started.elapsed() < scterra::confirm_button::CONFIRM_WINDOW);
+            if confirmations.remove(&token).is_some() {
+                true
+            } else {
+                confirmations.insert(token.clone(), Instant::now());
+                false
+            }
+        } else {
+            return;
+        };
+        if confirmed {
+            if let Ok(mut profile) = profile.lock() {
+                if profile.is_private() {
+                    return;
+                }
+                profile.update_bookmarks(|bookmarks| {
+                    for bookmark in bookmarks.list() {
+                        if dead.contains(&bookmark.url) {
+                            bookmarks.remove(bookmark.id);
+                        }
+                    }
+                });
+                flush(&mut profile);
+            }
+            refresh_profile_chrome(&profile);
+        }
+        load_tab(
+            window,
+            tab,
+            &make_url(PAGE, &[("tidy", "1"), ("check", &token)]),
+        );
         return;
     }
     if matches!(action.as_str(), "export-html" | "import-html") {
@@ -764,7 +951,7 @@ mod link_check_tests {
         assert!(html.contains("Gone"));
         assert!(html.contains("action=remove"));
         assert!(!html.contains("Uncertain"));
-        assert!(html.contains("1 pages did not give a definite answer"));
+        assert!(html.contains("1 page did not give a definite answer"));
         checks().lock().unwrap().retain(|(key, _)| key != token);
     }
 }
