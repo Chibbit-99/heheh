@@ -263,3 +263,47 @@ fn selects_active_devices_and_prunes_expired_and_excess_sent_records() {
         map([("fresh", tab(expired + 1))])
     );
 }
+
+#[test]
+fn original_projects_and_links_send_targets_fixture() {
+    let now = 1_000 * 86_400_000;
+    let devices = map([
+        (
+            "me",
+            SyncDevice {
+                name: "Laptop".into(),
+                seen: now,
+            },
+        ),
+        (
+            "a",
+            SyncDevice {
+                name: "Desktop".into(),
+                seen: now - 1_000,
+            },
+        ),
+        (
+            "b",
+            SyncDevice {
+                name: "Old PC".into(),
+                seen: now - 200 * 86_400_000,
+            },
+        ),
+        (
+            "c",
+            SyncDevice {
+                name: "Work".into(),
+                seen: now - 10,
+            },
+        ),
+    ]);
+    let result = send_targets(Some(&devices), "me", now);
+    assert_eq!(
+        result
+            .iter()
+            .map(|device| device.name.as_str())
+            .collect::<Vec<_>>(),
+        ["Work", "Desktop"]
+    );
+    assert!(send_targets(None, "me", now).is_empty());
+}

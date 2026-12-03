@@ -471,7 +471,10 @@ fn projects_keep_newest_reports_and_files_from_chat() {
     assert_eq!(found.len(), 2);
     assert_eq!(found[0].preview, "Second go");
     assert_eq!(found[0].project.as_deref(), Some("p1"));
+    assert_eq!(found[0].chat_id.as_deref(), Some("c1"));
+    assert_eq!(found[0].chat_title.as_deref(), Some("Trip"));
     assert_eq!(found[1].kind, ArtifactKind::File);
+    assert_eq!(found[1].title, "index.html");
     assert_eq!(found[1].preview, "<h1>Hi there</h1>");
 }
 
