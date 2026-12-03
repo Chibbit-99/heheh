@@ -5,6 +5,10 @@ use std::{
     net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
+    sync::{
+        Arc,
+        atomic::{AtomicUsize, Ordering},
+    },
     thread,
     time::{Duration, Instant},
 };
@@ -60,10 +64,23 @@ fn window_with_title(title: &str) -> Option<String> {
 }
 
 fn expect_title(window: &str, title: &str) {
-    wait_for(&format!("browser window did not show {title}"), || {
+    expect_title_with_diagnostics(window, title, |_| {});
+}
+
+fn expect_title_with_diagnostics(window: &str, title: &str, diagnose: impl FnOnce(&str)) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let prefix = format!("{title} — scTerra");
+    loop {
         let actual = xdotool(&["getwindowname", window]);
-        (actual.starts_with(&format!("{title} — scTerra"))).then_some(())
-    });
+        if actual.starts_with(&prefix) {
+            return;
+        }
+        if Instant::now() >= deadline {
+            diagnose(&actual);
+            panic!("browser window did not show {title}");
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
 }
 
 fn read_profile(directory: &Path) -> Option<Data> {
@@ -120,12 +137,21 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
     }
 }
 
-fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
+#[derive(Default)]
+struct ArticleLoads {
+    requested: AtomicUsize,
+    response_written: AtomicUsize,
+}
+
+fn serve(mut stream: std::net::TcpStream, port: u16, article: &ArticleLoads) -> io::Result<()> {
     stream.set_read_timeout(Some(Duration::from_secs(2)))?;
     let mut buffer = [0; 4096];
     let received = stream.read(&mut buffer)?;
     let request = String::from_utf8_lossy(&buffer[..received]);
     let path = request.split_whitespace().nth(1).unwrap_or("/");
+    if path == "/article" {
+        article.requested.fetch_add(1, Ordering::Relaxed);
+    }
     if path == "/favicon.ico" {
         return stream.write_all(
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
@@ -147,11 +173,15 @@ fn serve(mut stream: std::net::TcpStream, port: u16) -> io::Result<()> {
         local_page(port, path)
     };
     let page = format!("<!doctype html><meta charset=utf-8><title>{title}</title>{html}");
-    write!(
+    let response = write!(
         stream,
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
-    )
+    );
+    if path == "/article" && response.is_ok() {
+        article.response_written.fetch_add(1, Ordering::Relaxed);
+    }
+    response
 }
 
 #[test]
@@ -160,12 +190,15 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let profile = tempfile::tempdir().expect("test profile");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
     let port = listener.local_addr().expect("local address").port();
+    let article_loads = Arc::new(ArticleLoads::default());
+    let server_article_loads = Arc::clone(&article_loads);
     thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
             // Chromium can issue several requests at once. Do not let a slow
             // connection (for example, a favicon request) block the main page.
+            let article_loads = Arc::clone(&server_article_loads);
             thread::spawn(move || {
-                let _ = serve(stream, port);
+                let _ = serve(stream, port, &article_loads);
             });
         }
     });
@@ -385,12 +418,55 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
     assert!(exit.success());
 
+    let second_visits = || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .find(|visit| visit.url == second)
+            .map(|visit| visit.count)
+    };
+    let visits_before_restore = second_visits().expect("fixture visit before restore");
     let mut restored = launch(profile.path(), None);
     let window = wait_for("restored page", || window_with_title("^Second smoke page"));
+    // The saved title can appear before the new CEF view has finished loading.
+    wait_for("restored fixture page loaded again", || {
+        (second_visits()? > visits_before_restore).then_some(())
+    });
+    expect_title(&window, "Second smoke page");
     xdotool(&["windowfocus", &window]);
     let article = format!("{home}article");
     enter(&article);
-    expect_title(&window, "Reader smoke article");
+    expect_title_with_diagnostics(&window, "Reader smoke article", |actual_title| {
+        let title_kind = if actual_title.starts_with("Second smoke page — scTerra") {
+            "restored_fixture"
+        } else {
+            "other_redacted"
+        };
+        let active_kind = read_profile(profile.path())
+            .and_then(|data| {
+                let session = data.windows.first()?;
+                let tab = session.tabs.get(session.active)?;
+                Some(if tab.url == article {
+                    "article_fixture"
+                } else if tab.url == second {
+                    "restored_fixture"
+                } else {
+                    "other_redacted"
+                })
+            })
+            .unwrap_or("unavailable");
+        let focus_matches = Command::new("xdotool")
+            .arg("getwindowfocus")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
+        eprintln!(
+            "reader fixture timeout: article_requests={} article_responses_written={} title_kind={title_kind} active_kind={active_kind} focus_matches={focus_matches:?}",
+            article_loads.requested.load(Ordering::Relaxed),
+            article_loads.response_written.load(Ordering::Relaxed),
+        );
+    });
     xdotool(&["key", "F9"]);
     wait_for("reader view opened", || {
         read_profile(profile.path())?
