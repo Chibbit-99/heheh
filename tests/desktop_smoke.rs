@@ -191,7 +191,14 @@ fn sidebar_reload_control(
     let toolbar = sidebar_probe_rect(&geometry["toolbar"]["from_screen"])?;
     let reload = &geometry["reload"];
     let target = sidebar_probe_rect(&reload["from_screen"])?;
-    let [window_id, origin_x, origin_y, client_width, client_height, screen] = sidebar_x11_fields(
+    let [
+        window_id,
+        origin_x,
+        origin_y,
+        client_width,
+        client_height,
+        screen,
+    ] = sidebar_x11_fields(
         &["getwindowgeometry", "--shell", window],
         ["WINDOW", "X", "Y", "WIDTH", "HEIGHT", "SCREEN"],
     )?;
