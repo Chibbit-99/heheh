@@ -80,6 +80,12 @@
 
   // Two-press confirm buttons: the first press asks, the second acts. Forgotten after four seconds.
   const CONFIRM_MS = 4000
+  // A folding button may say what it does open and shut, as "Summary" and "Hide summary".
+  const label = (fold, open) => {
+    if (!fold.dataset.openLabel) return
+    fold.dataset.closedLabel ??= fold.textContent
+    fold.textContent = open ? fold.dataset.openLabel : fold.dataset.closedLabel
+  }
   const reset = (button) => {
     if (!button.dataset.asking) return
     clearTimeout(Number(button.dataset.asking))
@@ -108,6 +114,7 @@
       const panel = document.getElementById(fold.dataset.toggle)
       const open = fold.getAttribute('aria-expanded') !== 'true'
       fold.setAttribute('aria-expanded', String(open))
+      label(fold, open)
       if (panel) panel.hidden = !open
       if (open) sessionStorage.setItem(foldKey(fold.dataset.toggle), '1')
       else sessionStorage.removeItem(foldKey(fold.dataset.toggle))
@@ -151,6 +158,23 @@
     }
   })
 
+  // A form's submit button waits for what it needs, as the original's disabled Save and Rename:
+  // text in its required boxes, and a day ticked where it asks for days.
+  const syncSubmit = (form) => {
+    const submit = form.querySelector('button[type=submit]')
+    if (!submit) return
+    const empty = [...form.querySelectorAll('input[required]:not([type=hidden]):not([type=checkbox])')].some((box) => !box.value.trim())
+    const days = form.querySelectorAll('[role=group] input[type=checkbox]')
+    const noDay = days.length > 0 && ![...days].some((day) => day.checked)
+    submit.disabled = empty || noDay
+  }
+  const syncFrom = (event) => {
+    const form = event.target.closest?.('form')
+    if (form) syncSubmit(form)
+  }
+  document.addEventListener('input', syncFrom)
+  document.addEventListener('change', syncFrom)
+
   // Search as you type: the page is drawn again for the new words, keeping the caret in the box.
   let searchTimer = 0
   document.addEventListener('input', (event) => {
@@ -184,9 +208,11 @@
 
   const restore = () => {
     markGroup()
+    for (const form of document.forms) syncSubmit(form)
     for (const fold of document.querySelectorAll('[data-toggle]')) {
       if (sessionStorage.getItem(foldKey(fold.dataset.toggle))) {
         fold.setAttribute('aria-expanded', 'true')
+        label(fold, true)
         const panel = document.getElementById(fold.dataset.toggle)
         if (panel) panel.hidden = false
       }

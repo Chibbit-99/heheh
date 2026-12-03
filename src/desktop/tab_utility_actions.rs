@@ -5,11 +5,11 @@ use scterra::{
     internal_pages::archive::{
         self, ArchiveView, IdleCandidate, MAX_SET_NAME, idle_tabs, routine_from,
     },
-    tab_tools::schedule::MAX_ROUTINES,
-    web_ui::empty_state,
     profile::{Data, SavedTab, now_ms},
     snooze::{SNOOZE_CHOICES, SnoozeChoice, SnoozedTab, snooze_host, snooze_until_in},
+    tab_tools::schedule::MAX_ROUTINES,
     tab_tools::snooze::{FIRST_TICK_MS, TICK_MS},
+    web_ui::empty_state,
 };
 use url::Url;
 
@@ -184,7 +184,14 @@ pub(super) fn start() {
     );
 }
 
-fn open_here(window: &BrowserWindow, tabs: Vec<(String, String)>, foreground: bool) -> Option<TabId> {
+/// Pages to open, by address and title.
+type PageList = Vec<(String, String)>;
+
+fn open_here(
+    window: &BrowserWindow,
+    tabs: Vec<(String, String)>,
+    foreground: bool,
+) -> Option<TabId> {
     let workspace = active_workspace(window);
     let mut first = None;
     for (url, title) in tabs.into_iter().filter(|(url, _)| page_address(url)) {
@@ -375,7 +382,9 @@ pub(super) fn archive_action(window: &BrowserWindow, origin: TabId, route: &Url)
         (reopen, changed)
     };
     load_tab(window, origin, &back);
-    let opened = reopen.and_then(|tabs| open_here(window, tabs, true)).is_some();
+    let opened = reopen
+        .and_then(|tabs| open_here(window, tabs, true))
+        .is_some();
     if changed && !opened {
         persist_sessions();
     }
@@ -448,7 +457,7 @@ fn archive_idle(window: &BrowserWindow) {
 fn run_routines(window: &BrowserWindow) {
     let profile = window.borrow().profile.clone();
     let now = Zoned::now();
-    let due: Vec<(Option<u64>, Vec<(String, String)>)> = {
+    let due: Vec<(Option<u64>, PageList)> = {
         let Ok(mut profile) = profile.lock() else {
             return;
         };
@@ -459,7 +468,12 @@ fn run_routines(window: &BrowserWindow) {
                 continue;
             }
             routine.mark_run(&now);
-            if let Some(set) = utilities.tab_sets.list().iter().find(|set| set.id == routine.set_id) {
+            if let Some(set) = utilities
+                .tab_sets
+                .list()
+                .iter()
+                .find(|set| set.id == routine.set_id)
+            {
                 due.push((
                     routine.workspace.as_deref().and_then(|id| id.parse().ok()),
                     group_tabs(set),

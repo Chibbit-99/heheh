@@ -16,6 +16,7 @@ if [ ! -f "$PWD/target/debug/resources.pak" ]; then
   echo "copied CEF runtime from $cefdir and $resdir"
 fi
 profile="$(mktemp -d)"
+export PROFILE="$profile"
 pid=""
 win() { xdotool search --onlyvisible --name 'scTerra' 2>/dev/null | head -1; }
 while IFS= read -r line; do

@@ -87,7 +87,13 @@ pub fn routine_line(routine: &Routine, workspace: Option<&str>) -> String {
 }
 
 /// A routine from the editor's fields: `None` without a day or a valid time.
-pub fn routine_from(set_id: &str, days: &[u8], time: &str, workspace: Option<&str>, last_run: Option<String>) -> Option<Routine> {
+pub fn routine_from(
+    set_id: &str,
+    days: &[u8],
+    time: &str,
+    workspace: Option<&str>,
+    last_run: Option<String>,
+) -> Option<Routine> {
     let mut days: Vec<u8> = days.iter().copied().filter(|day| *day < 7).collect();
     days.sort_unstable();
     days.dedup();
@@ -134,7 +140,12 @@ const HOVER_ONLY: &str = "opacity-0 group-hover:opacity-100 focus-visible:opacit
 const ROW_TITLE: &str = "min-w-0 flex-1 truncate text-left";
 const SECTION_HEADING: &str = "text-xs font-medium text-text-muted";
 
-fn routine_editor(output: &mut String, set: &ClosedGroup, routine: Option<&Routine>, workspaces: &[(String, String)]) {
+fn routine_editor(
+    output: &mut String,
+    set: &ClosedGroup,
+    routine: Option<&Routine>,
+    workspaces: &[(String, String)],
+) {
     let days = routine.map_or(&[1, 2, 3, 4, 5][..], |routine| &routine.days[..]);
     let time = routine.map_or("09:00", |routine| routine.time.as_str());
     let _ = write!(
@@ -167,7 +178,11 @@ fn routine_editor(output: &mut String, set: &ClosedGroup, routine: Option<&Routi
                 output,
                 r#"<option value="{}"{}>{}</option>"#,
                 escape(id),
-                if chosen == Some(id.as_str()) { " selected" } else { "" },
+                if chosen == Some(id.as_str()) {
+                    " selected"
+                } else {
+                    ""
+                },
                 escape(name)
             );
         }
@@ -193,7 +208,7 @@ fn routine_editor(output: &mut String, set: &ClosedGroup, routine: Option<&Routi
 fn saved_tab_sets(output: &mut String, view: &ArchiveView) {
     let _ = write!(
         output,
-        r#"<section aria-label="Saved tab sets" class="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-1"><form action="{CHANGE}" method="get" class="flex items-center gap-2"><input type="hidden" name="action" value="save-set"><input name="name" required aria-label="Name for this set of tabs" maxlength="{MAX_SET_NAME}" placeholder="Save the open tabs as…" spellcheck="false" autocomplete="off" class="{input}"><button type="submit" class="{save}">Save</button></form>"#,
+        r#"<section aria-label="Saved tab sets" class="flex flex-col gap-3 rounded-lg bg-surface p-4 shadow-1"><form action="{CHANGE}" method="get" class="flex items-center gap-2"><input type="hidden" name="action" value="save-set"><input name="name" required aria-label="Name for this set of tabs" maxlength="{MAX_SET_NAME}" placeholder="Save the open tabs as…" spellcheck="false" autocomplete="off" class="{input}"><button type="submit" class="{save}" disabled>Save</button></form>"#,
         input = input_class("min-w-0 flex-1"),
         save = button_class(Variant::Secondary, Size::Md, ""),
     );
@@ -203,7 +218,10 @@ fn saved_tab_sets(output: &mut String, view: &ArchiveView) {
     }
     output.push_str(r#"<ul class="flex flex-col">"#);
     for set in view.tab_sets {
-        let routine = view.routines.iter().find(|routine| routine.set_id == set.id);
+        let routine = view
+            .routines
+            .iter()
+            .find(|routine| routine.set_id == set.id);
         let workspace = routine
             .and_then(|routine| routine.workspace.as_deref())
             .and_then(|id| view.workspaces.iter().find(|(one, _)| one == id))
@@ -218,7 +236,11 @@ fn saved_tab_sets(output: &mut String, view: &ArchiveView) {
         let count = if split {
             "Split view".to_owned()
         } else {
-            format!("{} {}", set.tabs.len(), if set.tabs.len() == 1 { "tab" } else { "tabs" })
+            format!(
+                "{} {}",
+                set.tabs.len(),
+                if set.tabs.len() == 1 { "tab" } else { "tabs" }
+            )
         };
         let editing = view.editing == Some(set.id.as_str());
         let timetable = if routine.is_some() {
@@ -238,16 +260,28 @@ fn saved_tab_sets(output: &mut String, view: &ArchiveView) {
             r#"<li class="flex flex-col gap-1.5"><div class="{row}">{icon}<span class="flex min-w-0 flex-1 flex-col"><span class="truncate">{name}</span>{line}</span><span class="shrink-0 text-xs text-text-faint">{count}</span>{timetable}<button type="button"{open} class="{ghost}">Open</button>{remove}</div>"#,
             row = cx(&[
                 "flex items-center gap-2 rounded-md px-1.5 hover:bg-surface-hover",
-                if routine.is_some() { "min-h-11 py-1" } else { "h-9" },
+                if routine.is_some() {
+                    "min-h-11 py-1"
+                } else {
+                    "h-9"
+                },
             ]),
-            icon = icon(if split { "columns-2" } else { "layers" }, 14, 1.75, "shrink-0 text-text-faint"),
+            icon = icon(
+                if split { "columns-2" } else { "layers" },
+                14,
+                1.75,
+                "shrink-0 text-text-faint"
+            ),
             name = escape(&set.name),
             timetable = icon_button(
                 &timetable,
                 None,
                 true,
                 if routine.is_some() { "text-accent" } else { "" },
-                &format!(r#" data-href="{}" aria-expanded="{editing}""#, escape(&edit_href)),
+                &format!(
+                    r#" data-href="{}" aria-expanded="{editing}""#,
+                    escape(&edit_href)
+                ),
                 &icon("calendar-clock", 13, 1.75, ""),
             ),
             open = href(&[("action", "open-set"), ("id", &set.id)]),
@@ -352,7 +386,13 @@ fn closed_groups_section(output: &mut String, groups: &[ClosedGroup], zone: &Tim
         let titles = group
             .tabs
             .iter()
-            .map(|tab| if tab.title.is_empty() { tab.url.as_str() } else { tab.title.as_str() })
+            .map(|tab| {
+                if tab.title.is_empty() {
+                    tab.url.as_str()
+                } else {
+                    tab.title.as_str()
+                }
+            })
             .collect::<Vec<_>>()
             .join("\n");
         let reopen = [("action", "group-reopen"), ("id", group.id.as_str())];
@@ -401,15 +441,22 @@ pub fn render(view: &ArchiveView, zone: &TimeZone) -> String {
         r#"<div class="flex gap-2"><form action="{PAGE}" method="get" role="search" class="flex flex-1"><input name="q" aria-label="Search archived tabs" placeholder="Search archived tabs" spellcheck="false" autocomplete="off" class="{input}" value="{value}" data-search="{PAGE}"></form>{clear}</div>"#,
         input = input_class("flex-1"),
         value = escape(view.query),
-        clear = confirm_button("Clear all", "Clear the archive?", &change_url(&[("action", "clear")]), false, ""),
+        clear = confirm_button(
+            "Clear all",
+            "Clear the archive?",
+            &change_url(&[("action", "clear")]),
+            false,
+            ""
+        ),
     );
     let needle = view.query.trim().to_lowercase();
     let mut days: Vec<(String, Vec<&ArchivedTab>)> = Vec::new();
-    for tab in view
-        .archived
-        .iter()
-        .filter(|tab| needle.is_empty() || format!("{} {}", tab.title, tab.url).to_lowercase().contains(&needle))
-    {
+    for tab in view.archived.iter().filter(|tab| {
+        needle.is_empty()
+            || format!("{} {}", tab.title, tab.url)
+                .to_lowercase()
+                .contains(&needle)
+    }) {
         let day = day_label(u64::try_from(tab.archived_at).unwrap_or_default(), zone);
         match days.last_mut() {
             Some((label, tabs)) if *label == day => tabs.push(tab),
@@ -432,7 +479,11 @@ pub fn render(view: &ArchiveView, zone: &TimeZone) -> String {
                 output,
                 r#"<li class="{ROW}"><button type="button" class="{ROW_TITLE}"{open}>{title}</button><span class="min-w-0 max-w-60 truncate text-xs text-text-faint">{host}</span>{reopen}{remove}</li>"#,
                 open = href(&restore),
-                title = escape(if tab.title.is_empty() { &tab.url } else { &tab.title }),
+                title = escape(if tab.title.is_empty() {
+                    &tab.url
+                } else {
+                    &tab.title
+                }),
                 host = escape(&host_of(&tab.url)),
                 reopen = reopen_button(&restore),
                 remove = icon_button(
@@ -473,8 +524,10 @@ pub fn idle_tabs(tabs: &[IdleCandidate], days: u8, now: i64) -> Vec<usize> {
         if left <= 1 {
             break;
         }
-        let page = Url::parse(tab.url).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "file"));
-        if tab.active || tab.in_split || tab.pinned || now - tab.last_active_at < max_idle || !page {
+        let page =
+            Url::parse(tab.url).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "file"));
+        if tab.active || tab.in_split || tab.pinned || now - tab.last_active_at < max_idle || !page
+        {
             continue;
         }
         chosen.push(index);
@@ -542,7 +595,10 @@ mod tests {
         assert_eq!(host_of("file:///tmp/a.html"), "file:///tmp/a.html");
         assert_eq!(wake_label(EVENING, &TimeZone::UTC), "Thu, Dec 3, 11:09 PM");
         let every = routine_from("s", &[0, 1, 2, 3, 4, 5, 6], "09:00", None, None).unwrap();
-        assert_eq!(routine_line(&every, Some("Work")), "Opens every day at 09:00 in Work");
+        assert_eq!(
+            routine_line(&every, Some("Work")),
+            "Opens every day at 09:00 in Work"
+        );
         let weekdays = routine_from("s", &[5, 1, 2, 3, 4, 9], "07:30", Some(""), None).unwrap();
         assert_eq!(weekdays.days, [1, 2, 3, 4, 5]);
         assert_eq!(weekdays.workspace, None);
@@ -566,7 +622,10 @@ mod tests {
     fn sets_show_their_timetable_and_editor() {
         let sets = [set("a", "Morning", 3), set("b", "Solo", 1)];
         let routines = [routine_from("a", &[6, 0], "08:15", Some("2"), None).unwrap()];
-        let workspaces = [("1".to_owned(), "Personal".to_owned()), ("2".to_owned(), "Work".to_owned())];
+        let workspaces = [
+            ("1".to_owned(), "Personal".to_owned()),
+            ("2".to_owned(), "Work".to_owned()),
+        ];
         let html = render(
             &ArchiveView {
                 tab_sets: &sets,
@@ -594,15 +653,41 @@ mod tests {
             archived("1", "Recipe", "https://www.food.test/r", EVENING),
             archived("2", "", "https://news.test/", EVENING - DAY),
         ];
-        let html = render(&ArchiveView { archived: &tabs, ..view() }, &TimeZone::UTC);
+        let html = render(
+            &ArchiveView {
+                archived: &tabs,
+                ..view()
+            },
+            &TimeZone::UTC,
+        );
         assert!(html.contains(r#"data-confirm="Clear the archive?""#));
-        assert!(html.contains(">Thursday, December 3, 2026</h2>") && html.contains(">Wednesday, December 2, 2026</h2>"));
+        assert!(
+            html.contains(">Thursday, December 3, 2026</h2>")
+                && html.contains(">Wednesday, December 2, 2026</h2>")
+        );
         assert!(html.contains(">food.test</span>"));
         assert!(html.contains(">https://news.test/</button>"));
         assert!(html.contains(r#"data-href="sc://archive/change?action=restore&amp;id=1""#));
-        let found = render(&ArchiveView { archived: &tabs, query: "recipe", ..view() }, &TimeZone::UTC);
+        let found = render(
+            &ArchiveView {
+                archived: &tabs,
+                query: "recipe",
+                ..view()
+            },
+            &TimeZone::UTC,
+        );
         assert!(found.contains(">Recipe</button>") && !found.contains("news.test"));
-        assert!(render(&ArchiveView { archived: &tabs, query: "zzz", ..view() }, &TimeZone::UTC).contains("Nothing matches that search"));
+        assert!(
+            render(
+                &ArchiveView {
+                    archived: &tabs,
+                    query: "zzz",
+                    ..view()
+                },
+                &TimeZone::UTC
+            )
+            .contains("Nothing matches that search")
+        );
     }
 
     #[test]
@@ -617,8 +702,14 @@ mod tests {
         };
         let tabs = [
             tab("https://a.test/", old),
-            IdleCandidate { active: true, ..tab("https://b.test/", old) },
-            IdleCandidate { pinned: true, ..tab("https://c.test/", old) },
+            IdleCandidate {
+                active: true,
+                ..tab("https://b.test/", old)
+            },
+            IdleCandidate {
+                pinned: true,
+                ..tab("https://c.test/", old)
+            },
             tab("sc://settings/", old),
             tab("https://d.test/", EVENING - DAY / 2),
             tab("file:///tmp/e.html", old),

@@ -15,7 +15,7 @@ use url::Url;
 pub const SCHEME: &str = "sc";
 const SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action sc:; base-uri 'none'; frame-ancestors 'none'";
 /// Pages drawn in the original's frame, with its stylesheet and the one script they share.
-const FRAMED: &[&str] = &["history", "downloads", "archive"];
+const FRAMED: &[&str] = &["history", "downloads", "archive", "reading"];
 
 /// The policy for framed pages: as [`SECURITY_POLICY`], plus the shared script, allowed by its hash.
 fn framed_policy() -> &'static str {
@@ -256,6 +256,12 @@ fn framed(url: &Url, data: &Data, private: bool) -> Option<String> {
             &parameter(url, "error"),
         ),
         "archive" => super::tab_utility_actions::archive_page(url, data, private),
+        "reading" => super::reading_page::render(
+            data.library.reading.items(private),
+            super::reading_page::ReadingFilter::from_view(url).unwrap_or_default(),
+            super::reading_page::quick_minutes(url),
+            &jiff::tz::TimeZone::system(),
+        ),
         _ => return None,
     };
     Some(framed_page(page, look, None, &content, ""))
@@ -290,13 +296,6 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             )
         }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
-        "reading" => {
-            let filter = super::reading_page::ReadingFilter::from_view(url).unwrap_or_default();
-            (
-                "Reading list",
-                super::reading_page::render(data.library.reading.items(private), filter),
-            )
-        }
         "bookmarks" => (
             "Bookmarks",
             super::bookmark_actions::render(url, data, private),

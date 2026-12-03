@@ -1,4 +1,5 @@
 sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+sh python3 .github/agent4/seed.py
 launch
 go http://127.0.0.1:8765/a.html
 key ctrl+t
@@ -22,8 +23,17 @@ go sc://settings
 shot page-settings
 go sc://reading
 shot page-reading
+go sc://reading/?show=all&minutes=30
+shot page-reading-all
 go sc://archive
 shot page-archive
+click 827 216
+type Morning reading
+key Return
+sleep 1.5
+shot page-archive-set
+go sc://archive/?edit=t1
+shot page-archive-routine
 key ctrl+t
 sleep 1
 shot page-newtab
