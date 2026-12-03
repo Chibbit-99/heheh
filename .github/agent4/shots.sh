@@ -6,6 +6,10 @@ out="$1"; steps="$2"
 mkdir -p "$out"
 cargo build --locked 2>&1 | tail -3
 bin="$PWD/target/debug/scterra"
+# The CEF runtime, wherever the workflow unpacked it.
+cefdir="$(dirname "$(find "${CEF_PATH:-$RUNNER_TEMP}" "$PWD/target/debug" -name libcef.so -print -quit 2>/dev/null)")"
+export LD_LIBRARY_PATH="$cefdir${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+echo "CEF from $cefdir"
 profile="$(mktemp -d)"
 pid=""
 win() { xdotool search --onlyvisible --name 'scTerra' 2>/dev/null | head -1; }
