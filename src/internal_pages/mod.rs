@@ -1,6 +1,7 @@
 //! The browser's own sc:// pages, as the original renderer's `InternalApp` laid them out: the
 //! sidebar of pages in labelled sections, and the page in a centred column beside it.
 
+pub mod archive;
 pub mod downloads;
 pub mod history;
 

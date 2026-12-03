@@ -15,7 +15,7 @@ use url::Url;
 pub const SCHEME: &str = "sc";
 const SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action sc:; base-uri 'none'; frame-ancestors 'none'";
 /// Pages drawn in the original's frame, with its stylesheet and the one script they share.
-const FRAMED: &[&str] = &["history", "downloads"];
+const FRAMED: &[&str] = &["history", "downloads", "archive"];
 
 /// The policy for framed pages: as [`SECURITY_POLICY`], plus the shared script, allowed by its hash.
 fn framed_policy() -> &'static str {
@@ -72,7 +72,7 @@ wrap_scheme_handler_factory! {
                 use scterra::page_tools::reader::{READER_CSP, ReaderStyle};
                 policy = READER_CSP;
                 (200, article.render(ReaderStyle::default()))
-            } else if let Some(page) = framed(&address, &profile.data) {
+            } else if let Some(page) = framed(&address, &profile.data, profile.is_private()) {
                 policy = framed_policy();
                 (200, page)
             } else {
@@ -236,7 +236,7 @@ fn newtab_shortcuts(data: &Data) -> String {
 }
 
 /// A page drawn as the original drew it, in its frame. `None` for pages still drawn the old way.
-fn framed(url: &Url, data: &Data) -> Option<String> {
+fn framed(url: &Url, data: &Data, private: bool) -> Option<String> {
     use scterra::internal_pages::{Look, downloads, framed_page, history, page_info};
     let section = url.host_str().filter(|section| FRAMED.contains(section))?;
     let page = page_info(section)?;
@@ -255,6 +255,7 @@ fn framed(url: &Url, data: &Data) -> Option<String> {
             parameter(url, "rename").parse().ok(),
             &parameter(url, "error"),
         ),
+        "archive" => super::tab_utility_actions::archive_page(url, data, private),
         _ => return None,
     };
     Some(framed_page(page, look, None, &content, ""))
@@ -299,10 +300,6 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         "bookmarks" => (
             "Bookmarks",
             super::bookmark_actions::render(url, data, private),
-        ),
-        "archive" => (
-            "Archived tabs",
-            super::tab_utility_actions::archive_page(url, data, private),
         ),
         "settings" => {
             let mut choices = String::new();

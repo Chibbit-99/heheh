@@ -11,6 +11,9 @@ key Return
 sleep 2
 go sc://history
 shot page-history
+click 1141 201
+sleep 0.5
+shot page-history-confirm
 go sc://bookmarks
 shot page-bookmarks
 go sc://downloads
