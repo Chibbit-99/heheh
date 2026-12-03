@@ -754,9 +754,10 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         (active_appearance_tab()?.url == appearance_settings).then_some(())
     });
     xdotool(&["key", "ctrl+w"]);
-    wait_for("site appearance fixture active after closing editor", || {
-        (active_appearance_tab()?.url == appearance_fixture).then_some(())
-    });
+    wait_for(
+        "site appearance fixture active after closing editor",
+        || (active_appearance_tab()?.url == appearance_fixture).then_some(()),
+    );
     expect_title_with_diagnostics(&window, "Site appearance applied", |actual_title| {
         let title_kind = if actual_title.starts_with("Site appearance fixture — scTerra") {
             "fixture_original"
