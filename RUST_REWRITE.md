@@ -11,7 +11,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **94 done**, **135 in progress**, and **283 pending**.
+This checklist tracks 512 files. **95 done**, **134 in progress**, and **283 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -108,7 +108,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/privacyStats.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported both seven-day summary and fourteen-day retention cases, including hydration after serialization. |
 | `apps/desktop/src/main/privacyStats.ts` | **In progress** | [`src/privacy/stats.rs`](src/privacy/stats.rs) | Ported calendar week aggregation, tracker host limits, and retained snapshot data, with event capture and periodic flushing pending. |
 | `apps/desktop/src/main/private.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Diskless CEF context and in-memory browser state. |
-| `apps/desktop/src/main/profiles.ts` | **In progress** | [`src/named_profiles.rs`](src/named_profiles.rs) · [`tests/named_profiles.rs`](tests/named_profiles.rs) | Claimed by Dot (rust-feature-integration) · Local named-profile argument and path policy only; no I/O or spawning. |
+| `apps/desktop/src/main/profiles.ts` | **In progress** | [`src/named_profiles.rs`](src/named_profiles.rs) · [`tests/named_profiles.rs`](tests/named_profiles.rs) | Claimed by Dot (rust-feature-integration) · Local named-profile argument and path policy only; no I/O or spawning. Name validation, argument selection, and ordering tested; profile filesystem and launch wiring pending. |
 | `apps/desktop/src/main/projects.test.ts` | **Done** | [`tests/reports.rs`](tests/reports.rs) | Exercises create update ordering fallback names deletion bounded files replacement and persistence. |
 | `apps/desktop/src/main/projects.ts` | **In progress** | [`src/reports/projects.rs`](src/reports/projects.rs) | Ports project CRUD and bounded file import with an atomic JSON store while browser profile and desktop action integration remain pending. |
 | `apps/desktop/src/main/readAloud.ts` | **Pending** |  |  |
@@ -202,7 +202,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/SidebarSites.tsx` | **In progress** |  | Assigned to Sidebar sites |
 | `apps/desktop/src/renderer/src/components/SidebarTimer.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/Tab.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | The vertical row uses the original controls, type, icons and active state. Horizontal layout, tab drag, site icons and groups are pending. |
-| `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **In progress** | [`src/tab_group_header.rs`](src/tab_group_header.rs) · [`tests/tab_group_header.rs`](tests/tab_group_header.rs) | Claimed by Dot (rust-site-font) · Header state and presentation metadata only. |
+| `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **In progress** | [`src/tab_group_header.rs`](src/tab_group_header.rs) · [`tests/tab_group_header.rs`](tests/tab_group_header.rs) | Claimed by Dot (rust-site-font) · Header state and presentation metadata only. Fold/rename state and preview count tested; native callbacks/rendering pending. |
 | `apps/desktop/src/renderer/src/components/TabStrip.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Horizontal tab strip. |
 | `apps/desktop/src/renderer/src/components/Toolbar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Native navigation, address and library controls. |
 | `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx` | **Pending** |  |  |
@@ -246,8 +246,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/scan.ts` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/settingsGroups.ts` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Settings categories and deep-link parsing only. |
-| `apps/desktop/src/renderer/src/internal/settingsParts.tsx` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Pure settings text matching only. |
+| `apps/desktop/src/renderer/src/internal/settingsGroups.ts` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Settings categories and deep-link parsing only. Category metadata and fragment parser tests pass; native settings navigation pending. |
+| `apps/desktop/src/renderer/src/internal/settingsParts.tsx` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Pure settings text matching only. All-word label/hint matching tested; UI dispatch pending. |
 | `apps/desktop/src/renderer/src/internal/welcome/WelcomePage.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/welcome/globe.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/welcome/land.ts` | **Pending** |  |  |
@@ -502,8 +502,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/snooze.test.ts` | **In progress** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze date cases ported. The two unrelated Brief helpers are tracked with Briefs. |
 | `packages/shared/src/snooze.ts` | **Done** | [`src/snooze.rs`](src/snooze.rs) · [`tests/snooze.rs`](tests/snooze.rs) | Snooze choice and label mapping, host normalization, local scheduling, and time-zone tests. Retained Dots port and enabled time helpers in the core build. |
 | `packages/shared/src/study.ts` | **In progress** | [`src/study.rs`](src/study.rs) · [`tests/study.rs`](tests/study.rs) | Session contracts, calendar splitting, statistics, streaks and labels ported. Preference sanitizers, distraction helpers and recap prompts remain pending. |
-| `packages/shared/src/sync.test.ts` | **In progress** | [`tests/sync_model.rs`](tests/sync_model.rs) | Claimed by Dot (rust-snooze) · Original local merge tests only. |
-| `packages/shared/src/sync.ts` | **In progress** | [`src/sync_model.rs`](src/sync_model.rs) | Shared scope · Claimed by Dot (rust-snooze) · In-memory wire data and merge only; no transport, secrets, or platform integrations. |
+| `packages/shared/src/sync.test.ts` | **Done** | [`tests/sync_model.rs`](tests/sync_model.rs) | Claimed by Dot (rust-snooze) · Original local merge tests only. All original dedicated in-memory sync cases ported and passing. |
+| `packages/shared/src/sync.ts` | **In progress** | [`src/sync_model.rs`](src/sync_model.rs) | Shared scope · Claimed by Dot (rust-snooze) · In-memory wire data and merge only; no transport, secrets, or platform integrations. Local merge verified; settings allowlist and live sync pending. |
 | `packages/shared/src/tabs.test.ts` | **Done** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
 | `packages/shared/src/tabs.ts` | **In progress** | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
 | `packages/shared/src/totp.test.ts` | **Pending** |  |  |
