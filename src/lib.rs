@@ -1,9 +1,12 @@
 pub mod calc;
+pub mod highlights;
 pub mod native_theme;
 pub mod navigation;
 pub mod omnibox;
 pub mod paste;
 pub mod profile;
 pub mod site_font;
+pub mod site_tweaks;
 pub mod snooze;
 pub mod units;
+pub mod watch;

@@ -413,8 +413,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/files.test.ts`
 - [ ] `packages/shared/src/files.ts`
 - [ ] `packages/shared/src/gestures.ts`
-- [ ] `packages/shared/src/highlights.test.ts` → [`tests/highlights.rs`](tests/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared local highlight model and export helpers only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/highlights.ts` → [`src/highlights.rs`](src/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared local highlight model and export helpers only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/highlights.test.ts` → [`tests/highlights.rs`](tests/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared Rust regressions cover grouping and formatting; browser integration is pending.
+- [ ] `packages/shared/src/highlights.ts` → [`src/highlights.rs`](src/highlights.rs) — in progress · Claimed by Dot (rust-snooze) · Shared grouping, exports, and local formatting ported. Capture, library, and browser wiring pending.
 - [ ] `packages/shared/src/index.ts` — shared scope
 - [ ] `packages/shared/src/ipc.ts` — shared scope
 - [ ] `packages/shared/src/library.ts` — shared scope
@@ -475,8 +475,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/siteAiTweak.ts`
 - [ ] `packages/shared/src/siteContent.ts`
 - [ ] `packages/shared/src/siteFont.ts` → [`src/site_font.rs`](src/site_font.rs) · [`tests/site_font.rs`](tests/site_font.rs) — in progress · Claimed by Dot (rust-site-font) · Shared CSS marker helper ported and tested. Per-site UI/application wiring pending.
-- [ ] `packages/shared/src/siteTweaks.test.ts` → [`tests/site_tweaks.rs`](tests/site_tweaks.rs) — in progress · Claimed by Dot (rust-site-font) · Shared CSS validation and site matching only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/siteTweaks.ts` → [`src/site_tweaks.rs`](src/site_tweaks.rs) — in progress · Claimed by Dot (rust-site-font) · Shared CSS validation and site matching only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/siteTweaks.test.ts` → [`tests/site_tweaks.rs`](tests/site_tweaks.rs) — in progress · Claimed by Dot (rust-site-font) · Original matching, validation, and CSS composition cases pass in Rust.
+- [ ] `packages/shared/src/siteTweaks.ts` → [`src/site_tweaks.rs`](src/site_tweaks.rs) — in progress · Claimed by Dot (rust-site-font) · Shared site matching and CSS composition ported. Browser settings and page application pending.
 - [ ] `packages/shared/src/snooze.test.ts` → [`tests/snooze.rs`](tests/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Snooze-specific logic covered in Rust; unrelated briefs cases and desktop smoke remain pending.
 - [ ] `packages/shared/src/snooze.ts` → [`src/snooze.rs`](src/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Shared choices, host matching and wall-clock timing ported. Desktop scheduling and wake integration pending.
 - [ ] `packages/shared/src/study.ts`
@@ -490,8 +490,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/updates.ts` — shared scope
 - [x] `packages/shared/src/url.test.ts` → [`tests/navigation.rs`](tests/navigation.rs) — All original test cases ported.
 - [x] `packages/shared/src/url.ts` → [`src/navigation.rs`](src/navigation.rs) — URL resolution, app and script classification, keyword search, display and tracking cleanup. App link confirmation is tracked in apps/desktop/src/main/appLinks.ts.
-- [ ] `packages/shared/src/watch.test.ts` → [`tests/watch.rs`](tests/watch.rs) — in progress · Claimed by Dot (rust-paste) · Shared page-watch parsing and diffs only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/watch.ts` → [`src/watch.rs`](src/watch.rs) — in progress · Claimed by Dot (rust-paste) · Shared page-watch parsing and diffs only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/watch.test.ts` → [`tests/watch.rs`](tests/watch.rs) — in progress · Claimed by Dot (rust-paste) · Original change-detection cases and bounds tested in Rust. Browser polling remains separate.
+- [ ] `packages/shared/src/watch.ts` → [`src/watch.rs`](src/watch.rs) — in progress · Claimed by Dot (rust-paste) · Shared page-watch comparisons, numeric parsing, and bounded history ported. Browser polling and UI pending.
 - [ ] `packages/shared/tsconfig.json`
 
 ## UI primitives and styles
