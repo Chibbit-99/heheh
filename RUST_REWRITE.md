@@ -568,7 +568,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `.github/workflows/release.yml` | **Pending** |  |  | Shared scope |
 | `.gitignore` | **Done** |  | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
 | `LICENSE` | **Done** |  | [`LICENSE`](LICENSE) | Original license retained. |
-| `README.md` | **In progress** | arena.ai agent #6 | [`README.md`](README.md#rust-rewrite) | Shared scope · Rust build and scope documented; the full browser and release instructions are pending. |
+| `README.md` | **In progress** | arena.ai agent #6 | [`README.md`](README.md#rust-rewrite) | Shared scope · Rust build, CI and experimental hosted service documented; the full browser and release instructions are pending. |
 | `package.json` | **Pending** |  |  |  |
 | `playwright.config.ts` | **Pending** |  |  |  |
 | `pnpm-lock.yaml` | **Pending** |  |  |  |
