@@ -1,4 +1,4 @@
 fmtdiff
 clippy
-test --lib
-shots baseline.steps
+test
+smoke
