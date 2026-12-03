@@ -26,17 +26,28 @@ pub fn check(
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
 
     #[test]
     fn flags_low_memory_by_share_or_absolute() {
-        assert!(!is_short_of_memory(MemoryInfo { total_kb: 1_000_000, free_kb: 900_000 }));
-        assert!(is_short_of_memory(MemoryInfo { total_kb: 1_000_000, free_kb: 50_000 }));
-        assert!(!is_short_of_memory(MemoryInfo { total_kb: 0, free_kb: 0 }));
-        assert!(is_short_of_memory(MemoryInfo { total_kb: 10_000_000, free_kb: 800_000 }));
+        assert!(!is_short_of_memory(MemoryInfo {
+            total_kb: 1_000_000,
+            free_kb: 900_000
+        }));
+        assert!(is_short_of_memory(MemoryInfo {
+            total_kb: 1_000_000,
+            free_kb: 50_000
+        }));
+        assert!(!is_short_of_memory(MemoryInfo {
+            total_kb: 0,
+            free_kb: 0
+        }));
+        assert!(is_short_of_memory(MemoryInfo {
+            total_kb: 10_000_000,
+            free_kb: 800_000
+        }));
     }
 
     #[test]
@@ -44,7 +55,12 @@ mod tests {
         let mut slept = 0;
         let n = check(
             true,
-            || Some(MemoryInfo { total_kb: 1_000_000, free_kb: 10_000 }),
+            || {
+                Some(MemoryInfo {
+                    total_kb: 1_000_000,
+                    free_kb: 10_000,
+                })
+            },
             |count, min_idle| {
                 assert_eq!(count, PER_CHECK);
                 assert_eq!(min_idle, MIN_IDLE_MS);
@@ -59,14 +75,27 @@ mod tests {
     #[test]
     fn check_does_nothing_when_disabled_or_not_short() {
         assert_eq!(
-            check(false, || Some(MemoryInfo { total_kb: 1, free_kb: 1 }), |_, _| panic!("sleep")),
+            check(
+                false,
+                || Some(MemoryInfo {
+                    total_kb: 1,
+                    free_kb: 1
+                }),
+                |_, _| panic!("sleep")
+            ),
             0
         );
         assert_eq!(
-            check(true, || Some(MemoryInfo { total_kb: 1_000_000, free_kb: 900_000 }), |_, _| panic!("sleep")),
+            check(
+                true,
+                || Some(MemoryInfo {
+                    total_kb: 1_000_000,
+                    free_kb: 900_000
+                }),
+                |_, _| panic!("sleep")
+            ),
             0
         );
         assert_eq!(check(true, || None, |_, _| panic!("sleep")), 0);
     }
 }
-

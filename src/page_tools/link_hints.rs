@@ -94,7 +94,6 @@ impl LinkHints {
     }
 }
 
-
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -120,12 +119,24 @@ mod tests {
         let mut hints = LinkHints::new(5);
         let first = hints.labels()[0].chars().next().unwrap();
         let update = hints.key(HintKey::Letter(first), false);
-        assert!(matches!(update, HintUpdate::Choose { index: 0, background: false }));
+        assert!(matches!(
+            update,
+            HintUpdate::Choose {
+                index: 0,
+                background: false
+            }
+        ));
 
         let mut hints = LinkHints::new(5);
         let first = hints.labels()[0].chars().next().unwrap();
         let update = hints.key(HintKey::Letter(first), true);
-        assert!(matches!(update, HintUpdate::Choose { index: 0, background: true }));
+        assert!(matches!(
+            update,
+            HintUpdate::Choose {
+                index: 0,
+                background: true
+            }
+        ));
     }
 
     #[test]
@@ -134,15 +145,26 @@ mod tests {
         let update = hints.key(HintKey::Letter('s'), false);
         assert!(matches!(update, HintUpdate::Filter { ref prefix, .. } if prefix == "s"));
         let update = hints.key(HintKey::Letter('a'), false);
-        assert!(matches!(update, HintUpdate::Choose { index: 1, background: false }));
+        assert!(matches!(
+            update,
+            HintUpdate::Choose {
+                index: 1,
+                background: false
+            }
+        ));
     }
 
     #[test]
     fn escape_closes_and_unknown_keys_are_ignored() {
         let mut hints = LinkHints::new(5);
-        assert!(matches!(hints.key(HintKey::Escape, false), HintUpdate::Close));
+        assert!(matches!(
+            hints.key(HintKey::Escape, false),
+            HintUpdate::Close
+        ));
         let mut hints = LinkHints::new(5);
-        assert!(matches!(hints.key(HintKey::Letter('z'), false), HintUpdate::Ignore));
+        assert!(matches!(
+            hints.key(HintKey::Letter('z'), false),
+            HintUpdate::Ignore
+        ));
     }
 }
-
