@@ -9,6 +9,8 @@ The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed 
 A shared-scope row covers the browser behavior in a file that also references an excluded feature.
 Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
 
+> **Waiting on the AI assistant.** These pages match the original apart from their AI features, and stay **In progress** until the assistant is ported and those features are wired: History (Ask AI, day recaps), Reading list (Summarise, Summarise unread, digest) and Downloads (name suggestion). Each row's Notes name what is missing.
+
 ## Desktop process
 
 | Original file | Status | Claimed by | Rust destination | Notes |
