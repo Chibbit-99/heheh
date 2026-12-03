@@ -73,7 +73,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ipc.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/ipcRouter.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/jsonViewer.ts` | **In progress** | [`src/page_tools/json_viewer.rs`](src/page_tools/json_viewer.rs) | Ports content-type detection, bounded Rust parsing, a foldable syntax-colored tree, and raw rendering. Automatic page replacement and original toolbar controls remain open. |
-| `apps/desktop/src/main/linkCheck.ts` | **In progress** | [`src/link_check.rs`](src/link_check.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Ports bounded concurrent cookie-free checking, HEAD fallback, status classification and offline safeguard. Browser-session proxy and bookmark UI wiring remain. |
+| `apps/desktop/src/main/linkCheck.ts` | **In progress** | [`src/link_check.rs`](src/link_check.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Bounded cookie-free checking, HEAD fallback and offline safeguards are wired to bookmark tidy-up; individual dead entries can be removed. Browser-session proxy use, bulk removal and end-to-end verification remain. |
 | `apps/desktop/src/main/linkHints.ts` | **In progress** | [`src/page_tools/link_hints.rs`](src/page_tools/link_hints.rs) | Ports prefix-free labels and keyboard matching with background intent. Viewport target collection and in-page overlay remain open. |
 | `apps/desktop/src/main/linkPreview.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/macUpdate.test.ts` | **Pending** |  |  |

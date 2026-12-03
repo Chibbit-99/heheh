@@ -3,11 +3,13 @@ use std::{
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
+    sync::{Mutex, OnceLock},
 };
 
 use cef::*;
 use scterra::{
     library::{self, BookmarkGroup, BrowserData, LibraryBookmark, MAX_BOOKMARK_FILE_BYTES},
+    link_check::{LinkCheck, LinkState},
     navigation::is_web,
     profile::{Data, now_ms},
 };
@@ -21,6 +23,12 @@ use super::{
 
 const PAGE: &str = "sc://bookmarks/";
 const CHANGE: &str = "sc://bookmarks/change";
+type CheckCache = Vec<(String, Option<Vec<LinkCheck>>)>;
+static CHECKS: OnceLock<Mutex<CheckCache>> = OnceLock::new();
+
+fn checks() -> &'static Mutex<CheckCache> {
+    CHECKS.get_or_init(|| Mutex::new(Vec::new()))
+}
 
 fn action(name: &str, fields: &[(&str, &str)]) -> String {
     let mut params = vec![("action", name)];
@@ -97,6 +105,9 @@ pub(super) fn render(route: &Url, data: &Data, private: bool) -> String {
                 row(&mut out, entry, "", &tree, private, false);
             }
             out.push_str("</ul>");
+        }
+        if !private {
+            render_link_checks(&mut out, route, &entries, &tree);
         }
     }
     if !words.is_empty() {
@@ -182,6 +193,73 @@ pub(super) fn render(route: &Url, data: &Data, private: bool) -> String {
         out.push_str("</ul>");
     }
     out
+}
+
+fn render_link_checks(
+    out: &mut String,
+    route: &Url,
+    entries: &[LibraryBookmark],
+    tree: &[(&BookmarkGroup, usize, String)],
+) {
+    out.push_str("<h2>Pages that are gone</h2><p>Nothing is removed until you press Remove. Checking asks each site without your sign-ins.</p>");
+    let token = parameter(route, "check");
+    let result = checks().lock().ok().and_then(|cache| {
+        cache
+            .iter()
+            .find(|(id, _)| *id == token)
+            .map(|(_, result)| result.clone())
+    });
+    match result {
+        None => {
+            let url = action("check-links", &[]);
+            let _ = write!(
+                out,
+                "<a href=\"{}\">Check {} links</a>",
+                escape(&url),
+                entries.len()
+            );
+        }
+        Some(None) => {
+            let refresh = make_url(PAGE, &[("tidy", "1"), ("check", &token)]);
+            let _ = write!(
+                out,
+                "<p role=\"status\">Checking… <a href=\"{}\">Refresh results</a></p>",
+                escape(&refresh)
+            );
+        }
+        Some(Some(results)) => {
+            let unknown = results
+                .iter()
+                .filter(|result| result.state == LinkState::Unknown)
+                .count();
+            let dead: Vec<_> = entries
+                .iter()
+                .filter(|entry| {
+                    results
+                        .iter()
+                        .any(|result| result.state == LinkState::Dead && result.url == entry.url)
+                })
+                .collect();
+            if dead.is_empty() {
+                let _ = write!(
+                    out,
+                    "<p role=\"status\">No gone pages found. {unknown} did not give a definite answer and were left alone.</p>"
+                );
+            } else {
+                out.push_str("<ul aria-label=\"Pages that are gone\">");
+                for bookmark in dead {
+                    row(out, bookmark, "", tree, false, false);
+                }
+                out.push_str("</ul>");
+                if unknown > 0 {
+                    let _ = write!(
+                        out,
+                        "<p>{unknown} pages did not give a definite answer and were left alone.</p>"
+                    );
+                }
+            }
+        }
+    }
 }
 
 fn row(
@@ -294,9 +372,97 @@ fn move_form(
     out.push_str("</select><button>Move</button></form>");
 }
 
+fn start_link_check(window: &BrowserWindow, tab: TabId) {
+    let (id, profile) = {
+        let window = window.borrow();
+        (window.id, window.profile.clone())
+    };
+    let urls = {
+        let Ok(profile) = profile.lock() else { return };
+        if profile.is_private() {
+            return;
+        }
+        let mut bookmarks = profile.data.library.bookmarks.clone();
+        bookmarks.import_many(
+            profile
+                .data
+                .bookmarks
+                .iter()
+                .filter(|bookmark| is_web(&bookmark.url))
+                .map(|bookmark| (bookmark.url.as_str(), bookmark.title.as_str())),
+            0,
+        );
+        bookmarks
+            .list()
+            .into_iter()
+            .map(|bookmark| bookmark.url)
+            .collect::<Vec<_>>()
+    };
+    let token = format!("{:032x}", rand::random::<u128>());
+    if let Ok(mut cache) = checks().lock() {
+        if cache.len() >= 8 {
+            cache.remove(0);
+        }
+        cache.push((token.clone(), None));
+    } else {
+        return;
+    }
+    let address = make_url(PAGE, &[("tidy", "1"), ("check", &token)]);
+    load_tab(window, tab, &address);
+    std::thread::spawn(move || {
+        let results = tokio::runtime::Builder::new_current_thread()
+            .enable_all()
+            .build()
+            .ok()
+            .and_then(|runtime| {
+                runtime
+                    .block_on(scterra::link_check::check_links(&urls))
+                    .ok()
+            })
+            .unwrap_or_else(|| {
+                urls.into_iter()
+                    .map(|url| LinkCheck {
+                        url,
+                        state: LinkState::Unknown,
+                        status: None,
+                    })
+                    .collect()
+            });
+        post_delayed_task(
+            ThreadId::UI,
+            Some(&mut LinkCheckFinished::new(
+                id, tab, token, address, results,
+            )),
+            250,
+        );
+    });
+}
+
+wrap_task! {
+    struct LinkCheckFinished { window: WindowId, tab: TabId, token: String, address: String, results: Vec<LinkCheck> }
+    impl Task {
+        fn execute(&self) {
+            if let Ok(mut cache) = checks().lock() {
+                if let Some((_, result)) = cache.iter_mut().find(|(id, _)| id == &self.token) {
+                    *result = Some(self.results.clone());
+                } else { return; }
+            } else { return; }
+            let Some(window) = state(self.window) else { return };
+            let still_checking = window.borrow().tabs.iter().find(|tab| tab.id == self.tab).is_some_and(|tab| {
+                tab.saved.url == self.address && !tab.loading && tab.allowed_internal.is_none()
+            });
+            if still_checking { load_tab(&window, self.tab, &self.address); }
+        }
+    }
+}
+
 pub(super) fn change(window: &BrowserWindow, tab: TabId, route: &Url) {
     let profile = window.borrow().profile.clone();
     let action = parameter(route, "action");
+    if action == "check-links" {
+        start_link_check(window, tab);
+        return;
+    }
     if matches!(action.as_str(), "export-html" | "import-html") {
         if profile.lock().is_ok_and(|profile| !profile.is_private()) {
             dialog(window, tab, action == "export-html");
@@ -547,5 +713,58 @@ pub(super) fn import_result(
         .is_some_and(|url| url.scheme() == "sc" && url.host_str() == Some(section));
     if still_here {
         load_tab(&window, tab, &destination);
+    }
+}
+
+#[cfg(test)]
+mod link_check_tests {
+    use super::*;
+
+    #[test]
+    fn tidy_results_only_offer_confirmed_dead_bookmarks() {
+        let token = "test-check-results";
+        let entries = [
+            LibraryBookmark {
+                id: 1,
+                url: "https://gone.example/".into(),
+                title: "Gone".into(),
+                created_at: 0,
+                group_id: None,
+                position: 0,
+                icon: None,
+            },
+            LibraryBookmark {
+                id: 2,
+                url: "https://uncertain.example/".into(),
+                title: "Uncertain".into(),
+                created_at: 0,
+                group_id: None,
+                position: 1,
+                icon: None,
+            },
+        ];
+        checks().lock().unwrap().push((
+            token.into(),
+            Some(vec![
+                LinkCheck {
+                    url: entries[0].url.clone(),
+                    state: LinkState::Dead,
+                    status: Some(404),
+                },
+                LinkCheck {
+                    url: entries[1].url.clone(),
+                    state: LinkState::Unknown,
+                    status: None,
+                },
+            ]),
+        ));
+        let route = Url::parse(&format!("{PAGE}?tidy=1&check={token}")).unwrap();
+        let mut html = String::new();
+        render_link_checks(&mut html, &route, &entries, &[]);
+        assert!(html.contains("Gone"));
+        assert!(html.contains("action=remove"));
+        assert!(!html.contains("Uncertain"));
+        assert!(html.contains("1 pages did not give a definite answer"));
+        checks().lock().unwrap().retain(|(key, _)| key != token);
     }
 }
