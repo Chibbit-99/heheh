@@ -88,23 +88,18 @@ pub mod renderer {
 
     const STORE_BRANDS: &str = r#"(() => {
         if (location.hostname !== 'chromewebstore.google.com') return;
-        const match = /Chrome\/([0-9.]+)/.exec(navigator.userAgent);
-        const full = match ? match[1] : '140.0.0.0';
+        const full = '__SCTERRA_CHROMIUM_VERSION__';
         const major = full.split('.')[0];
         const brands = [
             {brand: 'Chromium', version: major},
             {brand: 'Google Chrome', version: major},
             {brand: 'Not_A Brand', version: '24'}
         ];
+        const fullVersionList = brands.map(({brand}) => ({brand, version: brand === 'Not_A Brand' ? '24.0.0.0' : full}));
         const real = navigator.userAgentData;
         const data = {
             brands, mobile: false, platform: real?.platform ?? '',
-            getHighEntropyValues: async hints => {
-                const values = real ? await real.getHighEntropyValues([...new Set([...hints, 'uaFullVersion'])]) : {};
-                const actualFull = values.uaFullVersion || full;
-                const fullVersionList = brands.map(({brand}) => ({brand, version: brand === 'Not_A Brand' ? '24.0.0.0' : actualFull}));
-                return {...values, brands, mobile: false, fullVersionList, uaFullVersion: actualFull};
-            },
+            getHighEntropyValues: async hints => ({...(real ? await real.getHighEntropyValues(hints) : {}), brands, mobile: false, fullVersionList, uaFullVersion: full}),
             toJSON: () => ({brands, mobile: false, platform: real?.platform ?? ''})
         };
         Object.defineProperty(Navigator.prototype, 'userAgentData', {get: () => data, configurable: true});
@@ -122,7 +117,9 @@ pub mod renderer {
                 if context.enter() == 0 { return; }
                 let mut result = None;
                 let mut exception = None;
-                context.eval(Some(&CefString::from(STORE_BRANDS)), None, 0, Some(&mut result), Some(&mut exception));
+                let version = format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH);
+                let script = STORE_BRANDS.replace("__SCTERRA_CHROMIUM_VERSION__", &version);
+                context.eval(Some(&CefString::from(script.as_str())), None, 0, Some(&mut result), Some(&mut exception));
                 context.exit();
             }
         }

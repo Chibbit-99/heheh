@@ -545,6 +545,12 @@ pub mod cef_transport {
         done: impl FnOnce(Result<Response, String>) + 'static,
     ) {
         let done: Done = Rc::new(RefCell::new(Some(Box::new(done))));
+        if currently_on(ThreadId::UI) == 0 {
+            if let Some(done) = done.borrow_mut().take() {
+                done(Err("Web search must start on the CEF UI thread".into()));
+            }
+            return;
+        }
         let Some(mut request) = request_create() else {
             if let Some(done) = done.borrow_mut().take() {
                 done(Err("Could not create request".into()));
