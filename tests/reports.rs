@@ -696,3 +696,128 @@ fn original_project_prompt_fixture_quotes_file_names_and_counts_knowledge() {
     ];
     assert_eq!(project.knowledge_chars(), 5);
 }
+
+#[test]
+fn release055_recovers_original_report_shapes_and_live_drafts() {
+    let curly = split_reply(
+        &fenced("{“title”:“Plan”,“blocks”:[{“type”:“paragraph”,“text”:“Go”}]}"),
+        true,
+    )
+    .report
+    .unwrap();
+    assert_eq!(curly.blocks, [ReportBlock::Paragraph { text: "Go".into() }]);
+    let inner =
+        json!({"title":"Plan","blocks":[{"type":"paragraph","text":"Say \"hi\""}]}).to_string();
+    let wrapped = split_reply(&fenced(&serde_json::to_string(&inner).unwrap()), true)
+        .report
+        .unwrap();
+    assert_eq!(
+        wrapped.blocks,
+        [ReportBlock::Paragraph {
+            text: "Say \"hi\"".into()
+        }]
+    );
+    let arbitrary_first_key = "Here.\n```json\n{\"type\":\"report\",\"id\":7,\"title\":\"Plan\",\"blocks\":[{\"type\":\"divider\"}]}\n```";
+    assert_eq!(
+        split_reply(arbitrary_first_key, true).report.unwrap().title,
+        "Plan"
+    );
+    assert!(
+        split_reply(
+            "```json\n{\"name\":\"pkg\",\"scripts\":{\"test\":\"vitest\"}}\n```",
+            true
+        )
+        .report
+        .is_none()
+    );
+    let broken = r#"{"title":"T","blocks":[{"type":"paragraph","text":"He said "yes", 5 times"},{"type":"divider"}]}"#;
+    let parsed = split_reply(&fenced(broken), true).report.unwrap();
+    assert_eq!(
+        parsed.blocks,
+        [
+            ReportBlock::Paragraph {
+                text: "He said \"yes\", 5 times".into()
+            },
+            ReportBlock::Divider
+        ]
+    );
+    let whole = r#"{"title":"Plan","summary":"S","blocks":[{"type":"paragraph","text":"First."},{"type":"list","items":["a","b"]}]}"#;
+    let cut = whole.find("\"list\"").unwrap() + 20;
+    let parts = split_reply(
+        &format!("Intro\n\n```scterra-report\n{}", &whole[..cut]),
+        false,
+    );
+    assert_eq!(parts.before, "Intro");
+    assert!(parts.writing && parts.report.is_none());
+    let draft = parts.draft.unwrap();
+    assert_eq!(draft.title, "Plan");
+    assert_eq!(
+        draft.blocks,
+        [
+            ReportBlock::Paragraph {
+                text: "First.".into()
+            },
+            ReportBlock::List {
+                items: vec!["a".into()],
+                ordered: false
+            }
+        ]
+    );
+    assert!(split_reply(&fenced(whole), true).draft.is_none());
+    let early = split_reply("```scterra-report\n{\"title\":\"Plan\",\"blo", false);
+    assert!(early.writing && early.report.is_none() && early.draft.is_none());
+}
+
+#[test]
+fn release055_continuation_repair_and_identical_diffs() {
+    let head = "Notes.\n\n```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"par";
+    let rest = "agraph\",\"text\":\"Two\"}]}\n```";
+    assert_eq!(
+        stitch_reply(head, &format!("```scterra-report\n{rest}")),
+        format!("{head}{rest}")
+    );
+    assert_eq!(stitch_reply("One. ", "Two."), "One. Two.");
+    let broken = fenced("nothing here");
+    let twice = fenced("still nothing");
+    let (settled, repair) = settle_reply(vec![
+        turn("user", "Notes"),
+        turn("assistant", &broken),
+        turn("user", REPAIR_PROMPT),
+        turn("assistant", &twice),
+    ]);
+    assert!(!repair);
+    assert_eq!(settled.len(), 2);
+    assert_eq!(settled[1].content, twice);
+    let (settled, _) = settle_reply(vec![
+        turn("user", "Notes"),
+        turn("assistant", head),
+        turn("user", CONTINUE_PROMPT),
+        turn("assistant", ""),
+    ]);
+    assert_eq!(settled.len(), 2);
+    assert_eq!(settled[1].content, head);
+    assert!(!settle_reply(vec![turn("user", "Hi"), turn("assistant", "Hello")]).1);
+    let report = to_report(
+        &json!({"title":"T","blocks":[{"type":"paragraph","text":"a"}]}).to_string(),
+        false,
+    )
+    .unwrap();
+    let counts = change_counts(&diff_reports(&report, &report).changes);
+    assert_eq!((counts.added, counts.removed), (0, 0));
+}
+
+#[test]
+fn release055_original_slides_fixture() {
+    let notes = to_report(&json!({"title":"T","summary":"S","theme":"clean","blocks":[
+        {"type":"heading","level":2,"text":"One"},
+        {"type":"paragraph","text":"Body"},
+        {"type":"quiz","items":[{"question":"Plain?","answer":"Yes"},{"question":"Why, \"really\"?","answer":"Line one\nLine two"}]}
+    ]}).to_string(), false).unwrap();
+    assert!(
+        matches!(&report_slides(&notes)[..], [Slide::Title {title, ..}, Slide::Text {title: section, ..}] if title == "T" && section == "One")
+    );
+    assert_eq!(
+        quiz_csv(&notes),
+        "Plain?,Yes\r\n\"Why, \"\"really\"\"?\",\"Line one\nLine two\"\r\n"
+    );
+}

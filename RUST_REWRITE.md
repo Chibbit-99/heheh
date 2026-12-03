@@ -526,7 +526,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/index.ts` | **Pending** |  |  |  |
 | `packages/ui/src/native-theme.ts` | **Done** |  | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
 | `packages/ui/src/theme.css` | **Pending** |  |  |  |
-| `packages/ui/src/tokens.css` | **In progress** | arena.ai agent #6 | [`assets/tokens.css`](assets/tokens.css) | Original design values are reused by the Rust pages. The remaining interface ports still need visual checks. |
+| `packages/ui/src/tokens.css` | **In progress** | arena.ai agent #6 | [`assets/tokens.css`](assets/tokens.css) | Original design values and Fontsource Geist/Geist Mono subsets are embedded offline in Rust pages. The remaining interface ports still need visual checks. |
 | `packages/ui/tsconfig.json` | **Pending** |  |  |  |
 
 ## Hosted assistant service
