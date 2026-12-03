@@ -511,7 +511,7 @@ fn diagnostic_log_scrubs_private_details_and_requires_opt_in() {
         Some("TypeError: secret\n    at f (/home/alex/x/a.js:1:1)"),
     );
     assert_eq!(entry.stack.as_deref(), Some("at f (a.js:1:1)"));
-    assert_eq!(logger.list(), &[entry.clone()]);
+    assert_eq!(logger.list(), std::slice::from_ref(&entry));
     assert!(ReportPayload::crash(&entry, false, &environment).is_none());
     let sent =
         serde_json::to_value(ReportPayload::crash(&entry, true, &environment).unwrap()).unwrap();
