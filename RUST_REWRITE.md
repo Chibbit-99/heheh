@@ -27,8 +27,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ai/siteTweak.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/store.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/voice.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/ai/webSearch.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/ai/webSearch.ts` | **Pending** |  | Shared scope |
+| `apps/desktop/src/main/ai/webSearch.test.ts` | **In progress** |  | Claimed by Codex (web search) · Port and verify against the original. |
+| `apps/desktop/src/main/ai/webSearch.ts` | **In progress** |  | Claimed by Codex (web search) · Port and verify against the original. |
 | `apps/desktop/src/main/appLinks.ts` | **In progress** | [`src/privacy/app_links.rs`](src/privacy/app_links.rs) | Ported per-origin app-link decisions and active-tab prompt dismissal, with platform app discovery, opening and chrome pending. |
 | `apps/desktop/src/main/blocker.ts` | **In progress** | [`src/privacy/blocker.rs`](src/privacy/blocker.rs) | Ported temporary per-tab passes, countdown and category-cache state, with model classification and end-to-end integration pending. |
 | `apps/desktop/src/main/briefs.test.ts` | **Pending** |  |  |
