@@ -150,14 +150,14 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/sync.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/tabArchive.ts` | **Complete** | [`src/tab_tools/archive.rs`](src/tab_tools/archive.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local archive replaces older entries of the same address, browser right-click archive and page restore/remove/clear wiring. |
 | `apps/desktop/src/main/tabText.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. |
+| `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. · **Claimed by Codex** · Workspace ownership and tab reassignment. |
 | `apps/desktop/src/main/tasks.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/totp.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/updater.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/updater.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/webApps.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/webApps.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/window.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Shared scope · Native CEF Views chrome and browser-owned commands. |
+| `apps/desktop/src/main/window.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Shared scope · Native CEF Views chrome and browser-owned commands. · **Claimed by Codex** · Native workspace editing actions. |
 | `apps/desktop/src/main/workspaceSchedule.test.ts` | **Complete** | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original weekday windows, overnight, validation and human-readable label cases. |
 
 ## Preload
@@ -197,8 +197,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/Toolbar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Native navigation, address and library controls. |
 | `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Original vertical layout, collapse and expand, tab controls, search entry and basic workspaces. Resize, groups and other sidebar tools are pending. |
-| `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Personal workspace, new workspace and switching from the sidebar or Ctrl+Alt+number. Edit and Focus Mode controls are pending. |
+| `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Original vertical layout, collapse and expand, tab controls, search entry and basic workspaces. Resize, groups and other sidebar tools are pending. · **Claimed by Codex** · Native sidebar workspace controls. |
+| `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Personal workspace, new workspace and switching from the sidebar or Ctrl+Alt+number. Edit and Focus Mode controls are pending. · **Claimed by Codex** · Native workspace management entry points. |
 | `apps/desktop/src/renderer/src/env.d.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/index.css` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/ColorPicker.tsx` | **In progress** | [`src/color_picker.rs`](src/color_picker.rs) · [`tests/color_picker.rs`](tests/color_picker.rs) | Color conversion, presets, and picker state ported. Native picker layout and wiring pending. |
@@ -259,7 +259,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/SiteControls.tsx` | **In progress** | [`src/desktop/qr_actions.rs`](src/desktop/qr_actions.rs) · [`src/desktop/pages.rs`](src/desktop/pages.rs) · [`src/desktop/pages.css`](src/desktop/pages.css) | Ports QR rendering and Copy link to a dedicated internal browser page reached from the native menu. The site controls popup placement and unrelated controls remain open. |
 | `apps/desktop/src/renderer/src/overlay/SuggestionList.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Keyboard and pointer selection of local suggestions. |
 | `apps/desktop/src/renderer/src/overlay/TabSearch.tsx` | **In progress** | [`src/omnibox.rs`](src/omnibox.rs) | Search open tab titles and addresses from the sidebar. The original popup and page-text search are pending. |
-| `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Shared scope · Creating named workspaces is wired to the profile. Rename, removal, scheduling, and Focus Mode are pending. |
+| `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Shared scope · Creating named workspaces is wired to the profile. Rename, removal, scheduling, and Focus Mode are pending. · **Claimed by Codex** · Rename and remove controls for existing workspaces. |
 | `apps/desktop/src/renderer/src/overlay/main.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/overlay.css` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **Pending** |  |  |
@@ -326,7 +326,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `e2e/audit.spec.ts` | **Pending** |  | Shared scope |
 | `e2e/autofill.spec.ts` | **Pending** |  |  |
 | `e2e/briefs.spec.ts` | **Pending** |  |  |
-| `e2e/browser.spec.ts` | **In progress** | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, workspace creation and switching, bookmarks, private windows, session restore and isolation of internal pages. |
+| `e2e/browser.spec.ts` | **In progress** | [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Linux desktop smoke covers navigation, tabs, sidebar collapse and expand, workspace creation and switching, bookmarks, private windows, session restore and isolation of internal pages. · **Claimed by Codex** · Desktop verification of workspace editing. |
 | `e2e/fixtures/action-extension/background.js` | **Pending** |  |  |
 | `e2e/fixtures/action-extension/manifest.json` | **Pending** |  |  |
 | `e2e/fixtures/action-extension/page.html` | **Pending** |  |  |
