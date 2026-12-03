@@ -476,15 +476,13 @@ fn finished(window: &BrowserWindow, token: u64, result: Result<Output, String>) 
                 if dialog.preview.printers.is_empty()
                     && dialog.choice.destination == "pdf"
                     && dialog.preview.pages.is_none()
-                {
-                    if let Some(printer) = preview
+                    && let Some(printer) = preview
                         .printers
                         .iter()
                         .find(|printer| printer.is_default)
                         .or(preview.printers.first())
-                    {
-                        dialog.choice.destination.clone_from(&printer.name);
-                    }
+                {
+                    dialog.choice.destination.clone_from(&printer.name);
                 }
                 dialog.preview = preview;
                 dialog.busy = false;
