@@ -187,6 +187,6 @@ mod tests {
             "--- a/x\n+++ b/x\n@@ -0,0 +1,25 @@\n{}",
             "+AKIA1234567890ABCDEF\n".repeat(25)
         );
-        assert_eq!(find_secrets(diff).len(), 20);
+        assert_eq!(find_secrets(&diff).len(), 20);
     }
 }
