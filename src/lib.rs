@@ -60,3 +60,9 @@ pub mod settings_backup;
 pub mod spinner;
 pub mod update_screen;
 pub mod watch_chart;
+
+pub mod browser_flags;
+pub mod chat_search;
+pub mod task_snapshot;
+pub mod ui_chip;
+pub mod ui_notice;
