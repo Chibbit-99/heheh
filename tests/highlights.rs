@@ -63,7 +63,7 @@ fn new_tab_notes_and_brief_topics_match_original_limits() {
     let url = "https://a.com/";
     let note = mark(url, "", " all\n the  words ", " a note ", 1);
     assert_eq!(
-        highlight_note_lines(&[note.clone()]),
+        highlight_note_lines(std::slice::from_ref(&note)),
         "• “all the words” (https://a.com/)\n  a note"
     );
     let long = mark(url, "A", &"👍".repeat(60), "", 2);
