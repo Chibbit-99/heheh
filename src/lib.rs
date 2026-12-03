@@ -2,5 +2,8 @@ pub mod calc;
 pub mod native_theme;
 pub mod navigation;
 pub mod omnibox;
+pub mod paste;
 pub mod profile;
+pub mod site_font;
+pub mod snooze;
 pub mod units;

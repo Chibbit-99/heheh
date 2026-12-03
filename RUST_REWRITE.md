@@ -429,8 +429,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/overlay.test.ts`
 - [ ] `packages/shared/src/overlay.ts` — shared scope
 - [ ] `packages/shared/src/passwords.ts`
-- [ ] `packages/shared/src/paste.test.ts` — in progress · Claimed by Dot (rust-paste) · Planned: `tests/paste.rs`.
-- [ ] `packages/shared/src/paste.ts` — in progress · Claimed by Dot (rust-paste) · Planned: `src/paste.rs`.
+- [ ] `packages/shared/src/paste.test.ts` → [`tests/paste.rs`](tests/paste.rs) — in progress · Claimed by Dot (rust-paste) · Original cases and additional malformed-entity checks run in Rust; desktop paste smoke is pending.
+- [ ] `packages/shared/src/paste.ts` → [`src/paste.rs`](src/paste.rs) — in progress · Claimed by Dot (rust-paste) · Shared paste cleanup and entity handling ported. Desktop message-box wiring pending.
 - [ ] `packages/shared/src/phase3.test.ts`
 - [ ] `packages/shared/src/print.test.ts`
 - [ ] `packages/shared/src/print.ts`
@@ -474,11 +474,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/siteAiTweak.test.ts`
 - [ ] `packages/shared/src/siteAiTweak.ts`
 - [ ] `packages/shared/src/siteContent.ts`
-- [ ] `packages/shared/src/siteFont.ts` — in progress · Claimed by Dot (rust-site-font) · Planned: `src/site_font.rs and tests/site_font.rs`.
+- [ ] `packages/shared/src/siteFont.ts` → [`src/site_font.rs`](src/site_font.rs) · [`tests/site_font.rs`](tests/site_font.rs) — in progress · Claimed by Dot (rust-site-font) · Shared CSS marker helper ported and tested. Per-site UI/application wiring pending.
 - [ ] `packages/shared/src/siteTweaks.test.ts`
 - [ ] `packages/shared/src/siteTweaks.ts`
-- [ ] `packages/shared/src/snooze.test.ts` — in progress · Claimed by Dot (rust-snooze) · Planned: `tests/snooze.rs; snooze cases only, not briefs`.
-- [ ] `packages/shared/src/snooze.ts` — in progress · Claimed by Dot (rust-snooze) · Planned: `src/snooze.rs`.
+- [ ] `packages/shared/src/snooze.test.ts` → [`tests/snooze.rs`](tests/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Snooze-specific logic covered in Rust; unrelated briefs cases and desktop smoke remain pending.
+- [ ] `packages/shared/src/snooze.ts` → [`src/snooze.rs`](src/snooze.rs) — in progress · Claimed by Dot (rust-snooze) · Shared choices, host matching and wall-clock timing ported. Desktop scheduling and wake integration pending.
 - [ ] `packages/shared/src/study.ts`
 - [ ] `packages/shared/src/sync.test.ts`
 - [ ] `packages/shared/src/sync.ts` — shared scope
