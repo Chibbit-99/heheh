@@ -80,7 +80,10 @@ impl TabDragState {
             tab,
             phase: capture.map_or(Phase::Tracking, Phase::Capturing),
         });
-        DragStarted { capture, restore_page }
+        DragStarted {
+            capture,
+            restore_page,
+        }
     }
 
     pub fn dragged_tab(&self) -> Option<TabId> {
@@ -106,7 +109,10 @@ impl TabDragState {
         if drag.phase != Phase::Capturing(request) {
             return None;
         }
-        let paint = preview.map(|preview| PaintRequest { capture: request, preview });
+        let paint = preview.map(|preview| PaintRequest {
+            capture: request,
+            preview,
+        });
         drag.phase = paint.map_or(Phase::Tracking, Phase::Painting);
         paint
     }
@@ -126,6 +132,8 @@ impl TabDragState {
 
     /// Clear a drag. True means the caller must restore a page that was hidden.
     pub fn end(&mut self) -> bool {
-        self.drag.take().is_some_and(|drag| matches!(drag.phase, Phase::Hidden(_)))
+        self.drag
+            .take()
+            .is_some_and(|drag| matches!(drag.phase, Phase::Hidden(_)))
     }
 }

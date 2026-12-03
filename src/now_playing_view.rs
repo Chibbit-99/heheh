@@ -61,7 +61,11 @@ pub fn now_playing_view(
         Playback::Paused => ("Play", "Paused", MediaControlKind::Play),
     };
     let host = display_host(&tab.url);
-    let title = if tab.title.is_empty() { &host } else { &tab.title };
+    let title = if tab.title.is_empty() {
+        &host
+    } else {
+        &tab.title
+    };
     let mut controls = Vec::with_capacity(4);
     if variant != NowPlayingVariant::Rail {
         controls.push(MediaControlLabel {
@@ -83,7 +87,10 @@ pub fn now_playing_view(
             label: "More: speed, mute".into(),
         });
         let mut line = format!("{status} · {host}");
-        if let Some(speed) = tab.media_speed.filter(|speed| speed.is_finite() && *speed > 0.0) {
+        if let Some(speed) = tab
+            .media_speed
+            .filter(|speed| speed.is_finite() && *speed > 0.0)
+        {
             use std::fmt::Write;
             let _ = write!(line, " · {speed}×");
         }

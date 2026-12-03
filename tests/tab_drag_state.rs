@@ -20,7 +20,9 @@ fn only_the_current_preview_acknowledgement_can_hide_a_page() {
     let started = state.start(2, Some(1), false, 2);
     assert!(!started.restore_page);
     assert_eq!(state.preview(), None);
-    let paint = state.captured(started.capture.unwrap(), Some(PreviewId(40))).unwrap();
+    let paint = state
+        .captured(started.capture.unwrap(), Some(PreviewId(40)))
+        .unwrap();
     assert_eq!(paint.preview(), PreviewId(40));
     assert_eq!(state.preview(), Some(PreviewId(40)));
     assert!(state.painted(paint));

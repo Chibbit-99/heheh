@@ -81,9 +81,21 @@ fn a_loaded_page_offers_reload_and_binds_actions_to_the_current_tab() {
 #[test]
 fn stale_or_disabled_rendered_controls_do_not_select_navigation() {
     let view = AppWindowBar::new(Some(tab(5, true, false, false)));
-    assert_eq!(view.select(Control::Reload, Some(tab(6, true, false, false))), None);
-    assert_eq!(view.select(Control::Reload, Some(tab(5, true, false, true))), None);
-    assert_eq!(view.select(Control::Back, Some(tab(5, false, false, false))), None);
-    assert_eq!(view.select(Control::Forward, Some(tab(5, true, true, false))), None);
+    assert_eq!(
+        view.select(Control::Reload, Some(tab(6, true, false, false))),
+        None
+    );
+    assert_eq!(
+        view.select(Control::Reload, Some(tab(5, true, false, true))),
+        None
+    );
+    assert_eq!(
+        view.select(Control::Back, Some(tab(5, false, false, false))),
+        None
+    );
+    assert_eq!(
+        view.select(Control::Forward, Some(tab(5, true, true, false))),
+        None
+    );
     assert_eq!(view.select(Control::Back, None), None);
 }
