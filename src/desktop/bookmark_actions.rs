@@ -516,7 +516,7 @@ fn run_checks(check: &Rc<RefCell<BrowserLinkCheck>>) {
         request.set_url(Some(&CefString::from(url.as_str())));
         request.set_method(Some(&CefString::from(if get { "GET" } else { "HEAD" })));
         // Omitting ALLOW_STORED_CREDENTIALS prevents sending or saving cookies.
-        request.set_flags(0);
+        request.set_flags(sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX.0 as i32);
         let mut client = LinkRequest::new(check.clone(), id, url.clone(), get);
         if let Some(request) =
             urlrequest_create(Some(&mut request), Some(&mut client), Some(&mut context))

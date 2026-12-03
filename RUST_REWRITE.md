@@ -15,7 +15,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/actions.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Shared scope · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands. |
 | `apps/desktop/src/main/ai/agent.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/chatTools.ts` | **Pending** |  | Shared scope |
-| `apps/desktop/src/main/ai/googleTranslate.ts` | **In progress** | [`src/assistant/google_translate.rs`](src/assistant/google_translate.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Form requests, test endpoint selection, language mapping and response parsing are tested. Desktop translation actions and browser-session integration remain. |
+| `apps/desktop/src/main/ai/googleTranslate.ts` | **In progress** | [`src/assistant/google_translate.rs`](src/assistant/google_translate.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Claimed by Codex (browser services) · Form requests, endpoint selection and response parsing are tested, including CEF requests through the browser proxy. Desktop translation actions remain unconnected. |
 | `apps/desktop/src/main/ai/pageText.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageTools.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/ai/pageView.ts` | **Done** | [`src/page_tools/page_view.rs`](src/page_tools/page_view.rs) | Compared with the original snapshot; preserves article threshold, UTF-16 length semantics, fallback, and output ordering. |
