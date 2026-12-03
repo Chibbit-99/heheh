@@ -7,7 +7,7 @@ use std::{
     process::{Child, Command, Stdio},
     sync::{
         Arc,
-        atomic::{AtomicUsize, Ordering},
+        atomic::{AtomicBool, AtomicUsize, Ordering},
         mpsc::{self, Sender},
     },
     thread,
@@ -137,17 +137,36 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
                 "A second paragraph supplies enough text for the article extraction algorithm and lets this check distinguish an article from a navigation page.",
             ),
         ),
-        _ => (
-            "Rust browser smoke",
-            format!(
-                "<h1>Local smoke page</h1><a id=internal href=\"sc://history/\">Browser history</a><br><a href=\"http://127.0.0.1:{port}/second\">Next page</a>",
-            ),
-        ),
+        _ => {
+            // This probe observes, but never consumes, the first physical input
+            // delivered to the synthetic home document.
+            let input_probe = if path == "/" {
+                r#"<script>
+                    for (const name of ['pointerdown', 'click']) {
+                        document.addEventListener(name, event => {
+                            if (event.isTrusted && event.button === 0) {
+                                navigator.sendBeacon('/__smoke_sidebar_pointer?' + name);
+                            }
+                        }, {capture: true, once: true});
+                    }
+                </script>"#
+            } else {
+                ""
+            };
+            (
+                "Rust browser smoke",
+                format!(
+                    "{input_probe}<h1>Local smoke page</h1><a id=internal href=\"sc://history/\">Browser history</a><br><a href=\"http://127.0.0.1:{port}/second\">Next page</a>",
+                ),
+            )
+        }
     }
 }
 
 #[derive(Default)]
 struct FixtureLoads {
+    home_pointer_down: AtomicBool,
+    home_click: AtomicBool,
     article_requested: AtomicUsize,
     article_response_written: AtomicUsize,
     other_study_requested: AtomicUsize,
@@ -191,10 +210,12 @@ fn serve(
         }
     };
     let request = String::from_utf8_lossy(&buffer[..received]);
-    let path = request
+    let mut request_line = request
         .split_once("\r\n")
-        .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
-        .unwrap_or_default();
+        .map_or("", |(line, _)| line)
+        .split_ascii_whitespace();
+    let method = request_line.next().unwrap_or_default();
+    let path = request_line.next().unwrap_or_default();
     if path == "/site-panel" {
         let _ = sidebar.send(());
     }
@@ -206,6 +227,17 @@ fn serve(
     }
     if !headers_complete {
         return Ok(());
+    }
+    let browser_receipt = match (method, path) {
+        ("POST", "/__smoke_sidebar_pointer?pointerdown") => Some(&loads.home_pointer_down),
+        ("POST", "/__smoke_sidebar_pointer?click") => Some(&loads.home_click),
+        _ => None,
+    };
+    if let Some(receipt) = browser_receipt {
+        receipt.store(true, Ordering::Relaxed);
+        return stream.write_all(
+            b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
+        );
     }
     if path == "/article" {
         loads.article_requested.fetch_add(1, Ordering::Relaxed);
@@ -331,9 +363,31 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         ]);
     };
     press_site_button();
-    sidebar_loads
-        .recv_timeout(Duration::from_secs(10))
-        .expect("sidebar site requested");
+    let sidebar_request = sidebar_loads.recv_timeout(Duration::from_secs(10));
+    if sidebar_request.is_err() {
+        let web_receipt = if fixture_loads.home_click.load(Ordering::Relaxed) {
+            "web_click_received"
+        } else if fixture_loads.home_pointer_down.load(Ordering::Relaxed) {
+            "web_pointerdown_received"
+        } else {
+            "no_web_receipt_inconclusive"
+        };
+        let saved = read_profile(profile.path());
+        let saved_site = |url: &str| {
+            saved.as_ref().map(|data| {
+                data.settings
+                    .sidebar_sites
+                    .iter()
+                    .any(|site| site.url == url)
+            })
+        };
+        eprintln!(
+            "sidebar fixture timeout: web_receipt={web_receipt} seed_present={:?} home_added_to_rail={:?}",
+            saved_site(&sidebar_url),
+            saved_site(&home),
+        );
+    }
+    sidebar_request.expect("sidebar site requested");
     expect_title(&window, "Rust browser smoke");
     let saved = read_profile(profile.path()).unwrap();
     assert_eq!(saved.windows[0].tabs.len(), main_tabs);
