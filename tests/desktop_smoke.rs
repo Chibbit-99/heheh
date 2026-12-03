@@ -6,6 +6,7 @@ use std::{
     path::Path,
     process::{Child, Command, Stdio},
     sync::{
+        mpsc::{self, Sender},
         Arc,
         atomic::{AtomicUsize, Ordering},
     },
@@ -116,6 +117,14 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
+        "/site-panel" => ("Sidebar site fixture", "<p>Loaded in the site panel.</p>".into()),
+        "/appearance" => (
+            "Site appearance fixture",
+            r#"<p id="appearance-target">Test</p><script>setInterval(() => {
+                if (getComputedStyle(document.getElementById('appearance-target')).display === 'none')
+                    document.title = 'Site appearance applied';
+            }, 50)</script>"#.into(),
+        ),
         "/other-study" => (
             "Other study smoke page",
             "<p>Second window workspace text</p>".into(),
@@ -150,7 +159,7 @@ struct FixtureLoads {
     signal_response_written: AtomicUsize,
 }
 
-fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io::Result<()> {
+fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads, sidebar: &Sender<()>) -> io::Result<()> {
     let deadline = Instant::now() + Duration::from_secs(2);
     let mut buffer = [0; 4096];
     let mut received: usize = 0;
@@ -181,6 +190,7 @@ fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io
         .split_once("\r\n")
         .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
         .unwrap_or_default();
+    if path == "/site-panel" { let _ = sidebar.send(()); }
     if path == "/signal" {
         loads.signal_requested.fetch_add(1, Ordering::Relaxed);
         if !headers_complete {
@@ -253,6 +263,7 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let profile = tempfile::tempdir().expect("test profile");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
     let port = listener.local_addr().expect("local address").port();
+    let (sidebar_loaded, sidebar_loads) = mpsc::channel();
     let fixture_loads = Arc::new(FixtureLoads::default());
     let server_fixture_loads = Arc::clone(&fixture_loads);
     thread::spawn(move || {
@@ -260,14 +271,28 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             // Chromium can issue several requests at once. Do not let a slow
             // connection (for example, a favicon request) block the main page.
             let fixture_loads = Arc::clone(&server_fixture_loads);
+            let sidebar_loaded = sidebar_loaded.clone();
             thread::spawn(move || {
-                let _ = serve(stream, port, &fixture_loads);
+                let _ = serve(stream, port, &fixture_loads, &sidebar_loaded);
             });
         }
     });
     let home = format!("http://127.0.0.1:{port}/");
     let second = format!("{home}second");
     let private = format!("{home}private");
+    let sidebar_url = format!("{home}site-panel");
+    let mut seed = Data::default();
+    seed.settings
+        .sidebar_sites
+        .push(scterra::sidebar_sites::SidebarSite {
+            url: sidebar_url.clone(),
+            title: "Sidebar site fixture".into(),
+        });
+    std::fs::write(
+        profile.path().join("profile.json"),
+        serde_json::to_vec(&seed).unwrap(),
+    )
+    .expect("seed sidebar site");
 
     let mut browser = launch(profile.path(), Some(&home));
     let window = wait_for("initial window", || {
@@ -281,6 +306,35 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .any(|visit| visit.url == home)
             .then_some(())
     });
+
+    let saved = read_profile(profile.path()).unwrap();
+    let site_button_x = (saved.windows[0].size.unwrap()[0] - 32).to_string();
+    let main_tabs = saved.windows[0].tabs.len();
+    let press_site_button = || {
+        xdotool(&[
+            "mousemove",
+            "--window",
+            &window,
+            &site_button_x,
+            "96",
+            "click",
+            "1",
+        ]);
+    };
+    press_site_button();
+    sidebar_loads
+        .recv_timeout(Duration::from_secs(10))
+        .expect("sidebar site requested");
+    expect_title(&window, "Rust browser smoke");
+    let saved = read_profile(profile.path()).unwrap();
+    assert_eq!(saved.windows[0].tabs.len(), main_tabs);
+    assert!(
+        saved.windows[0]
+            .tabs
+            .iter()
+            .all(|tab| tab.url != sidebar_url)
+    );
+    press_site_button();
 
     // Click a web page's attempted link to a privileged page, then a normal link.
     // These clicks also verify that the Chromium view is visible next to the tab sidebar.
@@ -645,6 +699,23 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     expect_title(&window, "Archived tabs");
     enter("sc://reading/");
     expect_title(&window, "Reading list");
+
+    enter(&format!("{home}appearance"));
+    expect_title(&window, "Site appearance fixture");
+    xdotool(&["key", "ctrl+t"]);
+    enter("sc://site-appearance/?edit=127.0.0.1");
+    expect_title(&window, "Site appearance");
+    let css = "#appearance-target { display: none !important; }";
+    xdotool(&["mousemove", "--window", &window, "620", "250", "click", "1"]);
+    xdotool(&["type", "--clearmodifiers", css]);
+    xdotool(&["key", "--delay", "100", "Tab", "Tab", "Return"]);
+    wait_for("site appearance CSS saved", || {
+        let settings = read_profile(profile.path())?.settings;
+        (settings.site_appearance.css("127.0.0.1") == css).then_some(())
+    });
+    xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Site appearance applied");
+
     xdotool(&["key", "ctrl+shift+Delete"]);
     expect_title(&window, "Clear browsing data");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);

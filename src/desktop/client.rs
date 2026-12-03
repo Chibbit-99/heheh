@@ -143,7 +143,7 @@ wrap_life_span_handler! {
     }
 }
 
-fn open_link(
+pub(super) fn open_link(
     window: WindowId,
     url: Option<&CefString>,
     disposition: WindowOpenDisposition,
@@ -234,19 +234,7 @@ wrap_request_handler! {
             initiator: Option<&CefString>,
             _disable_handling: Option<&mut i32>,
         ) -> Option<ResourceRequestHandler> {
-            let request = request?;
-            let address = CefString::from(&request.url()).to_string();
-            if !is_web(&address) {
-                return None;
-            }
-            let page = initiator.map(CefString::to_string).filter(|address| is_web(address))
-                .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
-            let profile = self.profile.lock().ok()?;
-            let settings = &profile.data.settings;
-            let block = request.resource_type() == ResourceType::IMAGE && page.is_some_and(|page| {
-                scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, &page)
-            });
-            Some(RequestPrivacy::new(settings.global_privacy_control, block))
+            resource_privacy(&self.profile, frame.as_deref(), request.as_deref(), initiator)
         }
 
         fn on_open_urlfrom_tab(
@@ -312,6 +300,12 @@ wrap_load_handler! {
                 (profile, title.to_owned())
             };
             if let Ok(mut profile) = profile.lock() {
+                super::site_appearance::apply(
+                    frame,
+                    &url,
+                    &profile.data.settings.site_appearance,
+                    false,
+                );
                 profile.record_visit(&url, &title);
                 flush(&mut profile);
             }
@@ -384,6 +378,30 @@ wrap_download_handler! {
             }
         }
     }
+}
+
+pub(super) fn resource_privacy(
+    profile: &SharedProfile,
+    frame: Option<&Frame>,
+    request: Option<&Request>,
+    initiator: Option<&CefString>,
+) -> Option<ResourceRequestHandler> {
+    let request = request?;
+    let address = CefString::from(&request.url()).to_string();
+    if !is_web(&address) {
+        return None;
+    }
+    let page = initiator
+        .map(CefString::to_string)
+        .filter(|address| is_web(address))
+        .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
+    let profile = profile.lock().ok()?;
+    let settings = &profile.data.settings;
+    let block = request.resource_type() == ResourceType::IMAGE
+        && page.is_some_and(|page| {
+            scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, &page)
+        });
+    Some(RequestPrivacy::new(settings.global_privacy_control, block))
 }
 
 wrap_resource_request_handler! {

@@ -36,7 +36,7 @@ wrap_run_file_dialog_callback! {
     }
 }
 
-fn selected_path(paths: Option<&mut CefStringList>) -> Option<PathBuf> {
+pub(super) fn selected_path(paths: Option<&mut CefStringList>) -> Option<PathBuf> {
     let raw: *mut sys::_cef_string_list_t = paths?.into();
     CefStringList::from(raw)
         .into_iter()

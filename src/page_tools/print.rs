@@ -50,15 +50,7 @@ pub fn print_plan(
             .get(title.len().saturating_sub(4)..)
             .filter(|suffix| suffix.eq_ignore_ascii_case(".pdf"))
             .map_or(title, |_| &title[..title.len() - 4]);
-        let name: String = title
-            .split(['\\', '/', ':', '*', '?', '"', '<', '>', '|'])
-            .filter(|part| !part.is_empty())
-            .collect::<Vec<_>>()
-            .join(" ")
-            .trim()
-            .chars()
-            .take(120)
-            .collect();
+        let name = super::save::clean_file_title(title);
         let file_name = if name.is_empty() {
             "Document.pdf".into()
         } else {

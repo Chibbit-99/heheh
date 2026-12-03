@@ -1,7 +1,7 @@
 use std::path::Path;
 use url::Url;
 
-pub fn page_file_name(title: &str, address: &str) -> String {
+pub(super) fn clean_file_title(title: &str) -> String {
     let cleaned: String = title
         .chars()
         .map(|ch| {
@@ -13,13 +13,17 @@ pub fn page_file_name(title: &str, address: &str) -> String {
             }
         })
         .collect();
-    let cleaned: String = cleaned
+    cleaned
         .split_whitespace()
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
         .take(120)
-        .collect();
+        .collect()
+}
+
+pub fn page_file_name(title: &str, address: &str) -> String {
+    let cleaned = clean_file_title(title);
     if !cleaned.is_empty() {
         return cleaned;
     }

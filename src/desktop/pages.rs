@@ -463,8 +463,9 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             (
                 "Settings",
                 format!(
-                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}</div>{}",
+                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}{}</div>{}",
                     link(super::clear_data::PAGE, "Clear browsing data"),
+                    link(super::site_appearance::PAGE, "Site appearance"),
                     if private {
                         String::new()
                     } else {
@@ -473,6 +474,10 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 ),
             )
         }
+        "site-appearance" => (
+            "Site appearance",
+            super::site_appearance::render(url, &data.settings.site_appearance),
+        ),
         "clear-data" => {
             use scterra::clear_data::{CLEAR_KINDS, CLEAR_RANGES, ClearKind};
             let ranges = CLEAR_RANGES

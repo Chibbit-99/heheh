@@ -136,6 +136,28 @@ small { display: block; color: var(--sc-text-muted); }
   min-width: auto;
 }
 
+.site-appearance-editor {
+    display: grid;
+    justify-items: start;
+}
+.site-appearance-editor select,
+.site-appearance-editor textarea {
+    color: inherit;
+    background: var(--sc-field);
+    border: 1px solid var(--sc-border);
+    border-radius: var(--sc-radius-md);
+    padding: 8px 12px;
+}
+.site-appearance-editor textarea {
+    width: 100%;
+    resize: vertical;
+}
+.site-appearance-actions {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    gap: 8px;
+}
 
 .page nav[aria-label="Reading List filters"] {
     width: auto;

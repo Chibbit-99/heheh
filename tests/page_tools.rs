@@ -76,6 +76,14 @@ fn parses_print_ranges_validates_choices_and_prepares_pdf() {
             ranges: None
         })
     );
+    assert_eq!(
+        print_plan(Some(&choice), &[], "A/\tB\nC.pdf", 4),
+        Ok(PrintPlan::Pdf {
+            file_name: "A B C.pdf".into(),
+            landscape: false,
+            ranges: None
+        })
+    );
     choice.copies = 0;
     assert!(print_plan(Some(&choice), &[], "A/B.pdf", 4).is_err());
 }

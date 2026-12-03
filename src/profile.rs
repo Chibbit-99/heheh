@@ -9,6 +9,7 @@ use serde::{Deserialize, Serialize};
 
 use crate::native_theme::Theme;
 use crate::navigation::{NEW_TAB, SEARCH_ENGINES, is_web, openable, valid_search_template};
+use crate::sidebar_sites::{MAX_SIDEBAR_SITES, SidebarSite};
 
 const MAX_HISTORY: usize = 10_000;
 const MAX_TABS: usize = 200;
@@ -21,11 +22,13 @@ pub struct Settings {
     pub theme: Theme,
     pub vertical_tabs: bool,
     pub sidebar_collapsed: bool,
+    pub sidebar_sites: Vec<SidebarSite>,
     pub bookmarks_bar: bool,
     pub restore_session: bool,
     pub strip_tracking: bool,
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
+    pub site_appearance: crate::site_tweaks::SiteAppearance,
 }
 
 impl Default for Settings {
@@ -36,6 +39,7 @@ impl Default for Settings {
             theme: Theme::System,
             vertical_tabs: true,
             sidebar_collapsed: false,
+            sidebar_sites: Vec::new(),
             bookmarks_bar: true,
             restore_session: true,
             strip_tracking: true,
@@ -44,6 +48,7 @@ impl Default for Settings {
                 ..Default::default()
             },
             global_privacy_control: true,
+            site_appearance: Default::default(),
         }
     }
 }
@@ -420,9 +425,15 @@ impl Data {
     }
 
     fn validate(&mut self) {
+        let mut seen_sites = std::collections::HashSet::new();
+        self.settings
+            .sidebar_sites
+            .retain(|site| site.is_valid() && seen_sites.insert(site.url.clone()));
+        self.settings.sidebar_sites.truncate(MAX_SIDEBAR_SITES);
         if !valid_search_template(&self.settings.search_template) {
             self.settings.search_template = Settings::default().search_template;
         }
+        self.settings.site_appearance.validate();
         self.bookmarks.retain(|bookmark| is_web(&bookmark.url));
         self.hydrate_bookmarks();
         self.sync_bookmarks();

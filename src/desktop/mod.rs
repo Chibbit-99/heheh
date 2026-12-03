@@ -5,9 +5,12 @@ mod client;
 mod downloads;
 mod file_actions;
 mod pages;
+mod print_dialog;
 mod qr_actions;
 mod reader_actions;
 mod reading_page;
+mod sidebar_sites;
+mod site_appearance;
 mod tab_utility_actions;
 mod vertical_tabs;
 
@@ -68,6 +71,7 @@ enum Command {
     WorkspaceByIndex(usize),
     CloseTab(Option<TabId>),
     TabUtility(tab_utility_actions::Action),
+    SidebarSites(sidebar_sites::Action),
     Activate(TabId),
     Reopen,
     NextTab(i32),
@@ -115,6 +119,7 @@ enum Command {
     Menu,
     DevTools,
     Print,
+    PrintDialog(print_dialog::Action),
     OpenFile,
     SaveHtml,
     ShareQr,
@@ -155,6 +160,7 @@ struct WindowState {
     autofill: Option<Autofill>,
     find_query: String,
     find_match_case: bool,
+    print_dialog: Option<print_dialog::Dialog>,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -377,6 +383,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         autofill: None,
         find_query: String::new(),
         find_match_case: false,
+        print_dialog: None,
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -519,11 +526,17 @@ wrap_window_delegate! {
             Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height }
         }
 
-        fn on_window_bounds_changed(&self, native: Option<&mut Window>, _bounds: Option<&Rect>) {
+        fn on_window_bounds_changed(&self, native: Option<&mut Window>, bounds: Option<&Rect>) {
             let Some(native) = native else { return };
             set_drag_area(native);
-            if let Some(state) = state(self.id) && let Some(chrome) = active_chrome(&state) {
-                chrome.layout_suggestions();
+            if let Some(state) = state(self.id) {
+                if let Some(chrome) = active_chrome(&state) {
+                    chrome.layout_suggestions();
+                    chrome.fit_site_panel(native.size().width);
+                }
+                if let Some(bounds) = bounds {
+                    print_dialog::resize(&state, bounds);
+                }
             }
         }
 
@@ -553,6 +566,7 @@ wrap_window_delegate! {
             refresh_theme(&state);
             show_tabs(&state);
             refresh_bookmarks(&state);
+            sidebar_sites::refresh(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
@@ -847,6 +861,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
     );
     chrome.tabs(id, &labels, vertical, collapsed, &workspaces, workspace);
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
+        chrome.fit_site_panel(native.size().width);
         let name = if private {
             "scTerra · Private"
         } else {
@@ -1447,6 +1462,7 @@ fn refresh_profile_chrome(profile: &SharedProfile) {
         refresh_theme(&window);
         refresh(&window, false);
         refresh_bookmarks(&window);
+        sidebar_sites::refresh(&window);
     }
 }
 
@@ -1524,6 +1540,10 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
     }
     if section == "clear-data" {
         clear_data::apply(window, id, route);
+        return;
+    }
+    if section == "site-appearance" {
+        site_appearance::change(window, id, route);
         return;
     }
     if section == "reading" {
@@ -1661,6 +1681,7 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
+        Command::SidebarSites(action) => sidebar_sites::run(&window, action),
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::EditWorkspace(target) => {
@@ -2104,6 +2125,7 @@ fn dispatch(id: WindowId, command: Command) {
         Command::ToggleReader => reader_actions::toggle(&window),
         Command::ReaderArticle(tab, article) => reader_actions::show(&window, tab, article),
         Command::ShareQr => qr_actions::open(&window),
+        Command::PrintDialog(action) => print_dialog::run(&window, action),
         Command::Print => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
                 host.print();
@@ -2136,6 +2158,10 @@ const MENU: &[(&str, Command)] = &[
     ("Move tab later", Command::MoveTab(1)),
     ("Split view", Command::Split),
     ("Find in page", Command::StartFind),
+    (
+        "Add this page to the sidebar",
+        Command::SidebarSites(sidebar_sites::Action::AddCurrent),
+    ),
     ("History", Command::Page("sc://history/")),
     ("Archived tabs", Command::Page("sc://archive/")),
     ("Bookmarks", Command::Page("sc://bookmarks/")),
@@ -2148,6 +2174,10 @@ const MENU: &[(&str, Command)] = &[
     ("Save page as HTML", Command::SaveHtml),
     ("Reader view", Command::ToggleReader),
     ("Print", Command::Print),
+    (
+        "Print preview",
+        Command::PrintDialog(print_dialog::Action::Open),
+    ),
     ("QR code for this page", Command::ShareQr),
     ("View page source", Command::ViewSource),
     ("Developer tools", Command::DevTools),

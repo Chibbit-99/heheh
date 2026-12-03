@@ -3,6 +3,9 @@
 use serde_json::Value;
 use url::Url;
 
+mod settings;
+pub use settings::{SiteAppearance, typed_site};
+
 pub const MAX_TWEAKED_SITES: usize = 500;
 pub const MAX_HIDDEN_PER_SITE: usize = 100;
 pub const MAX_SITE_CSS: usize = 20_000;

@@ -8,6 +8,7 @@ use std::{
 
 use cef::*;
 
+use super::sidebar_sites::SidebarSites;
 use super::vertical_tabs::SidebarView;
 
 use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
@@ -26,6 +27,7 @@ pub struct Chrome {
     dark: Cell<Option<bool>>,
     pub root: Panel,
     pub pages: Panel,
+    pub(super) sidebar_sites: SidebarSites,
     pub address: Textfield,
     pub find: Textfield,
     find_bar: Panel,
@@ -132,6 +134,7 @@ impl Chrome {
         side.set_to_fill_layout();
         side.set_background_color(SURFACE);
         let (pages, _) = panel(true, 1, 0);
+        let sidebar_sites = SidebarSites::new(id);
 
         let find_bar = panel_create(Some(&mut PanelSize::new(Size {
             width: 0,
@@ -172,6 +175,8 @@ impl Chrome {
 
         add(&body, View::from(&side));
         add(&body, View::from(&pages));
+        add(&body, View::from(&sidebar_sites.panel));
+        add(&body, View::from(&sidebar_sites.rail));
         flex(&body_layout, View::from(&pages), 1);
         for child in [&top, &toolbar, &bookmarks, &find_bar, &body] {
             add(&root, View::from(child));
@@ -182,6 +187,7 @@ impl Chrome {
             dark: Cell::new(None),
             root,
             pages,
+            sidebar_sites,
             address,
             find,
             find_bar,
@@ -229,6 +235,7 @@ impl Chrome {
             window.set_theme_color(id as i32, value);
         }
         window.theme_changed();
+        self.sidebar_sites.theme(dark);
         for panel in [
             &self.root,
             &self.top,
@@ -545,7 +552,17 @@ impl Chrome {
 
     pub fn show_toolbar(&self, visible: bool) {
         self.toolbar.set_visible(i32::from(visible));
+        self.sidebar_sites.set_hidden(!visible);
         self.root.layout();
+    }
+
+    pub(super) fn fit_site_panel(&self, window_width: i32) {
+        let tab_width = if self.side.is_visible() != 0 {
+            self.sidebar_width.load(Ordering::Relaxed)
+        } else {
+            0
+        };
+        self.sidebar_sites.fit(window_width, tab_width);
     }
 }
 
@@ -584,7 +601,7 @@ pub fn flex(layout: &BoxLayout, mut view: View, weight: i32) {
     layout.set_flex_for_view(Some(&mut view), weight);
 }
 
-fn button(id: WindowId, title: &str, tooltip: &str, action: Command) -> LabelButton {
+pub(super) fn button(id: WindowId, title: &str, tooltip: &str, action: Command) -> LabelButton {
     let button = label_button_create(
         Some(&mut ButtonAction::new(id, action)),
         Some(&CefString::from(title)),
