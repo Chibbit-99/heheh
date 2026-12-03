@@ -182,12 +182,74 @@ fn sidebar_x11_fields<const N: usize>(args: &[&str], keys: [&str; N]) -> Option<
     Some(values)
 }
 
+fn sidebar_send_mouse(args: &[&str]) -> bool {
+    Command::new("xdotool")
+        .args(args)
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()
+        .is_some_and(|status| status.success())
+}
+
+fn sidebar_web_control(
+    geometry: &serde_json::Value,
+    root: [i64; 4],
+    window: &str,
+    loads: &FixtureLoads,
+    pointer_matches: impl Fn(i64, i64) -> Option<(bool, bool)>,
+) -> Option<&'static str> {
+    let web = &geometry["active_web"];
+    let bounds = sidebar_probe_rect(&web["from_screen"])?;
+    if !web["drawn"].as_bool()? || !sidebar_probe_contains(root, bounds) {
+        return None;
+    }
+    let [x, y, width, height] = bounds;
+    let center_x = x.checked_add(width / 2)?;
+    let center_y = y.checked_add(height / 2)?;
+    let x = center_x.to_string();
+    let y = center_y.to_string();
+    let mouse = mouse_click(window, &x, &y);
+    if !sidebar_send_mouse(&mouse[..5]) {
+        return None;
+    }
+    let (position_matches, top_level_matches) = pointer_matches(center_x, center_y)?;
+    eprintln!(
+        "sidebar fixture web positive control: x11_position_matches={position_matches} x11_top_level_matches={top_level_matches}",
+    );
+    if !position_matches {
+        return None;
+    }
+    let baseline_press = loads.web_control_pointer_down.load(Ordering::Relaxed);
+    let baseline_click = loads.web_control_click.load(Ordering::Relaxed);
+    if !sidebar_send_mouse(&mouse[5..]) {
+        return None;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if loads.web_control_click.load(Ordering::Relaxed) > baseline_click {
+            return Some("trusted_web_click");
+        }
+        if Instant::now() >= deadline {
+            return Some(
+                if loads.web_control_pointer_down.load(Ordering::Relaxed) > baseline_press {
+                    "trusted_web_pointerdown_only"
+                } else {
+                    "no_new_web_receipt_inconclusive"
+                },
+            );
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
+}
+
 fn sidebar_reload_control(
     directory: &Path,
     window: &str,
     home: &str,
     failed_x: &str,
     failed_y: &str,
+    loads: &FixtureLoads,
 ) -> Option<bool> {
     let geometry = sidebar_probe_geometry(directory)?;
     eprintln!("sidebar fixture settled geometry: {geometry}");
@@ -231,17 +293,22 @@ fn sidebar_reload_control(
             .map(|bounds| sidebar_probe_contains(bounds, original_pointer))
     };
     let pointer_matches = |relative_x: i64, relative_y: i64| {
-        let [actual_x, actual_y, actual_screen] =
-            sidebar_x11_fields(&["getmouselocation", "--shell"], ["X", "Y", "SCREEN"])?;
-        Some(
+        let [actual_x, actual_y, actual_screen, pointer_window] = sidebar_x11_fields(
+            &["getmouselocation", "--shell"],
+            ["X", "Y", "SCREEN", "WINDOW"],
+        )?;
+        Some((
             actual_screen == screen
                 && actual_x == origin_x.checked_add(relative_x)?
                 && actual_y == origin_y.checked_add(relative_y)?,
-        )
+            pointer_window == window_id,
+        ))
     };
+    let original_x11 = pointer_matches(original_pointer[0], original_pointer[1]);
     eprintln!(
-        "sidebar fixture measured original point: x11_pointer_matches={:?} inside_rail_first={:?} inside_active_web={:?}",
-        pointer_matches(original_pointer[0], original_pointer[1]),
+        "sidebar fixture measured original point: x11_pointer_matches={:?} x11_top_level_matches={:?} inside_rail_first={:?} inside_active_web={:?}",
+        original_x11.map(|(point, _)| point),
+        original_x11.map(|(_, top_level)| top_level),
         covers_original_pointer("rail_first"),
         covers_original_pointer("active_web"),
     );
@@ -260,18 +327,9 @@ fn sidebar_reload_control(
     };
     let baseline = visits()?;
     let mouse = mouse_click(window, &x, &y);
-    let send_mouse = |args: &[&str]| {
-        Command::new("xdotool")
-            .args(args)
-            .stdout(Stdio::null())
-            .stderr(Stdio::null())
-            .status()
-            .ok()
-            .is_some_and(|status| status.success())
-    };
     // As in the original click, use window-relative movement and an XTEST
     // click with no --window override. Verify the position before clicking.
-    if !send_mouse(&mouse[..5]) || pointer_matches(center_x, center_y) != Some(true) {
+    if !sidebar_send_mouse(&mouse[..5]) || !pointer_matches(center_x, center_y)?.0 {
         return None;
     }
     // Observe the native display states without holding a button or changing
@@ -284,19 +342,32 @@ fn sidebar_reload_control(
         "sidebar fixture native button states: rail_after_sidebar_click={:?} reload_before_control_click={reload_state:?}",
         geometry["rail_first"]["button_state"].as_str(),
     );
-    if pointer_matches(center_x, center_y) != Some(true) || !send_mouse(&mouse[5..]) {
+    if !pointer_matches(center_x, center_y)?.0 || !sidebar_send_mouse(&mouse[5..]) {
         return None;
     }
     let deadline = Instant::now() + Duration::from_secs(3);
-    loop {
+    let reloaded = loop {
         if visits().is_some_and(|count| count > baseline) {
-            return Some(true);
+            break true;
         }
         if Instant::now() >= deadline {
-            return Some(false);
+            break false;
         }
         thread::sleep(Duration::from_millis(40));
+    };
+    if !reloaded {
+        let web_control = read_profile(directory).and_then(|profile| {
+            let [session] = profile.windows.as_slice() else {
+                return None;
+            };
+            if session.tabs.get(session.active)?.url != home {
+                return None;
+            }
+            sidebar_web_control(&geometry, root, window, loads, pointer_matches)
+        });
+        eprintln!("sidebar fixture web positive control: fresh_receipt={web_control:?}");
     }
+    Some(reloaded)
 }
 
 fn enter(address: &str) {
@@ -341,6 +412,17 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
                                 navigator.sendBeacon('/__smoke_sidebar_pointer?' + name);
                             }
                         }, {capture: true, once: true});
+                        const onInertCenter = event => {
+                            if (event.isTrusted && event.button === 0
+                                && Math.abs(event.clientX - innerWidth / 2) <= 8
+                                && Math.abs(event.clientY - innerHeight / 2) <= 8
+                                && event.target instanceof Element
+                                && !event.target.closest('a, button, input, select, textarea, [contenteditable]')) {
+                                navigator.sendBeacon('/__smoke_sidebar_pointer?web_control_' + name);
+                                document.removeEventListener(name, onInertCenter, true);
+                            }
+                        };
+                        document.addEventListener(name, onInertCenter, true);
                     }
                 </script>"#
             } else {
@@ -360,6 +442,8 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
 struct FixtureLoads {
     home_pointer_down: AtomicBool,
     home_click: AtomicBool,
+    web_control_pointer_down: AtomicUsize,
+    web_control_click: AtomicUsize,
     article_requested: AtomicUsize,
     article_response_written: AtomicUsize,
     other_study_requested: AtomicUsize,
@@ -426,8 +510,20 @@ fn serve(
         ("POST", "/__smoke_sidebar_pointer?click") => Some(&loads.home_click),
         _ => None,
     };
+    let control_receipt = match (method, path) {
+        ("POST", "/__smoke_sidebar_pointer?web_control_pointerdown") => {
+            Some(&loads.web_control_pointer_down)
+        }
+        ("POST", "/__smoke_sidebar_pointer?web_control_click") => Some(&loads.web_control_click),
+        _ => None,
+    };
     if let Some(receipt) = browser_receipt {
         receipt.store(true, Ordering::Relaxed);
+    }
+    if let Some(receipt) = control_receipt {
+        receipt.fetch_add(1, Ordering::Relaxed);
+    }
+    if browser_receipt.is_some() || control_receipt.is_some() {
         return stream.write_all(
             b"HTTP/1.1 204 No Content\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
@@ -578,6 +674,7 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             &home,
             &site_button_x,
             site_button_y,
+            &fixture_loads,
         );
         eprintln!("sidebar fixture native reload control: fresh_home_visit={control:?}");
     }
