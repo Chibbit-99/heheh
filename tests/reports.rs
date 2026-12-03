@@ -196,6 +196,7 @@ fn preserves_report_revisions_and_continuations() {
             .collect::<Vec<_>>(),
         ["Buses", "Buses, in brief", "Buses"]
     );
+    assert_eq!(report_versions(&turns, "Buses, in brief").len(), 3);
     assert_eq!(report_versions(&turns, "Trains").len(), 1);
     let head = "Notes.\n\n```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"par";
     let rest = "agraph\",\"text\":\"Two\"}]}\n```";
@@ -308,6 +309,16 @@ fn compares_drafts_and_displays_presets() {
     );
     assert_eq!(change_counts(&diff.changes).added, 2);
     assert_eq!(change_counts(&diff.changes).removed, 1);
+    assert_eq!(
+        diff.blocks
+            .iter()
+            .map(|block| match block {
+                ReportBlock::Paragraph { text } => text.as_str(),
+                _ => panic!("expected paragraph"),
+            })
+            .collect::<Vec<_>>(),
+        ["a", "b", "B", "c", "d"]
+    );
     let study = preset_by_id("study").unwrap();
     assert_eq!(
         shown_preset_message(&preset_prompt(study, "Study notes: Slide 1", false)).as_deref(),
