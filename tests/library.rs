@@ -400,3 +400,76 @@ fn imports_firefox_default_profile_and_preserves_folders() {
     assert_eq!(imported.history[0].last_ms, 1_577_836_800_000);
     assert_eq!(imported.history.len(), 1);
 }
+
+#[test]
+fn downloads_list_newest_first_and_clears_only_finished() {
+    let mut downloads = Downloads::default();
+    let entry = |id: &str, started_at: u64, state: DownloadState| DownloadInfo {
+        id: id.into(),
+        url: "https://a.dev/f.zip".into(),
+        filename: "f.zip".into(),
+        path: "/tmp/f.zip".into(),
+        received_bytes: 1,
+        total_bytes: 2,
+        state,
+        started_at,
+        speed: None,
+        open_when_done: false,
+    };
+    downloads.save(entry("old", 1, DownloadState::Progressing));
+    downloads.save(entry("new", 3, DownloadState::Completed));
+    downloads.save(entry("mid", 2, DownloadState::Paused));
+    // Newest first, like ORDER BY started_at DESC.
+    assert_eq!(
+        downloads
+            .list()
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        ["new", "mid", "old"]
+    );
+    // Saving the same id replaces it.
+    downloads.save(entry("old", 4, DownloadState::Completed));
+    assert_eq!(downloads.list().len(), 3);
+    assert_eq!(downloads.list()[0].id, "old");
+    downloads.clear_finished();
+    assert_eq!(
+        downloads
+            .list()
+            .iter()
+            .map(|item| item.id.as_str())
+            .collect::<Vec<_>>(),
+        ["mid"]
+    );
+    downloads.remove("mid");
+    assert!(downloads.list().is_empty());
+    // Unfinished downloads become interrupted on the next start.
+    downloads.save(entry("x", 1, DownloadState::Progressing));
+    downloads.mark_interrupted();
+    assert_eq!(downloads.list()[0].state, DownloadState::Interrupted);
+}
+
+#[test]
+fn permissions_list_is_sorted_by_origin_and_permission() {
+    let mut store = scterra::privacy::permissions::PermissionStore::default();
+    assert_eq!(store.get("https://a.dev", "camera"), None);
+    store.set("https://b.dev", "microphone", true);
+    store.set("https://a.dev", "camera", false);
+    store.set("https://a.dev", "clipboard", true);
+    assert_eq!(store.get("https://a.dev", "camera"), Some(false));
+    let listed = store.list();
+    assert_eq!(
+        listed
+            .iter()
+            .map(|entry| (entry.origin.as_str(), entry.permission.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("https://a.dev", "camera"),
+            ("https://a.dev", "clipboard"),
+            ("https://b.dev", "microphone"),
+        ]
+    );
+    store.revoke("https://a.dev", "camera");
+    assert_eq!(store.get("https://a.dev", "camera"), None);
+    assert_eq!(store.list().len(), 2);
+}

@@ -479,6 +479,47 @@ fn notification_list_limits_repeated_messages_and_retains_closed_tabs_history() 
 }
 
 #[test]
+fn notification_list_falls_back_to_site_and_rejects_non_web() {
+    let mut notifications = SiteNotifications::default();
+    // Empty title falls back to the site; non-web addresses are ignored.
+    assert!(!notifications.record("sc://newtab/", "Hi", "Body", None, false, 0));
+    assert!(notifications.all().next().is_none());
+    assert!(!notifications.record("https://example.test/", "   ", "Body", None, false, 1_000));
+    let one = notifications.all().next().unwrap();
+    assert_eq!(one.title, "example.test");
+    assert_eq!(one.body, "Body");
+    assert_eq!(one.origin, "https://example.test");
+    // Rate limit is per origin: ten tries in the same minute keep nine plus the first.
+    for _ in 0..10 {
+        notifications.record("https://example.test/", "T", "B", None, false, 2_000);
+    }
+    assert_eq!(notifications.unread(), 10);
+    // record() returns the hold flag, not success; the notification still lands.
+    let before = notifications.unread();
+    assert!(!notifications.record("https://other.test/", "T", "B", None, false, 2_000));
+    assert_eq!(notifications.unread(), before + 1);
+    // Label buckets: now, minutes, hours, days, held and long text.
+    let mut labelled = SiteNotifications::default();
+    labelled.record("https://example.test/", "Title", "", None, false, 0);
+    let item = labelled.all().next().unwrap();
+    assert_eq!(
+        notification_label(item, 20_000),
+        "example.test · Title (now)"
+    );
+    assert!(notification_label(item, 90 * 60_000).contains("(2 h)"));
+    assert!(notification_label(item, 3 * 86_400_000).contains("(3 d)"));
+    let long = "x".repeat(100);
+    let mut long_list = SiteNotifications::default();
+    long_list.record("https://example.test/", &long, "", None, true, 0);
+    let long_item = long_list.all().next().unwrap();
+    let label = notification_label(long_item, 0);
+    assert!(label.contains('…'));
+    assert!(label.contains(", held"));
+    long_list.clear();
+    assert!(long_list.all().next().is_none());
+}
+
+#[test]
 fn cookie_banner_labels_and_reload_limit() {
     use scterra::privacy::cookie_banners::{
         ConsentPressBudget, is_consent_frame, is_consent_page, is_reject_label,
