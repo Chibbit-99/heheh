@@ -91,3 +91,8 @@ pub mod ui_class_names;
 pub mod ui_field;
 pub mod ui_tooltip;
 pub mod vertical_bookmarks_view;
+
+pub mod bookmark_editor_view;
+pub mod focus_page_view;
+pub mod presentation_view;
+pub mod ui_menu;
