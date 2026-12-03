@@ -331,12 +331,12 @@ pub(super) fn archive_page(route: &Url, data: &Data, private: bool) -> String {
     body
 }
 
-fn sidebar_tab(params: Option<&mut ContextMenuParams>) -> Option<TabId> {
+fn sidebar_target(params: Option<&ContextMenuParams>, prefix: &str) -> Option<u64> {
     let link = Url::parse(&CefString::from(&params?.link_url()).to_string()).ok()?;
     if link.scheme() != "https" || link.host_str() != Some(super::vertical_tabs::ACTION_HOST) {
         return None;
     }
-    link.path().strip_prefix("/activate/")?.parse().ok()
+    link.path().strip_prefix(prefix)?.parse().ok()
 }
 
 wrap_context_menu_handler! {
@@ -346,7 +346,12 @@ wrap_context_menu_handler! {
         fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
             let Some(model) = model else { return };
             model.clear();
-            let (Some(id), Some(window)) = (sidebar_tab(params), state(self.window)) else { return };
+            if let Some(id) = sidebar_target(params.as_deref(), "/workspace/") {
+                use super::vertical_tabs::WorkspaceEditor;
+                enqueue(self.window, Command::EditWorkspace(Some(WorkspaceEditor::Existing(id))));
+                return;
+            }
+            let (Some(id), Some(window)) = (sidebar_target(params.as_deref(), "/activate/"), state(self.window)) else { return };
             model.add_item(CLOSE, Some(&CefString::from("Close tab")));
             model.add_separator();
             if let Some(snooze) = model.add_sub_menu(SNOOZE, Some(&CefString::from("Snooze tab"))) {
@@ -364,7 +369,7 @@ wrap_context_menu_handler! {
         }
 
         fn on_context_menu_command(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command: i32, _flags: EventFlags) -> i32 {
-            let Some(id) = sidebar_tab(params) else { return 0 };
+            let Some(id) = sidebar_target(params.as_deref(), "/activate/") else { return 0 };
             let action = match command {
                 CLOSE => Command::CloseTab(Some(id)),
                 ARCHIVE => Command::TabUtility(Action::Archive(id)),

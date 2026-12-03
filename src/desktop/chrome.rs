@@ -266,7 +266,7 @@ impl Chrome {
             let collapsed = collapsed
                 && !sidebar
                     .as_ref()
-                    .is_some_and(|sidebar| sidebar.editing.get());
+                    .is_some_and(|sidebar| sidebar.editing.get().is_some());
             self.sidebar_width.store(
                 if collapsed { 48 } else { SIDEBAR_WIDTH },
                 Ordering::Relaxed,
@@ -348,9 +348,23 @@ impl Chrome {
         self.root.layout();
     }
 
-    pub fn set_workspace_editor(&self, open: bool) {
+    pub(super) fn workspace_editor(&self) -> Option<super::vertical_tabs::WorkspaceEditor> {
+        self.sidebar.borrow().as_ref()?.editing.get()
+    }
+
+    pub(super) fn show_workspace_name_error(&self) {
         if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.editing.set(open);
+            sidebar.invalid_workspace_name.set(true);
+        }
+    }
+
+    pub(super) fn set_workspace_editor(
+        &self,
+        target: Option<super::vertical_tabs::WorkspaceEditor>,
+    ) {
+        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+            sidebar.editing.set(target);
+            sidebar.invalid_workspace_name.set(false);
         }
     }
 

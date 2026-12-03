@@ -12,10 +12,17 @@ use super::{Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue,
 
 pub(super) const ACTION_HOST: &str = "sc-sidebar.invalid";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum WorkspaceEditor {
+    New,
+    Existing(u64),
+}
+
 pub struct SidebarView {
     pub view: BrowserView,
     markup: RefCell<String>,
-    pub editing: Cell<bool>,
+    pub(super) editing: Cell<Option<WorkspaceEditor>>,
+    pub(super) invalid_workspace_name: Cell<bool>,
 }
 
 impl SidebarView {
@@ -40,7 +47,8 @@ impl SidebarView {
         Some(Self {
             view,
             markup: RefCell::new(String::new()),
-            editing: Cell::new(false),
+            editing: Cell::new(None),
+            invalid_workspace_name: Cell::new(false),
         })
     }
 
@@ -59,6 +67,7 @@ impl SidebarView {
             workspaces,
             active,
             self.editing.get(),
+            self.invalid_workspace_name.get(),
         );
         if *self.markup.borrow() == markup {
             return;
@@ -82,7 +91,7 @@ impl SidebarView {
             return;
         };
         let script = CefString::from(format!(
-            "{{ const previous = document.getElementById('workspace-name'); const draft = previous?.value ?? ''; const focused = document.activeElement === previous; document.body.innerHTML={html}; const editor = document.getElementById('workspace-name'); if (editor) {{ editor.value = draft; if (!previous || focused) editor.focus(); }} }}"
+            "{{ const previous = document.getElementById('workspace-name'); const draft = previous?.value; const target = previous?.form?.action; const focused = document.activeElement === previous; document.body.innerHTML={html}; const editor = document.getElementById('workspace-name'); if (editor) {{ if (draft !== undefined && target === editor.form.action) {{ editor.value = draft; if (focused) editor.focus(); }} else {{ editor.focus(); editor.select(); }} }} }}"
         ).as_str());
         frame.execute_java_script(Some(&script), None, 0);
     }
@@ -114,7 +123,8 @@ fn markup(
     dark: bool,
     workspaces: &[Workspace],
     active: u64,
-    editing: bool,
+    editing: Option<WorkspaceEditor>,
+    invalid_name: bool,
 ) -> String {
     let theme = if dark { "dark" } else { "light" };
     let state = if collapsed { " collapsed" } else { "" };
@@ -160,10 +170,38 @@ fn markup(
         "<a class=\"new-tab\" href=\"https://{ACTION_HOST}/new\" aria-label=\"New tab\" title=\"New tab\">{}<span class=\"title\">New tab</span></a></div>",
         icon(PLUS)
     );
-    if editing {
+    let editor = editing.and_then(|editor| match editor {
+        WorkspaceEditor::New => Some((
+            "New workspace",
+            "Create",
+            "workspace-save".to_owned(),
+            "",
+            None,
+        )),
+        WorkspaceEditor::Existing(id) => {
+            let workspace = workspaces.iter().find(|workspace| workspace.id == id)?;
+            Some((
+                "Edit workspace",
+                "Save",
+                format!("workspace-save/{id}"),
+                workspace.name.as_str(),
+                (id != 0).then_some(id),
+            ))
+        }
+    });
+    if let Some((title, action, route, name, removable)) = editor {
+        let name = pages::escape(name);
+        let remove = removable.map_or_else(String::new, |id| {
+            format!(r#"<a class="workspace-remove" href="https://{ACTION_HOST}/workspace-remove/{id}">Remove</a>"#)
+        });
+        let error = if invalid_name {
+            r#"<small role="alert">Enter a valid, unique workspace name.</small>"#
+        } else {
+            ""
+        };
         let _ = write!(
             result,
-            "<form class=\"workspace-editor\" method=\"get\" action=\"https://{ACTION_HOST}/workspace-save\"><label for=\"workspace-name\">New workspace</label><input id=\"workspace-name\" name=\"name\" placeholder=\"Name\" maxlength=\"40\" required><div><a href=\"https://{ACTION_HOST}/workspace-cancel\">Cancel</a><button>Create</button></div></form>"
+            r#"<form role="dialog" aria-label="{title}" class="workspace-editor" method="get" action="https://{ACTION_HOST}/{route}"><label for="workspace-name">{title}</label><input id="workspace-name" name="name" placeholder="Name" value="{name}" maxlength="40" required>{error}<div>{remove}<a href="https://{ACTION_HOST}/workspace-cancel">Cancel</a><button>{action}</button></div></form>"#
         );
     }
     result.push_str(
@@ -211,6 +249,9 @@ wrap_browser_view_delegate! {
 wrap_client! {
     struct SidebarClient { window: WindowId }
     impl Client {
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(SidebarKeys::new(self.window))
+        }
         fn context_menu_handler(&self) -> Option<ContextMenuHandler> {
             Some(super::tab_utility_actions::SidebarContextMenu::new(self.window))
         }
@@ -222,6 +263,22 @@ wrap_client! {
         }
         fn request_handler(&self) -> Option<RequestHandler> {
             Some(SidebarActions::new(self.window))
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct SidebarKeys { window: WindowId }
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27)
+                && state(self.window).and_then(|window| active_chrome(&window)).is_some_and(|chrome| chrome.workspace_editor().is_some())
+            {
+                enqueue(self.window, Command::EditWorkspace(None));
+                return 1;
+            }
+            0
         }
     }
 }
@@ -268,9 +325,16 @@ wrap_request_handler! {
                 Some("search") => Some(Command::SearchTabs),
                 Some("collapse") => Some(Command::CollapseSidebar),
                 Some("workspace") => path.next().and_then(|id| id.parse().ok()).map(Command::SwitchWorkspace),
-                Some("workspace-new") => Some(Command::EditWorkspace(true)),
-                Some("workspace-cancel") => Some(Command::EditWorkspace(false)),
-                Some("workspace-save") => Some(Command::CreateWorkspace(pages::parameter(&route, "name"))),
+                Some("workspace-new") => Some(Command::EditWorkspace(Some(WorkspaceEditor::New))),
+                Some("workspace-cancel") => Some(Command::EditWorkspace(None)),
+                Some("workspace-save") => {
+                    let name = pages::parameter(&route, "name");
+                    match path.next() {
+                        Some(id) => id.parse().ok().map(|id| Command::RenameWorkspace(id, name)),
+                        None => Some(Command::CreateWorkspace(name)),
+                    }
+                }
+                Some("workspace-remove") => path.next().and_then(|id| id.parse().ok()).map(Command::RemoveWorkspace),
                 _ => None,
             };
             if let Some(command) = command {

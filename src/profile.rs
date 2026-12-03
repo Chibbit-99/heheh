@@ -306,16 +306,7 @@ impl Profile {
 
     pub fn create_workspace(&mut self, name: &str) -> Option<u64> {
         let name = name.trim();
-        if name.is_empty()
-            || name.chars().count() > 40
-            || name.chars().any(char::is_control)
-            || self.data.workspaces.len() >= 40
-            || self
-                .data
-                .workspaces
-                .iter()
-                .any(|workspace| workspace.name.eq_ignore_ascii_case(name))
-        {
+        if self.data.workspaces.len() >= 40 || !self.valid_workspace_name(name, None) {
             return None;
         }
         let id = self
@@ -332,6 +323,62 @@ impl Profile {
         });
         self.changed();
         Some(id)
+    }
+
+    pub fn rename_workspace(&mut self, id: u64, name: &str) -> bool {
+        let name = name.trim();
+        if !self.valid_workspace_name(name, Some(id)) {
+            return false;
+        }
+        let Some(workspace) = self
+            .data
+            .workspaces
+            .iter_mut()
+            .find(|workspace| workspace.id == id)
+        else {
+            return false;
+        };
+        if workspace.name != name {
+            workspace.name = name.into();
+            self.changed();
+        }
+        true
+    }
+
+    pub fn remove_workspace(&mut self, id: u64) -> bool {
+        if id == 0 {
+            return false;
+        }
+        let Some(index) = self
+            .data
+            .workspaces
+            .iter()
+            .position(|workspace| workspace.id == id)
+        else {
+            return false;
+        };
+        self.data.workspaces.remove(index);
+        for tab in self
+            .data
+            .windows
+            .iter_mut()
+            .flat_map(|session| &mut session.tabs)
+        {
+            if tab.workspace == id {
+                tab.workspace = 0;
+            }
+        }
+        self.changed();
+        true
+    }
+
+    fn valid_workspace_name(&self, name: &str, editing: Option<u64>) -> bool {
+        !name.is_empty()
+            && name.chars().count() <= 40
+            && !name.chars().any(char::is_control)
+            && !self.data.workspaces.iter().any(|workspace| {
+                Some(workspace.id) != editing && workspace.name.eq_ignore_ascii_case(name)
+            })
     }
 
     pub fn changed(&mut self) {

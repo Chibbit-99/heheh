@@ -60,8 +60,10 @@ enum Command {
     NewTab,
     CollapseSidebar,
     SearchTabs,
-    EditWorkspace(bool),
+    EditWorkspace(Option<vertical_tabs::WorkspaceEditor>),
     CreateWorkspace(String),
+    RenameWorkspace(u64, String),
+    RemoveWorkspace(u64),
     SwitchWorkspace(u64),
     WorkspaceByIndex(usize),
     CloseTab(Option<TabId>),
@@ -921,6 +923,16 @@ fn active_workspace(window: &BrowserWindow) -> u64 {
         .map_or(0, |tab| tab.saved.workspace)
 }
 
+fn workspace_tab(window: &WindowState, id: u64) -> Option<TabId> {
+    window.workspace_tabs.get(&id).copied().or_else(|| {
+        window
+            .tabs
+            .iter()
+            .find(|tab| tab.saved.workspace == id)
+            .map(|tab| tab.id)
+    })
+}
+
 fn switch_workspace(window: &BrowserWindow, id: u64) {
     let Some(candidate) = ({
         let state = window.borrow();
@@ -935,15 +947,7 @@ fn switch_workspace(window: &BrowserWindow, id: u64) {
                     .iter()
                     .any(|workspace| workspace.id == id)
             })
-            .map(|_| {
-                state.workspace_tabs.get(&id).copied().or_else(|| {
-                    state
-                        .tabs
-                        .iter()
-                        .find(|tab| tab.saved.workspace == id)
-                        .map(|tab| tab.id)
-                })
-            })
+            .map(|_| workspace_tab(&state, id))
     }) else {
         return;
     };
@@ -1424,24 +1428,70 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
     refresh_profile_chrome(&profile);
 }
 
-fn refresh_profile_chrome(profile: &SharedProfile) {
-    let windows = APP.with(|state| {
+fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
+    APP.with(|state| {
         state
             .borrow()
             .as_ref()
             .expect("application")
             .windows
             .values()
+            .filter(|window| Arc::ptr_eq(&window.borrow().profile, profile))
             .cloned()
-            .collect::<Vec<_>>()
-    });
-    for window in windows {
-        if Arc::ptr_eq(&window.borrow().profile, profile) {
-            refresh_theme(&window);
-            refresh(&window, false);
-            refresh_bookmarks(&window);
+            .collect()
+    })
+}
+
+fn refresh_profile_chrome(profile: &SharedProfile) {
+    for window in profile_windows(profile) {
+        refresh_theme(&window);
+        refresh(&window, false);
+        refresh_bookmarks(&window);
+    }
+}
+
+fn remove_workspace(window: &BrowserWindow, id: u64) {
+    let profile = window.borrow().profile.clone();
+    if !profile
+        .lock()
+        .is_ok_and(|mut profile| profile.remove_workspace(id))
+    {
+        return;
+    }
+
+    let windows = profile_windows(&profile);
+    let mut switch = Vec::new();
+    for window in &windows {
+        if let Some(chrome) = active_chrome(window)
+            && chrome.workspace_editor() == Some(vertical_tabs::WorkspaceEditor::Existing(id))
+        {
+            chrome.set_workspace_editor(None);
+        }
+
+        if active_workspace(window) == id {
+            let personal = workspace_tab(&window.borrow(), 0);
+            let personal = personal.unwrap_or_else(|| insert_tab(window, SavedTab::default()));
+            switch.push((window.clone(), personal));
+        }
+        let mut state = window.borrow_mut();
+        state.workspace_tabs.remove(&id);
+        for tab in &mut state.tabs {
+            if tab.saved.workspace == id {
+                tab.saved.workspace = 0;
+            }
+        }
+        for tab in &mut state.closed {
+            if tab.workspace == id {
+                tab.workspace = 0;
+            }
         }
     }
+
+    for (window, tab) in switch {
+        activate(&window, tab);
+    }
+    persist_sessions();
+    refresh_profile_chrome(&profile);
 }
 
 fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
@@ -1613,9 +1663,9 @@ fn dispatch(id: WindowId, command: Command) {
         Command::None => {}
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
-        Command::EditWorkspace(open) => {
+        Command::EditWorkspace(target) => {
             if let Some(chrome) = active_chrome(&window) {
-                chrome.set_workspace_editor(open);
+                chrome.set_workspace_editor(target);
             }
             refresh(&window, false);
         }
@@ -1628,12 +1678,34 @@ fn dispatch(id: WindowId, command: Command) {
             });
             if let Some(created) = created {
                 if let Some(chrome) = active_chrome(&window) {
-                    chrome.set_workspace_editor(false);
+                    chrome.set_workspace_editor(None);
                 }
                 switch_workspace(&window, created);
                 refresh_profile_chrome(&profile);
+            } else if let Some(chrome) = active_chrome(&window) {
+                chrome.show_workspace_name_error();
+                refresh(&window, false);
             }
         }
+        Command::RenameWorkspace(id, name) => {
+            let profile = window.borrow().profile.clone();
+            let renamed = profile.lock().is_ok_and(|mut profile| {
+                if !profile.rename_workspace(id, &name) {
+                    return false;
+                }
+                flush(&mut profile);
+                true
+            });
+            if let Some(chrome) = active_chrome(&window) {
+                if renamed {
+                    chrome.set_workspace_editor(None);
+                } else {
+                    chrome.show_workspace_name_error();
+                }
+            }
+            refresh_profile_chrome(&profile);
+        }
+        Command::RemoveWorkspace(id) => remove_workspace(&window, id),
         Command::SwitchWorkspace(workspace) => switch_workspace(&window, workspace),
         Command::WorkspaceByIndex(index) => {
             let profile = window.borrow().profile.clone();

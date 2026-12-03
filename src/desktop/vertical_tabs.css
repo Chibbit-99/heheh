@@ -71,3 +71,5 @@ body { display: block; height: 100vh; margin: 0; }
 .workspace-editor div { display: flex; justify-content: flex-end; align-items: center; gap: 9px; }
 .workspace-editor a { color: var(--sc-text-muted); text-decoration: none; }
 .workspace-editor button { cursor: pointer; }
+
+.workspace-editor .workspace-remove { margin-right: auto; }

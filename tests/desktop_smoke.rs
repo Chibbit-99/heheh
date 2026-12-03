@@ -99,6 +99,10 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
+        "/other-study" => (
+            "Other study smoke page",
+            "<p>Second window workspace text</p>".into(),
+        ),
         "/article" => (
             "Reader smoke article",
             format!(
@@ -282,6 +286,71 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+alt+2"]);
     expect_title(&window, "Study smoke page");
+
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "44",
+        &footer,
+        "click",
+        "3",
+    ]);
+    xdotool(&["key", "--delay", "160", "ctrl+a"]);
+    xdotool(&["type", "--delay", "20", "Learning"]);
+    xdotool(&["key", "Return"]);
+    wait_for("workspace renamed with its original ID", || {
+        read_profile(profile.path())?
+            .workspaces
+            .iter()
+            .any(|workspace| workspace.id == study && workspace.name == "Learning")
+            .then_some(())
+    });
+
+    xdotool(&["key", "ctrl+n"]);
+    let other_window = wait_for("second regular window", || window_with_title("^New tab"));
+    xdotool(&["windowfocus", &other_window, "key", "ctrl+alt+2"]);
+    let other_study = format!("{home}other-study");
+    enter(&other_study);
+    expect_title(&other_window, "Other study smoke page");
+
+    xdotool(&[
+        "windowfocus",
+        &window,
+        "mousemove",
+        "--window",
+        &window,
+        "44",
+        &footer,
+        "click",
+        "3",
+    ]);
+    xdotool(&["key", "--delay", "160", "Tab", "Return"]);
+    wait_for("workspace removed and tabs migrated across windows", || {
+        let saved = read_profile(profile.path())?;
+        let moved = |url: &str| {
+            saved.windows.iter().any(|window| {
+                window
+                    .tabs
+                    .iter()
+                    .any(|tab| tab.url == url && tab.workspace == 0)
+            })
+        };
+        (saved
+            .workspaces
+            .iter()
+            .all(|workspace| workspace.id != study)
+            && moved(&study_address)
+            && moved(&other_study))
+        .then_some(())
+    });
+    expect_title(&window, "Second smoke page");
+    expect_title(&other_window, "New tab");
+    xdotool(&["windowfocus", &other_window, "key", "ctrl+shift+w"]);
+    wait_for("second regular window closed", || {
+        (read_profile(profile.path())?.windows.len() == 1).then_some(())
+    });
+    xdotool(&["windowfocus", &window]);
     xdotool(&["key", "ctrl+alt+1"]);
     expect_title(&window, "Second smoke page");
 
