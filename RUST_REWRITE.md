@@ -271,7 +271,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `apps/desktop/src/renderer/src/shared/funFlags.ts` → [`src/fun_flags.rs`](src/fun_flags.rs) · [`tests/fun_flags.rs`](tests/fun_flags.rs) — in progress · Claimed by Dot (rust-site-font) · Daylight/disco accents and reduced-motion precedence tested; DOM, style and sound wiring pending.
 - [ ] `apps/desktop/src/renderer/src/shared/highlight.test.ts` → [`tests/code_highlight.rs`](tests/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Original tokenization fixtures run in Rust. Renderer parity remains separate.
 - [ ] `apps/desktop/src/renderer/src/shared/highlight.ts` → [`src/code_highlight.rs`](src/code_highlight.rs) — in progress · Claimed by Dot (rust-site-font) · Generic tokenizer ported and tested; the rendered code pane is not wired.
-- [ ] `apps/desktop/src/renderer/src/shared/markFound.ts` → [`src/mark_found.rs`](src/mark_found.rs) · [`tests/mark_found.rs`](tests/mark_found.rs) — in progress · Claimed by Dot (rust-site-font) · Search-result matching and bounded text ranges only; desktop integration excluded from this claim.
+- [ ] `apps/desktop/src/renderer/src/shared/markFound.ts` → [`src/mark_found.rs`](src/mark_found.rs) · [`tests/mark_found.rs`](tests/mark_found.rs) — in progress · Claimed by Dot (rust-site-font) · Result matching and safe UTF-16 text ranges ported; DOM wiring pending.
 - [ ] `apps/desktop/src/renderer/src/shared/pasteCleanly.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/pastedPicture.ts`
 - [ ] `apps/desktop/src/renderer/src/shared/speak.ts`
@@ -418,7 +418,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/index.ts` — shared scope
 - [ ] `packages/shared/src/ipc.ts` — shared scope
 - [ ] `packages/shared/src/library.ts` — shared scope
-- [ ] `packages/shared/src/memory.ts` → [`src/memory.rs`](src/memory.rs) · [`tests/memory.rs`](tests/memory.rs) — in progress · Claimed by Dot (rust-snooze) · Local memory note types and text transforms only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/memory.ts` → [`src/memory.rs`](src/memory.rs) · [`tests/memory.rs`](tests/memory.rs) — in progress · Claimed by Dot (rust-snooze) · User-authored note metadata and text-only formatting tested; no model or storage wiring.
 - [ ] `packages/shared/src/messageSearch.test.ts` — shared scope
 - [ ] `packages/shared/src/messageSearch.ts` — shared scope
 - [ ] `packages/shared/src/newtab.test.ts`
@@ -432,8 +432,8 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 - [ ] `packages/shared/src/paste.test.ts` → [`tests/paste.rs`](tests/paste.rs) — in progress · Claimed by Dot (rust-paste) · Original cases and additional malformed-entity checks run in Rust; desktop paste smoke is pending.
 - [ ] `packages/shared/src/paste.ts` → [`src/paste.rs`](src/paste.rs) — in progress · Claimed by Dot (rust-paste) · Shared paste cleanup and entity handling ported. Desktop message-box wiring pending.
 - [ ] `packages/shared/src/phase3.test.ts`
-- [ ] `packages/shared/src/print.test.ts` → [`tests/print.rs`](tests/print.rs) — in progress · Claimed by Dot (rust-paste) · Original pure print-range cases only; desktop integration excluded from this claim.
-- [ ] `packages/shared/src/print.ts` → [`src/print.rs`](src/print.rs) — in progress · Claimed by Dot (rust-paste) · Print range validation and page coverage only; desktop integration excluded from this claim.
+- [ ] `packages/shared/src/print.test.ts` → [`tests/print.rs`](tests/print.rs) — in progress · Claimed by Dot (rust-paste) · Original print range fixtures ported; no printer/file output tested.
+- [ ] `packages/shared/src/print.ts` → [`src/print.rs`](src/print.rs) — in progress · Claimed by Dot (rust-paste) · Page-choice validation and lazy sorted/deduplicated coverage tested; native printing pending.
 - [ ] `packages/shared/src/privacy.test.ts`
 - [ ] `packages/shared/src/privacy.ts` — shared scope
 - [ ] `packages/shared/src/projects.ts`
