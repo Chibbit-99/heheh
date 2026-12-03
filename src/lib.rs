@@ -54,3 +54,9 @@ pub mod named_profiles;
 pub mod settings_navigation;
 pub mod sync_model;
 pub mod tab_group_header;
+
+pub mod http_auth;
+pub mod settings_backup;
+pub mod spinner;
+pub mod update_screen;
+pub mod watch_chart;
