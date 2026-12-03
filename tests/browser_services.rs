@@ -5,14 +5,32 @@ use axum::{
     routing::any,
 };
 use scterra::{
-    assistant::google_translate::translate_with_google,
-    google_sign_in::{clean_runtime_user_agent, is_google_sign_in, request_headers},
-    link_check::{LinkState, check_links},
+    assistant::google_translate::{ENDPOINT, endpoint, translate_with_google},
+    google_sign_in::{
+        clean_runtime_user_agent, is_google_sign_in, is_google_sign_in_with_test_host,
+        request_headers,
+    },
+    link_check::{LinkState, apply_offline_safeguard, check_links, classify},
 };
 
 #[test]
 fn sign_in_hosts_and_store_headers_match_the_reference() {
     assert!(is_google_sign_in("https://accounts.google.com/signin"));
+    assert!(is_google_sign_in_with_test_host(
+        "http://signin.test/",
+        true,
+        Some("signin.test")
+    ));
+    assert!(!is_google_sign_in_with_test_host(
+        "https://accounts.google.com/",
+        true,
+        Some("signin.test")
+    ));
+    assert!(!is_google_sign_in_with_test_host(
+        "http://signin.test/",
+        false,
+        Some("signin.test")
+    ));
     assert!(is_google_sign_in(
         "https://accounts.youtube.com/accounts/CheckConnection"
     ));
@@ -70,6 +88,36 @@ fn sign_in_hosts_and_store_headers_match_the_reference() {
     assert!(headers.is_empty());
 }
 
+#[test]
+fn translation_endpoint_is_isolated_in_test_mode() {
+    assert_eq!(endpoint(false, Some("http://example.test")), ENDPOINT);
+    assert_eq!(endpoint(true, None), "http://127.0.0.1:9/translate?x=1");
+    assert_eq!(
+        endpoint(true, Some("http://localhost:5555")),
+        "http://localhost:5555/translate?x=1"
+    );
+}
+
+#[test]
+fn link_check_keeps_unreachable_sites_when_offline() {
+    let gone = classify("gone".into(), None, true);
+    assert_eq!(gone.state, LinkState::Dead);
+    let mut offline = vec![gone.clone(), classify("other".into(), None, true)];
+    apply_offline_safeguard(&mut offline);
+    assert!(offline.iter().all(|item| item.state == LinkState::Unknown));
+    let mut online = vec![gone, classify("answer".into(), Some(200), false)];
+    apply_offline_safeguard(&mut online);
+    assert_eq!(online[0].state, LinkState::Dead);
+    assert_eq!(
+        classify("refused".into(), None, false).state,
+        LinkState::Unknown
+    );
+    assert_eq!(
+        classify("removed".into(), Some(410), false).state,
+        LinkState::Dead
+    );
+}
+
 #[tokio::test]
 async fn link_check_and_translation_use_reference_http_behavior() {
     async fn handler(
@@ -85,6 +133,7 @@ async fn link_check_and_translation_use_reference_http_behavior() {
             "/fallback" => (StatusCode::OK, String::new()),
             "/missing" => (StatusCode::NOT_FOUND, String::new()),
             "/server-error" => (StatusCode::INTERNAL_SERVER_ERROR, String::new()),
+            "/bad-translation" => (StatusCode::OK, r#"["one"]"#.into()),
             "/translate" => {
                 assert_eq!(method, Method::POST);
                 assert!(query.unwrap().contains("tl=es"));
@@ -132,5 +181,34 @@ async fn link_check_and_translation_use_reference_http_behavior() {
     .await
     .unwrap();
     assert_eq!(translated, Some(vec!["hola mundo".into(), "gato".into()]));
+    let client = reqwest::Client::new();
+    assert_eq!(
+        translate_with_google(
+            &client,
+            &format!("{base}/bad-translation"),
+            &texts,
+            "Spanish"
+        )
+        .await
+        .unwrap(),
+        None
+    );
+    assert_eq!(
+        translate_with_google(&client, &format!("{base}/server-error"), &texts, "Spanish")
+            .await
+            .unwrap(),
+        None
+    );
+    assert_eq!(
+        translate_with_google(
+            &client,
+            &format!("{base}/translate"),
+            &texts,
+            "Not a language"
+        )
+        .await
+        .unwrap(),
+        None
+    );
     server.abort();
 }

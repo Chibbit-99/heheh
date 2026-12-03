@@ -102,8 +102,69 @@ fn launch(directory: &Path, address: Option<&str>) -> Browser {
     } else {
         command.arg("--disable-setuid-sandbox");
     }
+    if address.is_some() {
+        command.env("SCTERRA_SMOKE_SIDEBAR_GEOMETRY", "1");
+    }
     command.args(address);
     Browser(command.spawn().expect("launch the Rust browser"))
+}
+
+fn mouse_click<'a>(window: &'a str, x: &'a str, y: &'a str) -> [&'a str; 7] {
+    ["mousemove", "--window", window, x, y, "click", "1"]
+}
+
+fn sidebar_reload_control(directory: &Path, window: &str, home: &str) -> Option<bool> {
+    let file = std::fs::File::open(directory.join("sidebar-smoke-geometry.json")).ok()?;
+    let geometry: serde_json::Value = serde_json::from_reader(file.take(4096)).ok()?;
+    eprintln!("sidebar fixture startup geometry: {geometry}");
+
+    let reload = &geometry["reload"];
+    if (geometry["scale"].as_f64()? - 1.0).abs() > f64::EPSILON
+        || !geometry["verified_reload"].as_bool()?
+        || !reload["enabled"].as_bool()?
+        || !reload["visible"].as_bool()?
+        || !reload["drawn"].as_bool()?
+    {
+        return None;
+    }
+    let [x, y, width, height] = reload["position"].as_array()?.as_slice() else {
+        return None;
+    };
+    let width = width.as_i64()?;
+    let height = height.as_i64()?;
+    if width <= 0 || height <= 0 {
+        return None;
+    }
+    let x = x.as_i64()?.checked_add(width / 2)?.to_string();
+    let y = y.as_i64()?.checked_add(height / 2)?.to_string();
+    let visits = || {
+        read_profile(directory)?
+            .history
+            .iter()
+            .find(|visit| visit.url == home)
+            .map(|visit| visit.count)
+    };
+    let baseline = visits()?;
+    let click_sent = Command::new("xdotool")
+        .args(mouse_click(window, &x, &y))
+        .stdout(Stdio::null())
+        .stderr(Stdio::null())
+        .status()
+        .ok()?
+        .success();
+    if !click_sent {
+        return None;
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        if visits().is_some_and(|count| count > baseline) {
+            return Some(true);
+        }
+        if Instant::now() >= deadline {
+            return Some(false);
+        }
+        thread::sleep(Duration::from_millis(40));
+    }
 }
 
 fn enter(address: &str) {
@@ -352,15 +413,7 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let site_button_x = (saved.windows[0].size.unwrap()[0] - 22).to_string();
     let main_tabs = saved.windows[0].tabs.len();
     let press_site_button = || {
-        xdotool(&[
-            "mousemove",
-            "--window",
-            &window,
-            &site_button_x,
-            "66",
-            "click",
-            "1",
-        ]);
+        xdotool(&mouse_click(&window, &site_button_x, "66"));
     };
     press_site_button();
     let sidebar_request = sidebar_loads.recv_timeout(Duration::from_secs(10));
@@ -386,6 +439,8 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             saved_site(&sidebar_url),
             saved_site(&home),
         );
+        let control = sidebar_reload_control(profile.path(), &window, &home);
+        eprintln!("sidebar fixture native reload control: fresh_home_visit={control:?}");
     }
     sidebar_request.expect("sidebar site requested");
     expect_title(&window, "Rust browser smoke");

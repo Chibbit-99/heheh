@@ -1,15 +1,32 @@
 //! Request-header policy for Google sign-in and the Chrome Web Store.
 //! Browser request hooks must supply the original runtime user agent and referrer.
 
+use std::sync::LazyLock;
 use url::Url;
 
 use crate::navigation::SIGN_IN_HOSTS;
 
 pub fn is_google_sign_in(address: &str) -> bool {
+    let test_mode = std::env::var("SCB_E2E").is_ok_and(|value| !value.is_empty());
+    let test_host = std::env::var("SCB_SIGN_IN_HOST").ok();
+    is_google_sign_in_with_test_host(address, test_mode, test_host.as_deref())
+}
+
+/// The original substitutes one hostname when an end-to-end stand-in is configured.
+pub fn is_google_sign_in_with_test_host(
+    address: &str,
+    test_mode: bool,
+    test_host: Option<&str>,
+) -> bool {
     Url::parse(address)
         .ok()
         .and_then(|url| url.host_str().map(str::to_owned))
-        .is_some_and(|host| SIGN_IN_HOSTS.contains(&host.as_str()))
+        .is_some_and(
+            |host| match test_host.filter(|host| test_mode && !host.is_empty()) {
+                Some(test_host) => host == test_host,
+                None => SIGN_IN_HOSTS.contains(&host.as_str()),
+            },
+        )
 }
 
 fn is_web_store(address: &str) -> bool {
@@ -20,9 +37,11 @@ fn is_web_store(address: &str) -> bool {
 
 /// Remove scTerra product tokens while retaining the actual Chromium runtime identity.
 pub fn clean_runtime_user_agent(user_agent: &str) -> String {
-    let product = regex::Regex::new(r"(?i)\s(?:scTerra|scDelta|scBrowser|@scbrowser/desktop)/\S+")
-        .expect("static user-agent pattern");
-    product.replace_all(user_agent, "").into_owned()
+    static PRODUCT: LazyLock<regex::Regex> = LazyLock::new(|| {
+        regex::Regex::new(r"(?i)\s(?:scTerra|scDelta|scBrowser|@scbrowser/desktop)/\S+")
+            .expect("static user-agent pattern")
+    });
+    PRODUCT.replace_all(user_agent, "").into_owned()
 }
 
 /// Apply the original precedence: privacy signal, sign-in identity, then store brands.

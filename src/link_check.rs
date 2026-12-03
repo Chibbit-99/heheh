@@ -25,6 +25,26 @@ pub struct LinkCheck {
     pub status: Option<u16>,
 }
 
+/// Classify a response without treating transient failures as broken bookmarks.
+pub fn classify(url: String, status: Option<u16>, name_not_resolved: bool) -> LinkCheck {
+    let state = match status {
+        Some(404 | 410) => LinkState::Dead,
+        Some(status) if status < 500 => LinkState::Ok,
+        None if name_not_resolved => LinkState::Dead,
+        _ => LinkState::Unknown,
+    };
+    LinkCheck { url, state, status }
+}
+
+/// Multiple failures without any response may mean the device is offline.
+pub fn apply_offline_safeguard(results: &mut [LinkCheck]) {
+    if results.len() >= 2 && results.iter().all(|result| result.status.is_none()) {
+        for result in results {
+            result.state = LinkState::Unknown;
+        }
+    }
+}
+
 /// Uses a separate client without a cookie jar. Browser-session proxy integration is pending.
 pub async fn check_links(urls: &[String]) -> Result<Vec<LinkCheck>, reqwest::Error> {
     let client = Client::builder().build()?;
@@ -46,11 +66,7 @@ pub async fn check_links(urls: &[String]) -> Result<Vec<LinkCheck>, reqwest::Err
     .buffer_unordered(AT_ONCE)
     .collect()
     .await;
-    if results.len() >= 2 && results.iter().all(|result| result.status.is_none()) {
-        for result in &mut results {
-            result.state = LinkState::Unknown;
-        }
-    }
+    apply_offline_safeguard(&mut results);
     Ok(results)
 }
 
@@ -65,18 +81,7 @@ async fn check_one(client: &Client, url: String) -> LinkCheck {
     match response {
         Ok(response) => {
             let status = response.status().as_u16();
-            let state = if matches!(status, 404 | 410) {
-                LinkState::Dead
-            } else if status < 500 {
-                LinkState::Ok
-            } else {
-                LinkState::Unknown
-            };
-            LinkCheck {
-                url,
-                state,
-                status: Some(status),
-            }
+            classify(url, Some(status), false)
         }
         Err(error) => {
             let mut messages = String::new();
@@ -90,15 +95,7 @@ async fn check_one(client: &Client, url: String) -> LinkCheck {
                 || messages.contains("ENOTFOUND")
                 || messages.contains("Name or service not known")
                 || messages.contains("nodename nor servname provided");
-            LinkCheck {
-                url,
-                state: if gone {
-                    LinkState::Dead
-                } else {
-                    LinkState::Unknown
-                },
-                status: None,
-            }
+            classify(url, None, gone)
         }
     }
 }

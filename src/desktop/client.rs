@@ -418,8 +418,23 @@ wrap_resource_request_handler! {
             if self.block {
                 return ReturnValue::CANCEL;
             }
-            if self.signal && let Some(request) = request {
-                request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
+            if let Some(request) = request {
+                if self.signal {
+                    request.set_header_by_name(Some(&CefString::from("Sec-GPC")), Some(&CefString::from("1")), 1);
+                }
+                let address = CefString::from(&request.url()).to_string();
+                let referrer = CefString::from(&request.referrer_url()).to_string();
+                // Native CEF already exposes its real user agent to both scripts and requests.
+                // Only the Web Store's client-hint brand requires a request override.
+                let major = (api_version() / 100).to_string();
+                for (name, value) in scterra::google_sign_in::request_headers(
+                    Vec::new(), &address, &referrer,
+                    request.resource_type() == ResourceType::MAIN_FRAME, false, "", &major,
+                ) {
+                    if name == "sec-ch-ua" {
+                        request.set_header_by_name(Some(&CefString::from(name.as_str())), Some(&CefString::from(value.as_str())), 1);
+                    }
+                }
             }
             ReturnValue::CONTINUE
         }

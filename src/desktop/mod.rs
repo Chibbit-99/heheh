@@ -568,6 +568,10 @@ wrap_window_delegate! {
             refresh_bookmarks(&state);
             sidebar_sites::refresh(&state);
             window.show();
+            #[cfg(target_os = "linux")]
+            if self.id == 1 && std::env::var_os("SCTERRA_SMOKE_SIDEBAR_GEOMETRY").is_some() {
+                post_task(ThreadId::UI, Some(&mut SidebarSmokeGeometry::new(self.id)));
+            }
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
             }
@@ -594,6 +598,64 @@ wrap_window_delegate! {
             remove_window(self.id);
         }
     }
+}
+
+// Temporary draft-only observation for the isolated smoke process. This uses
+// the laid-out Views; it does not request layout or intercept any mouse events.
+#[cfg(target_os = "linux")]
+wrap_task! {
+    struct SidebarSmokeGeometry { window: WindowId }
+    impl Task {
+        fn execute(&self) {
+            let _ = sidebar_smoke_geometry(self.window);
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+fn sidebar_smoke_geometry(id: WindowId) -> Option<()> {
+    let snapshot = |view: View| {
+        let mut origin = Point { x: 0, y: 0 };
+        let has_position = view.convert_point_to_window(Some(&mut origin)) != 0;
+        let size = view.size();
+        serde_json::json!({
+            "position": has_position.then_some([origin.x, origin.y, size.width, size.height]),
+            "enabled": view.is_enabled() != 0,
+            "visible": view.is_visible() != 0,
+            "drawn": view.is_drawn() != 0,
+        })
+    };
+    let state = state(id)?;
+    let chrome = active_chrome(&state)?;
+    let native = state.borrow().window.clone()?;
+    // Chrome::new adds [top, toolbar, bookmarks, find_bar, body]; the toolbar
+    // starts with [back, forward, reload]. Verify the control glyph before use.
+    let toolbar = chrome.root.child_view_at(1)?.as_panel()?;
+    let reload = toolbar.child_view_at(2)?;
+    let reload_label = reload.as_button()?.as_label_button()?;
+    let verified_reload = matches!(
+        CefString::from(&reload_label.text()).to_string().as_str(),
+        "↻" | "×"
+    );
+    let body = chrome.root.child_view_at(4)?.as_panel()?;
+    let rail = &chrome.sidebar_sites.rail;
+    let geometry = serde_json::json!({
+        "scale": native.display().map(|display| display.device_scale_factor()),
+        "verified_reload": verified_reload,
+        "reload": snapshot(reload),
+        "rail_first": rail.child_view_at(0).map(snapshot),
+        "rail": snapshot(View::from(rail)),
+        "active_web": active_view(&state).map(|view| snapshot(View::from(&view))),
+        // Child indices in actual paint order: sidebar, pages, panel, rail.
+        "body_children": (0..4).map(|index| body.child_view_at(index).map(snapshot)).collect::<Vec<_>>(),
+    });
+    let directory = PathBuf::from(std::env::var_os("SCTERRA_DATA_DIR")?);
+    let file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("sidebar-smoke-geometry.json"))
+        .ok()?;
+    serde_json::to_writer(file, &geometry).ok()
 }
 
 fn set_drag_area(window: &Window) {
