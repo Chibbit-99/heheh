@@ -87,12 +87,19 @@ impl SiteNotifications {
 }
 
 fn clipped(value: &str) -> String {
-    value
+    // The original collapses whitespace then slices by UTF-16 code units;
+    // keep whole characters so surrogate pairs are never split.
+    let collapsed = value
         .split_whitespace()
         .collect::<Vec<_>>()
-        .join(" ")
+        .join(" ");
+    let mut length = 0;
+    collapsed
         .chars()
-        .take(MAX_NOTIFICATION_TEXT)
+        .take_while(|ch| {
+            length += ch.len_utf16();
+            length <= MAX_NOTIFICATION_TEXT
+        })
         .collect()
 }
 
@@ -112,8 +119,17 @@ pub fn notification_label(notification: &SiteNotification, now_ms: u64) -> Strin
     } else {
         format!("{}: {}", notification.title, notification.body)
     };
-    let short = if text.chars().count() > 60 {
-        format!("{}…", text.chars().take(59).collect::<String>())
+    // The original measures by UTF-16 code units; keep whole characters.
+    let short = if text.encode_utf16().count() > 60 {
+        let mut length = 0;
+        let truncated: String = text
+            .chars()
+            .take_while(|ch| {
+                length += ch.len_utf16();
+                length <= 59
+            })
+            .collect();
+        format!("{truncated}…")
     } else {
         text
     };

@@ -183,6 +183,75 @@ fn snooze_retries_without_a_window_and_wakes_oldest_first() {
 }
 
 #[test]
+fn snooze_limits_titles_and_host_wake() {
+    use crate::snooze::MAX_SNOOZED;
+    let mut store = SnoozedTabs::default();
+    // Titles are cut to 300 UTF-16 units without splitting a pair.
+    let long = "a".repeat(400);
+    store
+        .add(SnoozedTab {
+            id: "long".into(),
+            url: "https://example.test/".into(),
+            title: long,
+            container: None,
+            snoozed_at: 0,
+            wake_at: 9_000,
+            wake_host: Some("example.test".into()),
+            group: None,
+        })
+        .unwrap();
+    assert_eq!(store.list()[0].title.encode_utf16().count(), 300);
+    // Host wake matches the site without www. and stops when wake fails.
+    let mut waiting = SnoozedTabs::default();
+    waiting
+        .add(SnoozedTab {
+            id: "a".into(),
+            url: "https://example.test/a".into(),
+            title: "A".into(),
+            container: None,
+            snoozed_at: 0,
+            wake_at: 9_000,
+            wake_host: Some("example.test".into()),
+            group: None,
+        })
+        .unwrap();
+    assert_eq!(waiting.visited("sc://newtab/", |_| true), 0);
+    assert_eq!(waiting.visited("https://www.example.test/b", |_| false), 0);
+    assert_eq!(waiting.list().len(), 1);
+    assert_eq!(waiting.visited("https://www.example.test/b", |_| true), 1);
+    assert!(waiting.list().is_empty());
+    // The store holds at most MAX_SNOOZED tabs.
+    let mut full = SnoozedTabs::default();
+    for i in 0..MAX_SNOOZED {
+        full.add(SnoozedTab {
+            id: format!("t{i}"),
+            url: "https://example.test/".into(),
+            title: "T".into(),
+            container: None,
+            snoozed_at: 0,
+            wake_at: 9_000,
+            wake_host: None,
+            group: None,
+        })
+        .unwrap();
+    }
+    assert!(full
+        .add(SnoozedTab {
+            id: "overflow".into(),
+            url: "https://example.test/".into(),
+            title: "T".into(),
+            container: None,
+            snoozed_at: 0,
+            wake_at: 9_000,
+            wake_host: None,
+            group: None,
+        })
+        .is_err());
+    assert_eq!(full.take("t0").unwrap().id, "t0");
+    assert!(full.take("missing").is_none());
+}
+
+#[test]
 fn focus_reconciles_timed_end_and_manual_stop() {
     let mut timer = FocusTimer {
         focus_mode: true,

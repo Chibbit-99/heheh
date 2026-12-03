@@ -30,7 +30,17 @@ impl SnoozedTabs {
         if self.0.len() >= MAX_SNOOZED {
             return Err(SnoozeLimit);
         }
-        tab.title = tab.title.chars().take(300).collect();
+        // The original slices by UTF-16 code units; keep whole characters so
+        // surrogate pairs are never split.
+        let mut length = 0;
+        tab.title = tab
+            .title
+            .chars()
+            .take_while(|ch| {
+                length += ch.len_utf16();
+                length <= 300
+            })
+            .collect();
         self.0.push(tab);
         Ok(())
     }

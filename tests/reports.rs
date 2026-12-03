@@ -529,6 +529,40 @@ fn diagnostic_log_scrubs_private_details_and_requires_opt_in() {
 }
 
 #[test]
+fn diagnostic_log_keeps_fifty_newest_and_clears() {
+    use scterra::reports::diagnostics::{CrashKind, Reporter, scrub_stack};
+    // Windows paths, file URLs and the eight-frame limit match the original.
+    assert_eq!(
+        scrub_stack(Some("Error: x\n    at f (C:\\Users\\alex\\a.js:1:1)\n    at g (file:///home/alex/b.js:2:2)")),
+        Some("at f (a.js:1:1)\nat g (b.js:2:2)".into())
+    );
+    assert_eq!(scrub_stack(Some("Error: only a message")), None);
+    assert_eq!(scrub_stack(None), None);
+    let many = (0..10)
+        .map(|i| format!("    at f{i} (/tmp/a.js:{i}:1)"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    assert_eq!(
+        scrub_stack(Some(&many)).unwrap().lines().count(),
+        8,
+        "keeps at most eight frames"
+    );
+    let mut logger = Reporter::default();
+    for i in 0..60 {
+        logger.record(i, CrashKind::Page, &format!("crash {i}"), None);
+    }
+    assert_eq!(logger.list().len(), 50);
+    assert_eq!(logger.list()[0].reason, "crash 59");
+    assert_eq!(logger.list()[49].reason, "crash 10");
+    logger.clear();
+    assert!(logger.list().is_empty());
+    // A clean start after finish records nothing.
+    assert!(logger.start(100).is_none());
+    logger.finish();
+    assert!(logger.start(101).is_none());
+}
+
+#[test]
 #[cfg(feature = "desktop")]
 fn recap_handoff_only_uses_allowed_history_and_unread_items() {
     use jiff::tz::TimeZone;
