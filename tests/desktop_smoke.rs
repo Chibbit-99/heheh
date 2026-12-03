@@ -138,19 +138,58 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
 }
 
 #[derive(Default)]
-struct ArticleLoads {
-    requested: AtomicUsize,
-    response_written: AtomicUsize,
+struct FixtureLoads {
+    article_requested: AtomicUsize,
+    article_response_written: AtomicUsize,
+    signal_requested: AtomicUsize,
+    signal_incomplete: AtomicUsize,
+    signal_with_header: AtomicUsize,
+    signal_without_header: AtomicUsize,
+    signal_response_written: AtomicUsize,
 }
 
-fn serve(mut stream: std::net::TcpStream, port: u16, article: &ArticleLoads) -> io::Result<()> {
-    stream.set_read_timeout(Some(Duration::from_secs(2)))?;
+fn serve(mut stream: std::net::TcpStream, port: u16, loads: &FixtureLoads) -> io::Result<()> {
+    let deadline = Instant::now() + Duration::from_secs(2);
     let mut buffer = [0; 4096];
-    let received = stream.read(&mut buffer)?;
+    let mut received: usize = 0;
+    let headers_complete = loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        if remaining.is_zero() || received == buffer.len() {
+            break false;
+        }
+        stream.set_read_timeout(Some(remaining))?;
+        match stream.read(&mut buffer[received..]) {
+            Ok(0) => break false,
+            Ok(size) => {
+                let start = received.saturating_sub(3);
+                received += size;
+                if buffer[start..received]
+                    .windows(4)
+                    .any(|part| part == b"\r\n\r\n")
+                {
+                    break true;
+                }
+            }
+            Err(error) if error.kind() == io::ErrorKind::Interrupted => continue,
+            Err(_) => break false,
+        }
+    };
     let request = String::from_utf8_lossy(&buffer[..received]);
-    let path = request.split_whitespace().nth(1).unwrap_or("/");
+    let path = request
+        .split_once("\r\n")
+        .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
+        .unwrap_or_default();
+    if path == "/signal" {
+        loads.signal_requested.fetch_add(1, Ordering::Relaxed);
+        if !headers_complete {
+            loads.signal_incomplete.fetch_add(1, Ordering::Relaxed);
+        }
+    }
+    if !headers_complete {
+        return Ok(());
+    }
     if path == "/article" {
-        article.requested.fetch_add(1, Ordering::Relaxed);
+        loads.article_requested.fetch_add(1, Ordering::Relaxed);
     }
     if path == "/favicon.ico" {
         return stream.write_all(
@@ -159,8 +198,16 @@ fn serve(mut stream: std::net::TcpStream, port: u16, article: &ArticleLoads) -> 
     }
     let (title, html) = if path == "/signal" {
         let gpc = request
-            .lines()
-            .any(|line| line.eq_ignore_ascii_case("sec-gpc: 1"));
+            .split("\r\n")
+            .skip(1)
+            .take_while(|line| !line.is_empty())
+            .filter_map(|line| line.split_once(':'))
+            .any(|(name, value)| name.eq_ignore_ascii_case("sec-gpc") && value.trim() == "1");
+        if gpc {
+            loads.signal_with_header.fetch_add(1, Ordering::Relaxed);
+        } else {
+            loads.signal_without_header.fetch_add(1, Ordering::Relaxed);
+        }
         (
             if gpc {
                 "Privacy signal received"
@@ -178,8 +225,12 @@ fn serve(mut stream: std::net::TcpStream, port: u16, article: &ArticleLoads) -> 
         "HTTP/1.1 200 OK\r\nContent-Type: text/html; charset=utf-8\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{page}",
         page.len()
     );
-    if path == "/article" && response.is_ok() {
-        article.response_written.fetch_add(1, Ordering::Relaxed);
+    if response.is_ok() {
+        if path == "/article" {
+            loads.article_response_written.fetch_add(1, Ordering::Relaxed);
+        } else if path == "/signal" {
+            loads.signal_response_written.fetch_add(1, Ordering::Relaxed);
+        }
     }
     response
 }
@@ -190,15 +241,15 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let profile = tempfile::tempdir().expect("test profile");
     let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
     let port = listener.local_addr().expect("local address").port();
-    let article_loads = Arc::new(ArticleLoads::default());
-    let server_article_loads = Arc::clone(&article_loads);
+    let fixture_loads = Arc::new(FixtureLoads::default());
+    let server_fixture_loads = Arc::clone(&fixture_loads);
     thread::spawn(move || {
         for stream in listener.incoming().map_while(Result::ok) {
             // Chromium can issue several requests at once. Do not let a slow
             // connection (for example, a favicon request) block the main page.
-            let article_loads = Arc::clone(&server_article_loads);
+            let fixture_loads = Arc::clone(&server_fixture_loads);
             thread::spawn(move || {
-                let _ = serve(stream, port, &article_loads);
+                let _ = serve(stream, port, &fixture_loads);
             });
         }
     });
@@ -463,10 +514,20 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
         eprintln!(
             "reader fixture timeout: article_requests={} article_responses_written={} title_kind={title_kind} active_kind={active_kind} focus_matches={focus_matches:?}",
-            article_loads.requested.load(Ordering::Relaxed),
-            article_loads.response_written.load(Ordering::Relaxed),
+            fixture_loads.article_requested.load(Ordering::Relaxed),
+            fixture_loads.article_response_written.load(Ordering::Relaxed),
         );
     });
+    let article_visits = || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .find(|visit| visit.url == article)
+            .map(|visit| visit.count)
+    };
+    // Title can arrive before load completion. Take the baseline only after
+    // the first article's main-frame load has been recorded.
+    let visits_before_reader = wait_for("initial article page loaded", &article_visits);
     xdotool(&["key", "F9"]);
     wait_for("reader view opened", || {
         read_profile(profile.path())?
@@ -489,8 +550,35 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             })
             .then_some(())
     });
+    // The persisted address alone only proves the navigation committed.
+    wait_for("article page loaded after leaving Reader", || {
+        (article_visits()? > visits_before_reader).then_some(())
+    });
+    expect_title(&window, "Reader smoke article");
     enter(&format!("{home}signal"));
-    expect_title(&window, "Privacy signal received");
+    expect_title_with_diagnostics(&window, "Privacy signal received", |actual_title| {
+        let title_kind = if actual_title.starts_with("Privacy signal missing — scTerra") {
+            "signal_missing"
+        } else if actual_title.starts_with("Reader smoke article — scTerra") {
+            "article_fixture"
+        } else {
+            "other_redacted"
+        };
+        let focus_matches = Command::new("xdotool")
+            .arg("getwindowfocus")
+            .output()
+            .ok()
+            .filter(|out| out.status.success())
+            .map(|out| String::from_utf8_lossy(&out.stdout).trim() == window);
+        eprintln!(
+            "privacy fixture timeout: signal_requests={} incomplete_headers={} with_gpc={} without_gpc={} responses_written={} title_kind={title_kind} focus_matches={focus_matches:?}",
+            fixture_loads.signal_requested.load(Ordering::Relaxed),
+            fixture_loads.signal_incomplete.load(Ordering::Relaxed),
+            fixture_loads.signal_with_header.load(Ordering::Relaxed),
+            fixture_loads.signal_without_header.load(Ordering::Relaxed),
+            fixture_loads.signal_response_written.load(Ordering::Relaxed),
+        );
+    });
     let mut qr = url::Url::parse("sc://qr/").unwrap();
     qr.query_pairs_mut().append_pair("url", &home);
     enter(qr.as_str());
