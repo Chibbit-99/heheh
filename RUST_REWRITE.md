@@ -121,7 +121,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/reporter.ts` | **In progress** | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) | Ports crash logs unclean-exit detection and consent-gated usage payloads with native persistence timer and telemetry delivery pending. |
 | `apps/desktop/src/main/savePage.ts` | **In progress** | [`src/desktop/file_actions.rs`](src/desktop/file_actions.rs) · [`src/page_tools/save.rs`](src/page_tools/save.rs) | Ctrl+S opens a native chooser and saves current HTML. Complete page bundles and MHTML export remain. |
 | `apps/desktop/src/main/savedPages.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/selfLaunch.ts` | **In progress** | [`src/self_launch.rs`](src/self_launch.rs) · [`tests/self_launch.rs`](tests/self_launch.rs) | Claimed by Dot (rust-feature-integration) · Local launch-path/environment selection only; no spawning or packaging changes. |
+| `apps/desktop/src/main/selfLaunch.ts` | **In progress** | [`src/self_launch.rs`](src/self_launch.rs) · [`tests/self_launch.rs`](tests/self_launch.rs) | Claimed by Dot (rust-feature-integration) · Local launch-path/environment selection only; no spawning or packaging changes. Pure launcher and environment selection tested; native launch hook pending. |
 | `apps/desktop/src/main/session.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Multiple windows, selected tabs, pinned tabs, zoom and split pairs. Navigation stacks remain pending. |
 | `apps/desktop/src/main/sessionCookies.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/sessionCookies.ts` | **Pending** |  |  |
@@ -145,11 +145,11 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/storage/library.test.ts` | **In progress** | [`tests/library.rs`](tests/library.rs) | Tests exercise bookmark groups, downloads, profile reload, key-value state, and permission decisions. Chat cases need separate mapping. |
 | `apps/desktop/src/main/storage/permissions.ts` | **In progress** | [`src/privacy/permissions.rs`](src/privacy/permissions.rs) | Ported deterministic lookup, listing, revoke and serializable decision storage, with profile persistence wiring pending. |
 | `apps/desktop/src/main/study.test.ts` | **Pending** |  |  |
-| `apps/desktop/src/main/study.ts` | **In progress** | [`src/study_runtime.rs`](src/study_runtime.rs) · [`tests/study_runtime.rs`](tests/study_runtime.rs) | Claimed by Dot (rust-snooze) · Pure clock-injected session transitions only; no live timer or profile writes. |
+| `apps/desktop/src/main/study.ts` | **In progress** | [`src/study_runtime.rs`](src/study_runtime.rs) · [`tests/study_runtime.rs`](tests/study_runtime.rs) | Claimed by Dot (rust-snooze) · Pure clock-injected session transitions only; no live timer or profile writes. Pure timer transitions and heartbeat recovery tested; live scheduling and persistence pending. |
 | `apps/desktop/src/main/sync.test.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/sync.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/tabArchive.ts` | **Done** | [`src/tab_tools/archive.rs`](src/tab_tools/archive.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) · [`src/profile.rs`](src/profile.rs) | Bounded local archive replaces older entries of the same address, browser right-click archive and page restore/remove/clear wiring. |
-| `apps/desktop/src/main/tabText.ts` | **In progress** | [`src/tab_text.rs`](src/tab_text.rs) · [`tests/tab_text.rs`](tests/tab_text.rs) | Claimed by Dot (rust-paste) · Bounded matching over caller-provided text; no page reads or CEF hooks. |
+| `apps/desktop/src/main/tabText.ts` | **In progress** | [`src/tab_text.rs`](src/tab_text.rs) · [`tests/tab_text.rs`](tests/tab_text.rs) | Claimed by Dot (rust-paste) · Bounded matching over caller-provided text; no page reads or CEF hooks. Caller-supplied text matching and Unicode offsets tested; CEF extraction and native integration pending. |
 | `apps/desktop/src/main/tabs/TabManager.ts` | **In progress** | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Tab lifecycle, delayed restore, pinning, reorder commands and split view. Removing a workspace moves its live and recently closed tabs to the default workspace. |
 | `apps/desktop/src/main/tasks.ts` | **Pending** |  | Shared scope |
 | `apps/desktop/src/main/totp.ts` | **In progress** | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Claimed by ChatGPT (GitHub integration) · RFC 6238 code generation and password-leak range parsing. |
@@ -262,7 +262,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/overlay/WorkspaceEditor.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) · [`src/desktop/vertical_tabs.css`](src/desktop/vertical_tabs.css) · [`src/profile.rs`](src/profile.rs) | Shared scope · Create, rename and remove workspaces from a sidebar editor. Scheduling, Focus Mode and the original popup layout are pending. |
 | `apps/desktop/src/renderer/src/overlay/main.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/overlay/overlay.css` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **In progress** | [`src/choice_list.rs`](src/choice_list.rs) · [`tests/choice_list.rs`](tests/choice_list.rs) | Claimed by Dot (rust-site-font) · Local choice-list markup and styles only. |
+| `apps/desktop/src/renderer/src/shared/ChoiceList.tsx` | **In progress** | [`src/choice_list.rs`](src/choice_list.rs) · [`tests/choice_list.rs`](tests/choice_list.rs) | Claimed by Dot (rust-site-font) · Local choice-list markup and styles only. Escaped single/multiple choice markup tested; interaction wiring pending. |
 | `apps/desktop/src/renderer/src/shared/CodePane.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/shared/PresentMode.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/shared/PresetGallery.tsx` | **Pending** |  |  |
