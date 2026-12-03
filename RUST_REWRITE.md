@@ -11,7 +11,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **95 done**, **134 in progress**, and **283 pending**.
+This checklist tracks 512 files. **95 done**, **139 in progress**, and **278 pending**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -67,7 +67,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/googleSignIn.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/hiddenPage.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/highlights.ts` | **In progress** | [`src/library/highlights.rs`](src/library/highlights.rs) | Portable storage, note changes, and reporting text are ported. Chromium selection painting and desktop action wiring remain. |
-| `apps/desktop/src/main/httpAuth.ts` | **Pending** |  |  |
+| `apps/desktop/src/main/httpAuth.ts` | **In progress** | [`src/http_auth.rs`](src/http_auth.rs) · [`tests/http_auth.rs`](tests/http_auth.rs) | Claimed by Dot (rust-feature-integration) · Non-secret active-tab challenge queue only; no credentials, network, or CEF hooks. |
 | `apps/desktop/src/main/imageAsk.ts` | **Pending** |  |  |
 | `apps/desktop/src/main/import/browsers.test.ts` | **Done** | [`tests/library.rs`](tests/library.rs) | Chromium roots and timestamps, live WAL history, and Firefox profile and folders passed against SQLite fixtures. |
 | `apps/desktop/src/main/import/browsers.ts` | **Done** | [`src/library/browser_import.rs`](src/library/browser_import.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | Settings imports Chromium or Firefox bookmark hierarchies and visited addresses through read-only SQLite snapshots and shows per-source totals. |
@@ -205,7 +205,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/components/TabGroupHeader.tsx` | **In progress** | [`src/tab_group_header.rs`](src/tab_group_header.rs) · [`tests/tab_group_header.rs`](tests/tab_group_header.rs) | Claimed by Dot (rust-site-font) · Header state and presentation metadata only. Fold/rename state and preview count tested; native callbacks/rendering pending. |
 | `apps/desktop/src/renderer/src/components/TabStrip.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Horizontal tab strip. |
 | `apps/desktop/src/renderer/src/components/Toolbar.tsx` | **In progress** | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Shared scope · Native navigation, address and library controls. |
-| `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/components/UpdatingScreen.tsx` | **In progress** | [`src/update_screen.rs`](src/update_screen.rs) · [`tests/update_screen.rs`](tests/update_screen.rs) | Claimed by Dot (rust-site-font) · Script-free update presentation only; no updater changes. |
 | `apps/desktop/src/renderer/src/components/VerticalBookmarks.tsx` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/components/VerticalTabs.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) | Vertical layout, collapse and expand, tab controls, search entry and workspace management. Resize, groups and other sidebar tools are pending. |
 | `apps/desktop/src/renderer/src/components/WorkspaceBar.tsx` | **In progress** | [`src/desktop/vertical_tabs.rs`](src/desktop/vertical_tabs.rs) · [`src/desktop/tab_utility_actions.rs`](src/desktop/tab_utility_actions.rs) | Create workspaces, switch through the sidebar or Ctrl+Alt+number, and right-click a workspace to edit it. Focus Mode controls and horizontal layout parity are pending. |
@@ -244,7 +244,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/internal/pages/SettingsPage.tsx` | **In progress** | [`src/desktop/pages.rs`](src/desktop/pages.rs) | Shared scope · Core settings view. |
 | `apps/desktop/src/renderer/src/internal/pages/SiteSettings.tsx` | **In progress** |  | Assigned to Site appearance |
 | `apps/desktop/src/renderer/src/internal/pages/TasksPage.tsx` | **Pending** |  |  |
-| `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx` | **Pending** |  |  |
+| `apps/desktop/src/renderer/src/internal/pages/WatchingPage.tsx` | **In progress** | [`src/watch_chart.rs`](src/watch_chart.rs) · [`tests/watch_chart.rs`](tests/watch_chart.rs) | Claimed by Dot (rust-paste) · Pure numeric chart formatting only. |
 | `apps/desktop/src/renderer/src/internal/scan.ts` | **Pending** |  |  |
 | `apps/desktop/src/renderer/src/internal/settingsGroups.ts` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Settings categories and deep-link parsing only. Category metadata and fragment parser tests pass; native settings navigation pending. |
 | `apps/desktop/src/renderer/src/internal/settingsParts.tsx` | **In progress** | [`src/settings_navigation.rs`](src/settings_navigation.rs) · [`tests/settings_navigation.rs`](tests/settings_navigation.rs) | Claimed by Dot (rust-paste) · Pure settings text matching only. All-word label/hint matching tested; UI dispatch pending. |
@@ -490,7 +490,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/settingCommands.ts` | **Pending** |  | Shared scope |
 | `packages/shared/src/settings.test.ts` | **Pending** |  |  |
 | `packages/shared/src/settings.ts` | **In progress** | [`src/profile.rs`](src/profile.rs) | Shared scope · Rust defaults, parsed preferences and persistence. |
-| `packages/shared/src/settingsFile.ts` | **Pending** |  |  |
+| `packages/shared/src/settingsFile.ts` | **In progress** | [`src/settings_backup.rs`](src/settings_backup.rs) · [`tests/settings_backup.rs`](tests/settings_backup.rs) | Claimed by Dot (rust-snooze) · Versioned local envelope and explicit portable validation only; no profile I/O. |
 | `packages/shared/src/shortcuts.ts` | **In progress** | [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) · [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original definitions and key validation/remapping/labels, fixed bindings and palette mapping. Native menu and Settings behavior remain to be driven by this table. |
 | `packages/shared/src/sidebarSites.ts` | **Done** | [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) | Rail site schema and input validation. Retained Dots port and tests. |
 | `packages/shared/src/siteAiTweak.test.ts` | **Done** | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Ported command matching, safe CSS rejection and stacked undo cases. |
@@ -528,7 +528,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/components/Menu.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Notice.tsx` | **Pending** |  |  |
 | `packages/ui/src/components/Segmented.tsx` | **Pending** |  |  |
-| `packages/ui/src/components/Spinner.tsx` | **Pending** |  |  |
+| `packages/ui/src/components/Spinner.tsx` | **In progress** | [`src/spinner.rs`](src/spinner.rs) · [`tests/spinner.rs`](tests/spinner.rs) | Claimed by Dot (rust-site-font) · Local status spinner presentation only. |
 | `packages/ui/src/components/Tooltip.tsx` | **Pending** |  |  |
 | `packages/ui/src/content.css` | **Pending** |  |  |
 | `packages/ui/src/cx.ts` | **Pending** |  |  |
