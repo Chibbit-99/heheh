@@ -98,3 +98,8 @@ pub mod bookmark_editor_view;
 pub mod focus_page_view;
 pub mod presentation_view;
 pub mod ui_menu;
+
+pub mod blocked_page_view;
+pub mod downloads_panel_view;
+pub mod flags_page_view;
+pub mod preset_gallery_view;

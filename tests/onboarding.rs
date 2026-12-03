@@ -1,6 +1,9 @@
-use scterra::onboarding::{
-    DONE_KEY, GETTING_STARTED, GettingStartedId, OnboardingState, OnboardingWrite, SHOW_KEY,
-    begin_onboarding, mark_onboarding_done, onboarding_state, set_onboarding_shown,
+use scterra::{
+    onboarding::{
+        DONE_KEY, GETTING_STARTED, GettingStartedId, Onboarding, OnboardingState, OnboardingWrite,
+        SHOW_KEY, begin_onboarding, mark_onboarding_done, onboarding_state, set_onboarding_shown,
+    },
+    profile::Profile,
 };
 use serde_json::{Value, json};
 
@@ -115,4 +118,92 @@ fn marks_once_and_keeps_the_saved_payload_independent_from_visibility() {
             .into_key_value(),
         (DONE_KEY, json!(["customise"])),
     );
+}
+
+#[test]
+fn profile_adapter_persists_and_reopens_with_the_same_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let path = directory.path().to_path_buf();
+    let item = GettingStartedId::Split;
+    {
+        let mut profile = Profile::open(path.clone()).unwrap();
+        let mut onboarding = Onboarding::new(&mut profile);
+        assert_eq!(
+            onboarding.state(),
+            OnboardingState {
+                show: false,
+                done: vec![]
+            }
+        );
+        assert!(onboarding.begin().unwrap());
+        assert!(onboarding.state().show);
+        assert!(onboarding.mark(item).unwrap());
+        onboarding.set_shown(false).unwrap();
+    }
+    let mut profile = Profile::open(path).unwrap();
+    let mut onboarding = Onboarding::new(&mut profile);
+    assert_eq!(
+        onboarding.state(),
+        OnboardingState {
+            show: false,
+            done: vec![item]
+        }
+    );
+    assert!(!onboarding.begin().unwrap());
+    assert!(!onboarding.mark(item).unwrap());
+}
+
+#[test]
+fn present_null_and_repeated_mark_leave_the_profile_file_unmodified() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("profile.json");
+    let mut profile = Profile::open(directory.path().to_path_buf()).unwrap();
+    profile.data.library.values.set(SHOW_KEY, Value::Null);
+    profile
+        .data
+        .library
+        .values
+        .set(DONE_KEY, json!(["palette", "retired-step", "palette"]));
+    profile
+        .data
+        .library
+        .values
+        .set("fixture:unrelated", json!(7));
+    profile.changed();
+    profile.flush().unwrap();
+
+    // If a no-op rewrites the profile, its JSON writer removes this padding.
+    let mut original = std::fs::read(&file).unwrap();
+    original.extend_from_slice(b"\n  ");
+    std::fs::write(&file, &original).unwrap();
+    let mut onboarding = Onboarding::new(&mut profile);
+    assert!(!onboarding.begin().unwrap());
+    assert!(!onboarding.mark(GettingStartedId::Palette).unwrap());
+    assert_eq!(std::fs::read(&file).unwrap(), original);
+
+    assert!(onboarding.mark(GettingStartedId::Brief).unwrap());
+    drop(profile);
+    let profile = Profile::open(directory.path().to_path_buf()).unwrap();
+    let values = &profile.data.library.values;
+    assert_eq!(values.get(SHOW_KEY), Some(&Value::Null));
+    assert_eq!(
+        values.get(DONE_KEY),
+        Some(&json!(["palette", "palette", "brief"]))
+    );
+    assert_eq!(values.get("fixture:unrelated"), Some(&json!(7)));
+}
+
+#[test]
+fn failed_profile_write_leaves_the_operation_retryable() {
+    let directory = tempfile::tempdir().unwrap();
+    let file = directory.path().join("profile.json");
+    let mut profile = Profile::open(directory.path().to_path_buf()).unwrap();
+    std::fs::create_dir(&file).unwrap();
+
+    let mut onboarding = Onboarding::new(&mut profile);
+    assert!(onboarding.begin().is_err());
+    assert!(!onboarding.state().show);
+    std::fs::remove_dir(file).unwrap();
+    assert!(onboarding.begin().unwrap());
+    assert!(onboarding.state().show);
 }
