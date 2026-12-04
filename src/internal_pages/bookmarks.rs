@@ -175,7 +175,7 @@ fn edit_row(out: &mut String, bookmark: &LibraryBookmark, editing: Editing<'_>) 
     let back = page_url(&[]);
     let _ = write!(
         out,
-        r#"<li class="flex flex-wrap items-center gap-2 bg-surface-hover px-3 py-2 first:rounded-t-[inherit] last:rounded-b-[inherit]"><form action="{CHANGE}" method="get" class="contents"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{id}"><input name="title" aria-label="Bookmark name" maxlength="500" value="{title}" data-autofocus="select" data-escape-href="{back}" class="{input}"><input name="url" aria-label="Bookmark address" maxlength="8192" value="{url}" required data-escape-href="{back}" class="{input}"><button type="submit" class="{save}">Save</button><button type="button" data-href="{back}" class="{cancel}">Cancel</button></form>{problem}</li>"#,
+        r#"<li class="flex flex-wrap items-center gap-2 bg-surface-hover px-3 py-2 first:rounded-t-[inherit] last:rounded-b-[inherit]"><form action="{CHANGE}" method="get" class="contents"><input type="hidden" name="action" value="edit"><input type="hidden" name="id" value="{id}"><input name="title" aria-label="Bookmark name" maxlength="500" value="{title}" data-autofocus data-escape-href="{back}" class="{input}"><input name="url" aria-label="Bookmark address" maxlength="8192" value="{url}" required data-escape-href="{back}" class="{input}"><button type="submit" class="{save}">Save</button><button type="button" data-href="{back}" class="{cancel}">Cancel</button></form>{problem}</li>"#,
         id = bookmark.id,
         title = escape(editing.title.unwrap_or(&bookmark.title)),
         url = escape(editing.url.unwrap_or(&bookmark.url)),

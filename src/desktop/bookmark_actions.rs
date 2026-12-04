@@ -26,7 +26,6 @@ use super::{
 };
 
 const PAGE: &str = "sc://bookmarks/";
-const CHANGE: &str = "sc://bookmarks/change";
 type CheckCache = Vec<(String, Option<Vec<LinkCheck>>)>;
 static CHECKS: OnceLock<Mutex<CheckCache>> = OnceLock::new();
 
@@ -634,6 +633,7 @@ mod link_check_tests {
         let route = Url::parse(&format!("{PAGE}?tidy=1&check={token}")).unwrap();
         let html = render(&route, &data, false);
         let gone = &html[html.find("Pages that are gone</h3>").unwrap()..];
+        let gone = &gone[..gone.find("</section>").unwrap()];
         assert!(gone.contains("Gone") && gone.contains("Answered 404"));
         assert!(gone.contains("action=remove"));
         assert!(!gone.contains("Uncertain"));

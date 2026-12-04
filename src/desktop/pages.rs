@@ -542,7 +542,7 @@ mod tests {
             ],
             ..Data::default()
         };
-        let (_, html) = render(&Url::parse("sc://bookmarks/").unwrap(), &data, false);
+        let html = framed(&Url::parse("sc://bookmarks/").unwrap(), &data, false).unwrap();
         assert!(html.contains("&lt;img"));
         assert!(html.contains("?q=a&amp;b=2"));
         assert!(!html.contains("<img"));
