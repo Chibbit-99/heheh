@@ -5,6 +5,7 @@ now = int(time.time() * 1000)
 site = "http://127.0.0.1:8765/"
 dot = "data:image/png;base64," + base64.b64encode(open(".github/agent4/site/dot.png", "rb").read()).decode()
 strip = os.environ.get("STRIP") == "1"
+split = os.environ.get("SPLIT") == "1"
 def tab(url, title, pinned=False, workspace=0):
     return {"url": url, "title": title, "pinned": pinned, "workspace": workspace, "zoom": 0.0}
 tabs = [tab(site + "a.html", "Page A", pinned=True), tab(site + "b.html", "Page B"),
@@ -18,7 +19,7 @@ data = {
     "library": {"bookmarks": {"next_id": 20, "groups": [], "entries": [
         {"id": 10, "url": site + "b.html", "title": "Page B", "createdAt": now, "groupId": None, "position": 0, "icon": dot}]}},
     "workspaces": [{"id": 0, "name": "Personal"}, {"id": 1, "name": "Study"}],
-    "windows": [{"tabs": tabs, "active": 1, "split": None, "size": [1280, 860]}],
+    "windows": [{"tabs": tabs, "active": 0 if split else 1, "split": [0, 2] if split else None, "size": [1280, 860]}],
 }
 with open(os.path.join(os.environ["PROFILE"], "profile.json"), "w") as out:
     json.dump(data, out)

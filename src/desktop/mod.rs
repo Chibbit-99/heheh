@@ -35,6 +35,7 @@ use scterra::{
     },
     omnibox::{self, Action, Autofill, OpenTab, Options},
     profile::{Profile, SavedTab, Session},
+    tab_tools::tabs::{SPLIT_STANDARD, clamp_split_ratio},
 };
 use url::Url;
 
@@ -124,6 +125,16 @@ enum Command {
     Pin,
     Mute,
     Split,
+    /// Split view's Swap sides.
+    SplitSwap,
+    /// Split view's Show only this tab.
+    SplitKeep(TabId),
+    /// Split view's Open links on the right, on or off.
+    SplitLink,
+    /// The divider dragged to a share of the room, and whether it was let go.
+    SplitRatio(f64, bool),
+    /// A link from the left of a linked split, opened on the right.
+    OpenLinked(TabId, String),
     Menu,
     DevTools,
     Print,
@@ -164,6 +175,10 @@ struct WindowState {
     next_tab: TabId,
     active: TabId,
     split: Option<[TabId; 2]>,
+    /// The left page's share of split view.
+    split_ratio: f64,
+    /// Whether the left page's links open on the right.
+    split_linked: bool,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
     system_dark: bool,
@@ -403,6 +418,8 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         next_tab: tabs.len() as TabId + 1,
         active,
         split,
+        split_ratio: SPLIT_STANDARD,
+        split_linked: false,
         workspace_tabs: BTreeMap::new(),
         tabs,
         closed: VecDeque::new(),
@@ -761,8 +778,32 @@ fn show_tabs(window: &BrowserWindow) {
     for (id, view) in views {
         view.set_visible(i32::from(ids.contains(&id)));
     }
-    chrome.root.layout();
+    arrange_pages(window);
     refresh(window, true);
+}
+
+/// Split view's two pages side by side, left then right, or the one page.
+fn arrange_pages(window: &BrowserWindow) {
+    let (chrome, split) = {
+        let mut state = window.borrow_mut();
+        if state.split.is_none() {
+            state.split_linked = false;
+        }
+        let view = |id: TabId| {
+            state
+                .tabs
+                .iter()
+                .find(|tab| tab.id == id)
+                .and_then(|tab| tab.view.clone())
+        };
+        let split = state
+            .split
+            .and_then(|[left, right]| Some(([view(left)?, view(right)?], state.split_ratio)));
+        (state.chrome.clone(), split)
+    };
+    if let Some(chrome) = chrome {
+        chrome.split_pages(split);
+    }
 }
 
 fn attach(window: &BrowserWindow, id: TabId) {
@@ -836,7 +877,19 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
-    let (chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
+    let (
+        chrome,
+        native,
+        profile,
+        labels,
+        active,
+        url,
+        workspace,
+        title,
+        loading,
+        private,
+        split,
+    ) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
             return;
@@ -869,6 +922,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
             tab.saved.title.clone(),
             tab.loading,
             state.private,
+            state.split.map(|pair| (pair, state.split_ratio, state.split_linked)),
         )
     };
     let Some((vertical, collapsed, bookmarked, workspaces, widths)) =
@@ -907,6 +961,12 @@ fn refresh(window: &BrowserWindow, location: bool) {
         bookmarked,
     );
     chrome.tabs(&labels, vertical, collapsed, &workspaces, workspace);
+    if let Some((pair, ratio, linked)) = split {
+        let card = |id: TabId| labels.iter().find(|label| label.id == id);
+        if let (Some(left), Some(right)) = (card(pair[0]), card(pair[1])) {
+            chrome.split_bar([left, right], ratio, linked);
+        }
+    }
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         chrome.fit_site_panel(native.size().width);
         let name = if private {
@@ -2330,6 +2390,42 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Split => split(&window),
+        Command::SplitSwap => {
+            let swapped = {
+                let mut state = window.borrow_mut();
+                state.split = state.split.map(|[left, right]| [right, left]);
+                state.split.is_some()
+            };
+            if swapped {
+                show_tabs(&window);
+                persist_sessions();
+            }
+        }
+        Command::SplitKeep(id) => {
+            let kept = window.borrow().split.is_some_and(|pair| pair.contains(&id));
+            if kept {
+                window.borrow_mut().split = None;
+                activate(&window, id);
+            }
+        }
+        Command::SplitLink => {
+            let changed = {
+                let mut state = window.borrow_mut();
+                state.split_linked = state.split.is_some() && !state.split_linked;
+                state.split.is_some()
+            };
+            if changed {
+                refresh(&window, false);
+            }
+        }
+        Command::SplitRatio(ratio, done) => {
+            window.borrow_mut().split_ratio = clamp_split_ratio(ratio);
+            arrange_pages(&window);
+            if done {
+                refresh(&window, false);
+            }
+        }
+        Command::OpenLinked(id, url) => load_tab(&window, id, &url),
         Command::Menu => show_menu(&window),
         Command::DevTools => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {

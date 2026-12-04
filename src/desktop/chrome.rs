@@ -16,6 +16,7 @@ use scterra::{
     library::{BookmarkGroup, FolderEntry, LibraryBookmark, bar_items},
     native_theme::{DARK, LIGHT},
     profile::{Settings, Workspace},
+    tab_tools::tabs::{SPLIT_BAR, SPLIT_GAP, SPLIT_PAD, clamp_split_ratio},
 };
 
 const TOOLBAR: u32 = 0xfff9f9f9;
@@ -48,6 +49,9 @@ pub struct Chrome {
     top: Panel,
     strip: RefCell<Option<SidebarView>>,
     strip_height: Arc<AtomicI32>,
+    page_area: Panel,
+    split_slot: Panel,
+    split_bar: RefCell<Option<SidebarView>>,
     bookmarks: Panel,
     suggestions: Panel,
     suggestion_overlay: RefCell<Option<OverlayController>>,
@@ -145,6 +149,19 @@ impl Chrome {
         side.set_to_fill_layout();
         side.set_background_color(SURFACE);
         let (pages, _) = panel(true, 1, 0);
+        // Split view's card bars sit over the two pages, as the original's `SplitCard`s.
+        let (page_area, page_area_layout) = panel(false, 0, 0);
+        page_area.set_background_color(SURFACE);
+        let split_slot = panel_create(Some(&mut PanelSize::new(Size {
+            width: 1,
+            height: SPLIT_PAD + SPLIT_BAR,
+        })))
+        .expect("CEF split bar");
+        split_slot.set_to_fill_layout();
+        split_slot.set_visible(0);
+        add(&page_area, View::from(&split_slot));
+        add(&page_area, View::from(&pages));
+        flex(&page_area_layout, View::from(&pages), 1);
         let sidebar_sites = SidebarSites::new();
 
         let find_bar = panel_create(Some(&mut PanelSize::new(Size {
@@ -185,10 +202,10 @@ impl Chrome {
         find_bar.set_visible(0);
 
         add(&body, View::from(&side));
-        add(&body, View::from(&pages));
+        add(&body, View::from(&page_area));
         add(&body, View::from(&sidebar_sites.panel));
         add(&body, View::from(&sidebar_sites.rail));
-        flex(&body_layout, View::from(&pages), 1);
+        flex(&body_layout, View::from(&page_area), 1);
         for child in [&top, &toolbar, &bookmarks, &find_bar, &body] {
             add(&root, View::from(child));
         }
@@ -214,6 +231,9 @@ impl Chrome {
             top,
             strip: RefCell::new(None),
             strip_height,
+            page_area,
+            split_slot,
+            split_bar: RefCell::new(None),
             bookmarks,
             suggestions,
             suggestion_overlay: RefCell::new(None),
@@ -258,6 +278,7 @@ impl Chrome {
             &self.bookmarks,
             &self.suggestions,
             &self.find_bar,
+            &self.page_area,
         ] {
             panel.set_background_color(colors.background);
         }
@@ -323,6 +344,61 @@ impl Chrome {
         self.root.layout();
     }
 
+    /// Lays the pages out as split view's two cards, left then right, sharing the room by `ratio`,
+    /// or as the one page.
+    pub(super) fn split_pages(&self, split: Option<([BrowserView; 2], f64)>) {
+        let insets = if split.is_some() {
+            Insets {
+                top: 0,
+                right: SPLIT_PAD,
+                bottom: SPLIT_PAD,
+                left: SPLIT_PAD,
+            }
+        } else {
+            Insets::default()
+        };
+        let Some(layout) = self.pages.set_to_box_layout(Some(&BoxLayoutSettings {
+            horizontal: 1,
+            between_child_spacing: if split.is_some() { SPLIT_GAP } else { 1 },
+            inside_border_insets: insets,
+            cross_axis_alignment: AxisAlignment::STRETCH,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        self.split_slot.set_visible(i32::from(split.is_some()));
+        if let Some((views, ratio)) = split {
+            let left = split_weight(ratio);
+            for (index, (view, weight)) in views.iter().zip([left, 1000 - left]).enumerate() {
+                let index = i32::try_from(index).unwrap_or_default();
+                self.pages.reorder_child_view(Some(&mut View::from(view)), index);
+                flex(&layout, View::from(view), weight);
+            }
+        } else {
+            for index in 0..self.pages.child_view_count() {
+                let child = i32::try_from(index)
+                    .ok()
+                    .and_then(|index| self.pages.child_view_at(index));
+                if let Some(child) = child {
+                    flex(&layout, child, 1);
+                }
+            }
+        }
+        self.root.layout();
+    }
+
+    /// Draws split view's card bars for the two tabs, left then right.
+    pub(super) fn split_bar(&self, tabs: [&TabLabel; 2], ratio: f64, linked: bool) {
+        if let Some(bar) = self.split_bar.borrow().as_ref() {
+            bar.set_markup(super::vertical_tabs::split_bar_markup(
+                tabs,
+                split_weight(ratio),
+                linked,
+                self.dark.get().unwrap_or(false),
+            ));
+        }
+    }
+
     /// The widths kept in the settings, which a drag in progress isn't overruled by.
     pub(super) fn saved_widths(&self, sidebar: i32, site: i32) {
         self.saved_sidebar_width.set(sidebar.clamp(180, 480));
@@ -373,6 +449,9 @@ impl Chrome {
             if let Some(view) = view.as_ref() {
                 view.paint();
             }
+        }
+        if let Some(bar) = self.split_bar.borrow().as_ref() {
+            bar.paint();
         }
         self.sidebar_sites.paint();
     }
@@ -494,6 +573,10 @@ impl Chrome {
             self.strip.replace(Some(strip));
             add(&self.top, View::from(&view));
         }
+        if let Some(bar) = SidebarView::create(id, context, ViewKind::Document) {
+            add(&self.split_slot, View::from(&bar.view));
+            self.split_bar.replace(Some(bar));
+        }
         self.sidebar_sites.attach(id, context);
         let overlay = window.add_overlay_view(
             Some(&mut View::from(&self.suggestions)),
@@ -574,6 +657,11 @@ fn truncate(text: &str, maximum: usize) -> String {
     } else {
         text.into()
     }
+}
+
+/// The left page's share of split view, in thousandths.
+fn split_weight(ratio: f64) -> i32 {
+    (clamp_split_ratio(ratio) * 1000.0).round() as i32
 }
 
 pub fn panel(horizontal: bool, spacing: i32, padding: i32) -> (Panel, BoxLayout) {

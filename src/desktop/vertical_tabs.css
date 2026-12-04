@@ -204,3 +204,19 @@ body { display: block; height: 100vh; margin: 0; }
 .site-name { flex: 1; min-width: 0; padding: 0 4px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .site-edge { position: relative; background: var(--sc-surface); border-left: 1px solid var(--sc-border); }
 .site-edge .resize-handle { left: -1px; right: auto; }
+/* Split view's card bars, as the original's `SplitCard`: 32px bars on 6px of room, 10px corners. */
+.split-bar { box-sizing: border-box; display: flex; height: 100vh; padding: 6px 6px 0; background: var(--sc-bg); color: var(--sc-text); font: var(--sc-text-xs)/var(--sc-leading-normal) var(--sc-font-sans); user-select: none; }
+.split-bar * { box-sizing: border-box; }
+.split-bar a { -webkit-user-drag: none; text-decoration: none; color: inherit; }
+.split-bar svg { display: block; flex-shrink: 0; }
+.split-card { display: flex; flex: 1 1 0; align-items: center; gap: 8px; min-width: 0; height: 32px; padding: 0 4px 0 10px; background: var(--sc-surface); border: 1px solid var(--sc-border); border-bottom: 0; border-radius: 10px 10px 0 0; transition: border-color var(--sc-duration-fast), box-shadow var(--sc-duration-fast); }
+.split-card[data-active] { border-color: var(--sc-accent); box-shadow: 0 0 0 3px var(--sc-accent-soft); }
+.split-name { display: flex; flex: 1; align-items: center; gap: 8px; min-width: 0; height: 100%; color: var(--sc-text-muted); }
+.split-name svg { width: 14px; height: 14px; }
+.split-card[data-active] .split-name { color: var(--sc-text); font-weight: var(--sc-weight-medium); }
+.split-card .icon-button { display: grid; place-items: center; flex-shrink: 0; width: 24px; height: 24px; color: var(--sc-text-muted); border-radius: var(--sc-radius-md); }
+.split-card .icon-button:hover { background: var(--sc-surface-hover); color: var(--sc-text); }
+.split-card .icon-button[aria-pressed="true"] { background: var(--sc-accent-soft); color: var(--sc-accent); }
+.split-divider { position: relative; flex: 0 0 6px; cursor: col-resize; outline: none; }
+.split-divider::after { content: ""; position: absolute; top: 50%; left: 50%; width: 4px; height: 20px; border-radius: 999px; background: var(--sc-border-strong); transform: translate(-50%, -50%); transition: background-color var(--sc-duration-fast); }
+.split-divider:hover::after, .split-divider:focus-visible::after, .split-divider[data-dragging]::after { background: var(--sc-accent); }

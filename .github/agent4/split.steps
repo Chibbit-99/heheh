@@ -1,0 +1,21 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+sh SPLIT=1 python3 .github/agent4/seed-chrome.py
+launch
+sleep 4
+shot split
+click 622 98
+sleep 1
+shot split-linked
+click 300 216
+sleep 2
+shot split-link-opened
+click 1149 98
+sleep 1
+shot split-swapped
+drag 738 98 538 98
+sleep 1
+shot split-dragged
+click 486 98
+sleep 1
+shot split-kept
+quit

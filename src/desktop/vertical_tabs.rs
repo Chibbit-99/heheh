@@ -298,6 +298,62 @@ const PAINT_SCRIPT: &str = r#"{
       handle.setAttribute('aria-valuenow', width);
       send(`${handle.dataset.route}-save/${width}`);
     });
+    // Split view's divider sets the left card's share of the room, in thousandths.
+    const split = { divider: null, latest: 0, released: 0 };
+    const showSplit = (share) => {
+      const [left, right] = document.querySelectorAll('.split-card');
+      if (left && right) {
+        left.style.flexGrow = share;
+        right.style.flexGrow = 1000 - share;
+      }
+      split.divider?.setAttribute('aria-valuenow', share);
+    };
+    const splitRoom = (divider) => divider.parentElement.getBoundingClientRect().width - 12 - divider.offsetWidth;
+    const endSplit = () => {
+      delete split.divider.dataset.dragging;
+      split.divider = null;
+      send(`split-ratio-save/${split.latest}`);
+    };
+    addEventListener('pointerdown', (event) => {
+      const divider = event.button === 0 && event.target.closest('.split-divider');
+      if (!divider) return;
+      event.preventDefault();
+      Object.assign(split, { divider, latest: Number(divider.getAttribute('aria-valuenow')), released: 0 });
+      divider.dataset.dragging = '';
+      divider.setPointerCapture(event.pointerId);
+    });
+    addEventListener('pointermove', (event) => {
+      const divider = split.divider;
+      if (!divider) return;
+      if (event.buttons === 0) {
+        if (++split.released >= 3) endSplit();
+        return;
+      }
+      split.released = 0;
+      const bar = divider.parentElement.getBoundingClientRect();
+      const left = event.clientX - bar.left - 6 - divider.offsetWidth / 2;
+      const share = Math.round(Math.min(800, Math.max(200, (left / splitRoom(divider)) * 1000)));
+      if (share === split.latest) return;
+      split.latest = share;
+      showSplit(share);
+      send(`split-ratio/${share}`);
+    });
+    addEventListener('pointerup', () => { if (split.divider) endSplit() });
+    addEventListener('pointercancel', () => { if (split.divider) endSplit() });
+    addEventListener('dblclick', (event) => {
+      if (!event.target.closest('.split-divider')) return;
+      showSplit(500);
+      send('split-reset');
+    });
+    addEventListener('keydown', (event) => {
+      const divider = event.target.closest?.('.split-divider');
+      if (!divider || (event.key !== 'ArrowLeft' && event.key !== 'ArrowRight')) return;
+      event.preventDefault();
+      const step = (16 / Math.max(1, splitRoom(divider))) * 1000 * (event.key === 'ArrowRight' ? 1 : -1);
+      const share = Math.round(Math.min(800, Math.max(200, Number(divider.getAttribute('aria-valuenow')) + step)));
+      showSplit(share);
+      send(`split-ratio-save/${share}`);
+    });
     return state;
   })());
   const html = __MARKUP__;
@@ -321,6 +377,9 @@ pub(super) const ARROW_LEFT: &str = r#"<path d="m12 19-7-7 7-7"/><path d="M19 12
 pub(super) const ROTATE_CW: &str =
     r#"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#;
 pub(super) const EXTERNAL_LINK: &str = r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
+const LINK_2: &str = r#"<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>"#;
+const ARROW_LEFT_RIGHT: &str = r#"<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>"#;
+const MAXIMIZE_2: &str = r#"<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>"#;
 const SEARCH: &str = r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#;
 const COLLAPSE: &str =
     r#"<rect x="3" y="3" width="18" height="18" rx="2"/><path d="M9 3v18m7-6-3-3 3-3"/>"#;
@@ -587,6 +646,59 @@ fn strip_markup(
     result
 }
 
+/// Split view's two card bars, left then right, as the original's `SplitCard`, with the divider
+/// between them. `left` is the left card's share of the room in thousandths.
+pub(super) fn split_bar_markup(tabs: [&TabLabel; 2], left: i32, linked: bool, dark: bool) -> String {
+    let theme = if dark { "dark" } else { "light" };
+    let mut result = format!(r#"<div class="split-bar" data-theme="{theme}">"#);
+    for (index, (tab, share)) in tabs.into_iter().zip([left, 1000 - left]).enumerate() {
+        let title = pages::escape(&tab_title(tab));
+        let id = tab.id;
+        let active = if tab.active { " data-active" } else { "" };
+        let _ = write!(
+            result,
+            r#"<section class="split-card" style="flex-grow: {share}" aria-label="Split view: {title}"{active}><a class="split-name" href="https://{ACTION_HOST}/activate/{id}" title="{title}">{}<span class="title">{title}</span></a>"#,
+            favicon(tab)
+        );
+        // Only the left side's links can open on the right.
+        if index == 0 {
+            let label = if linked {
+                "Links open on the right. Click to stop"
+            } else {
+                "Open links on the right"
+            };
+            let _ = write!(
+                result,
+                r#"<a class="icon-button" href="https://{ACTION_HOST}/split/link" aria-label="{label}" title="{label}" aria-pressed="{linked}">{}</a>"#,
+                small_icon(LINK_2, 13)
+            );
+        }
+        let _ = write!(
+            result,
+            r#"<a class="icon-button" href="https://{ACTION_HOST}/split/swap" aria-label="Swap sides" title="Swap sides">{}</a><a class="icon-button" href="https://{ACTION_HOST}/split/keep/{id}" aria-label="Show only this tab" title="Show only this tab">{}</a><a class="icon-button" href="https://{ACTION_HOST}/close/{id}" aria-label="Close tab" title="Close tab">{}</a></section>"#,
+            small_icon(ARROW_LEFT_RIGHT, 13),
+            small_icon(MAXIMIZE_2, 12),
+            small_icon(CLOSE, 13)
+        );
+        if index == 0 {
+            let _ = write!(
+                result,
+                r#"<div class="split-divider" role="separator" aria-orientation="vertical" aria-label="Split view divider" aria-valuenow="{left}" aria-valuemin="200" aria-valuemax="800" tabindex="0"></div>"#
+            );
+        }
+    }
+    result.push_str("</div>");
+    result
+}
+
+fn small_icon(paths: &str, size: u8) -> String {
+    icon(paths).replacen(
+        r#"width="16" height="16""#,
+        &format!(r#"width="{size}" height="{size}""#),
+        1,
+    )
+}
+
 /// What the script reports that isn't a link click.
 fn console_command(route: &str) -> Option<Command> {
     let mut path = route.split('/');
@@ -604,6 +716,11 @@ fn console_command(route: &str) -> Option<Command> {
             let width = i32::try_from(number()?).ok()?;
             Some(Command::SidebarWidth(width, command == "width-save"))
         }
+        "split-ratio" | "split-ratio-save" => {
+            let share = f64::from(u32::try_from(number()?).ok()?) / 1000.0;
+            Some(Command::SplitRatio(share, command == "split-ratio-save"))
+        }
+        "split-reset" => Some(Command::SplitRatio(0.5, true)),
         "site-width" | "site-width-save" => {
             let width = i32::try_from(number()?).ok()?;
             Some(Command::SidebarSites(SiteAction::Width(
@@ -736,6 +853,12 @@ wrap_request_handler! {
                     }
                 }
                 Some("workspace-remove") => path.next().and_then(|id| id.parse().ok()).map(Command::RemoveWorkspace),
+                Some("split") => match path.next() {
+                    Some("swap") => Some(Command::SplitSwap),
+                    Some("link") => Some(Command::SplitLink),
+                    Some("keep") => path.next().and_then(|id| id.parse().ok()).map(Command::SplitKeep),
+                    _ => None,
+                },
                 Some("site") => {
                     let action = match path.next() {
                         Some("toggle") => Some(SiteAction::Toggle(pages::parameter(&route, "url"))),
@@ -809,8 +932,45 @@ SOFTWARE.
 mod tests {
     use super::{
         CONSOLE_PREFIX, Command, PAINT_SCRIPT, SidebarModel, TabLabel, Workspace, console_command,
-        markup, strip_markup,
+        markup, split_bar_markup, strip_markup,
     };
+
+    #[test]
+    fn split_cards_carry_the_originals_controls() {
+        let left = tab(3, "Left <page>", true, false);
+        let right = tab(4, "Right", false, false);
+        let html = split_bar_markup([&left, &right], 350, true, false);
+        assert_eq!(html.matches(r#"class="split-card""#).count(), 2);
+        assert!(html.contains(r#"style="flex-grow: 350" aria-label="Split view: Left &lt;page&gt;" data-active"#));
+        assert!(html.contains(r#"style="flex-grow: 650" aria-label="Split view: Right">"#));
+        // Only the left card can send its links to the right.
+        assert_eq!(html.matches("/split/link").count(), 1);
+        assert!(html.contains(r#"aria-label="Links open on the right. Click to stop" title="Links open on the right. Click to stop" aria-pressed="true""#));
+        assert_eq!(html.matches(r#"aria-label="Swap sides""#).count(), 2);
+        assert!(html.contains("/split/keep/3\" aria-label=\"Show only this tab\""));
+        assert!(html.contains("/close/4\" aria-label=\"Close tab\""));
+        assert!(html.contains(r#"aria-label="Split view divider" aria-valuenow="350" aria-valuemin="200" aria-valuemax="800""#));
+        let unlinked = split_bar_markup([&left, &right], 500, false, true);
+        assert!(unlinked.contains(r#"data-theme="dark""#));
+        assert!(unlinked.contains(r#"aria-label="Open links on the right""#));
+    }
+
+    #[test]
+    fn the_split_divider_reports_its_share() {
+        assert!(matches!(
+            console_command("split-ratio/300"),
+            Some(Command::SplitRatio(ratio, false)) if (ratio - 0.3).abs() < 1e-9
+        ));
+        assert!(matches!(
+            console_command("split-ratio-save/650"),
+            Some(Command::SplitRatio(ratio, true)) if (ratio - 0.65).abs() < 1e-9
+        ));
+        assert!(matches!(
+            console_command("split-reset"),
+            Some(Command::SplitRatio(ratio, true)) if (ratio - 0.5).abs() < 1e-9
+        ));
+        assert!(console_command("split-ratio/x").is_none());
+    }
 
     fn tab(id: u64, title: &str, active: bool, pinned: bool) -> TabLabel {
         TabLabel {

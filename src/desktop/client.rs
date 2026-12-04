@@ -141,7 +141,7 @@ wrap_life_span_handler! {
             _extra: Option<&mut Option<DictionaryValue>>,
             _no_js_access: Option<&mut i32>,
         ) -> i32 {
-            open_link(self.window, url, disposition, gesture);
+            open_page_link(self.window, self.tab, url, disposition, gesture);
             1
         }
 
@@ -195,6 +195,45 @@ pub(super) fn open_link(
     }
 }
 
+/// The right side of split view, when the left side's links open there.
+fn linked_target(window: WindowId, from: TabId) -> Option<TabId> {
+    let window = state(window)?;
+    let window = window.borrow();
+    window
+        .split
+        .filter(|[left, right]| window.split_linked && *left == from && *right != from)
+        .map(|[_, right]| right)
+}
+
+/// [`open_link`] for a page's link. One that would open a new tab from the left of a linked
+/// split opens on the right instead, as the original's `linkTarget`.
+fn open_page_link(
+    window: WindowId,
+    tab: TabId,
+    url: Option<&CefString>,
+    disposition: WindowOpenDisposition,
+    gesture: i32,
+) {
+    if gesture != 0
+        && disposition == WindowOpenDisposition::NEW_FOREGROUND_TAB
+        && let Some(address) = url.map(CefString::to_string).filter(|url| is_web(url))
+        && let Some(right) = linked_target(window, tab)
+    {
+        enqueue(window, Command::OpenLinked(right, address));
+        return;
+    }
+    open_link(window, url, disposition, gesture);
+}
+
+/// Whether the page itself is going somewhere, by a link, a form or a script, rather than being
+/// sent there by the browser or its history.
+fn page_initiated(request: &Request) -> bool {
+    let raw = request.transition_type().get_raw();
+    let core = raw & TransitionType::SOURCE_MASK.get_raw();
+    raw & TransitionType::FORWARD_BACK_FLAG.get_raw() == 0
+        && (core == TransitionType::LINK.get_raw() || core == TransitionType::FORM_SUBMIT.get_raw())
+}
+
 wrap_request_handler! {
     struct NavigationEvents { window: WindowId, tab: TabId, profile: SharedProfile }
 
@@ -209,6 +248,15 @@ wrap_request_handler! {
         ) -> i32 {
             let (Some(frame), Some(request)) = (frame, request) else { return 0 };
             let url = CefString::from(&request.url()).to_string();
+            // In linked split view, the left side stays where it is and its links open on the right.
+            if frame.is_main() != 0 && redirected == 0 && is_web(&url)
+                && is_web(&CefString::from(&frame.url()).to_string())
+                && page_initiated(request)
+                && let Some(right) = linked_target(self.window, self.tab)
+            {
+                enqueue(self.window, Command::OpenLinked(right, url));
+                return 1;
+            }
             if !is_internal(&url) {
                 if frame.is_main() != 0 && is_web(&url)
                     && let Some(window) = state(self.window)
@@ -278,7 +326,7 @@ wrap_request_handler! {
             if disposition == WindowOpenDisposition::CURRENT_TAB {
                 return 0;
             }
-            open_link(self.window, url, disposition, gesture);
+            open_page_link(self.window, self.tab, url, disposition, gesture);
             1
         }
 
