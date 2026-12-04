@@ -1,0 +1,90 @@
+//! Browser assistant context preparation, including optional web-search sources.
+//!
+//! The desktop caller supplies page extraction and web search; keeping the
+//! preparation independent lets both use the browser's own request context.
+
+use crate::assistant::{
+    Role,
+    context::{MAX_PAGE_CHARS, PageContext, trim_page},
+    shared::{AssistantRequest, AssistantUpdate, MAX_MENTIONED_TABS},
+};
+use crate::citations::{CitationSource, ContextSource};
+use std::collections::HashSet;
+
+/// The most recent user message is the search query when search is enabled.
+pub fn search_question(request: &AssistantRequest) -> Option<&str> {
+    request
+        .web_search
+        .then(|| {
+            request
+                .messages
+                .iter()
+                .rev()
+                .find(|message| message.role == Role::User)
+                .map_or("", |message| message.content.as_str())
+        })
+        .filter(|question| !question.is_empty())
+}
+
+/// Preserve mention order, removing duplicates before applying the upstream limit.
+pub fn requested_tabs(request: &AssistantRequest) -> Vec<u64> {
+    let mut seen = HashSet::new();
+    request
+        .tab_id
+        .into_iter()
+        .filter(|_| request.include_page)
+        .chain(request.extra_tab_ids.iter().copied())
+        .filter(|id| seen.insert(*id))
+        .take(MAX_MENTIONED_TABS + 1)
+        .collect()
+}
+
+/// Prepare the numbered pages and context event sent before the model request.
+pub fn prepare_context(
+    local: Vec<(PageContext, Option<i64>, ContextSource)>,
+    web: Vec<PageContext>,
+) -> Option<(Vec<PageContext>, AssistantUpdate)> {
+    let found: Vec<_> = local
+        .into_iter()
+        .chain(
+            web.into_iter()
+                .map(|page| (page, None, ContextSource::Page)),
+        )
+        .collect();
+    if found.is_empty() {
+        return None;
+    }
+    let limit = MAX_PAGE_CHARS / found.len();
+    let mut sources = Vec::with_capacity(found.len());
+    let mut pages = Vec::with_capacity(found.len());
+    let mut truncated = false;
+    for (index, (mut page, tab_id, kind)) in found.into_iter().enumerate() {
+        let (text, was_truncated) = trim_page(&page.text, limit);
+        truncated |= was_truncated;
+        page.text = text.to_owned();
+        page.id = Some((index + 1) as u64);
+        sources.push(CitationSource {
+            n: (index + 1) as u64,
+            tab_id,
+            title: page.title.clone(),
+            url: page.url.clone(),
+            kind,
+        });
+        pages.push(page);
+    }
+    let event = AssistantUpdate::Context {
+        title: pages
+            .iter()
+            .map(|page| page.title.as_str())
+            .collect::<Vec<_>>()
+            .join(", "),
+        truncated,
+        source: if sources.len() == 1 {
+            sources[0].kind
+        } else {
+            ContextSource::Page
+        },
+        sources,
+    };
+    Some((pages, event))
+}
