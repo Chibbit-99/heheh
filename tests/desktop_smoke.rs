@@ -152,7 +152,7 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
         for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
-            if line.starts_with("SCB_SAVE ") {
+            if line.starts_with("SCB_SAVE ") || line.starts_with("SCB_NOTIFICATION ") {
                 eprintln!("{line}");
             }
             if line.starts_with("SCB_FIND ")

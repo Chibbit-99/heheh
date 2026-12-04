@@ -18,8 +18,9 @@ pub fn created(browser: &Browser, extra: Option<&DictionaryValue>) {
     });
     if std::env::var_os("SCB_E2E_FIND").is_some() {
         eprintln!(
-            "SCB_NOTIFICATION browser created extra={} held={hold}",
-            extra.is_some()
+            "SCB_NOTIFICATION browser created extra={} held={hold} browser={}",
+            extra.is_some(),
+            browser.identifier()
         );
     }
 }
@@ -88,12 +89,13 @@ pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
     global.delete_value_bykey(Some(&key));
     if std::env::var_os("SCB_E2E_FIND").is_some() {
         eprintln!(
-            "SCB_NOTIFICATION adapter installed={} result={} held={}",
+            "SCB_NOTIFICATION adapter installed={} result={} browser={} held={}",
             success != 0,
             result
                 .as_ref()
                 .map(|value| CefString::from(&value.string_value()).to_string())
                 .unwrap_or_default(),
+            browser.identifier(),
             HOLD.with(|map| map
                 .borrow()
                 .get(&browser.identifier())

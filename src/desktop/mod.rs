@@ -1763,11 +1763,11 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
 
 fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
     APP.with(|state| {
-        state
-            .borrow()
-            .as_ref()
-            .expect("application")
-            .windows
+        let state = state.borrow();
+        let Some(app) = state.as_ref() else {
+            return Vec::new();
+        };
+        app.windows
             .values()
             .filter(|window| Arc::ptr_eq(&window.borrow().profile, profile))
             .cloned()
@@ -2769,5 +2769,18 @@ wrap_menu_model_delegate! {
                 enqueue(self.id, action.clone());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod late_callback_tests {
+    use super::*;
+    #[test]
+    fn session_and_profile_refresh_callbacks_are_noops_after_application_teardown() {
+        assert!(APP.with(|state| state.borrow().is_none()));
+        let profile = Arc::new(Mutex::new(Profile::private(&Default::default())));
+        flush_sessions();
+        assert!(profile_windows(&profile).is_empty());
+        refresh_profile_chrome(&profile);
     }
 }
