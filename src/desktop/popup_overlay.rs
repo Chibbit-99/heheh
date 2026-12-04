@@ -265,11 +265,11 @@ fn activate_popup(window: &BrowserWindow, kind: ActiveKind) -> Option<u64> {
         }));
         overlay.set_visible(1);
     }
-    paint_current(window);
     view.request_focus();
     if let Some(host) = view.browser().and_then(|browser| browser.host()) {
         host.set_focus(1);
     }
+    paint_current(window);
     Some(session)
 }
 
@@ -1018,21 +1018,51 @@ pub(super) fn paint_current(window: &BrowserWindow) {
             r#"(() => {{
   const activeHref = document.activeElement?.getAttribute?.('href');
   document.body.innerHTML = {html_json};
+  const items = [...document.querySelectorAll('.popup-card a[href], .popup-card select')];
+  if (window.__scSiteSession !== {session}) {{
+    window.__scSiteSession = {session};
+    window.__scSiteIdx = 0;
+  }}
   let restored = false;
   if (activeHref) {{
-    for (const el of document.querySelectorAll('a[href]')) {{
-      if (el.getAttribute('href') === activeHref) {{ el.focus(); restored = true; break; }}
-    }}
+    const idx = items.findIndex((el) => el.getAttribute('href') === activeHref);
+    if (idx >= 0) {{ window.__scSiteIdx = idx; items[idx].focus(); restored = true; }}
   }}
-  if (!restored) {{
-    document.querySelector('.popup-card a[href]')?.focus();
+  if (!restored && items.length > 0) {{
+    const idx = Math.min(window.__scSiteIdx || 0, items.length - 1);
+    window.__scSiteIdx = idx;
+    items[idx].focus();
+    requestAnimationFrame(() => {{
+      if (!document.activeElement?.closest?.('.popup-card')) items[idx]?.focus();
+    }});
   }}
-  document.querySelector('.popup-card')?.addEventListener('keydown', (e) => {{
-    if ((e.key === ' ' || e.key === 'Enter') && e.target?.getAttribute?.('role') === 'switch') {{
-      const href = e.target.getAttribute('href');
-      if (href) {{ e.preventDefault(); location.replace(href); }}
-    }}
-  }});
+  if (!window.__scSiteKeyBound) {{
+    window.__scSiteKeyBound = true;
+    window.addEventListener('keydown', (e) => {{
+      if (document.getElementById('tab-search-input')) return;
+      const list = [...document.querySelectorAll('.popup-card a[href], .popup-card select')];
+      if (!list.length) return;
+      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
+        if (document.activeElement?.tagName === 'SELECT') return;
+        e.preventDefault();
+        const step = e.key === 'ArrowDown' ? 1 : -1;
+        const cur = list.indexOf(document.activeElement);
+        const base = cur >= 0 ? cur : (window.__scSiteIdx || 0);
+        const next = (base + step + list.length) % list.length;
+        window.__scSiteIdx = next;
+        list[next]?.focus();
+      }} else if (e.key === 'Enter' || e.key === ' ') {{
+        if (document.activeElement?.tagName === 'SELECT') return;
+        const active = document.activeElement?.closest?.('.popup-card a[href]');
+        const target = active || list[window.__scSiteIdx || 0];
+        const href = target?.getAttribute?.('href');
+        if (href && (e.key === 'Enter' || target?.getAttribute?.('role') === 'switch')) {{
+          e.preventDefault();
+          location.replace(href);
+        }}
+      }}
+    }}, true);
+  }}
   document.getElementById('sc-forget-select')?.addEventListener('change', (e) => {{
     location.replace('https://{ACTION_HOST}/site/forget?mode=' + encodeURIComponent(e.target.value));
   }});

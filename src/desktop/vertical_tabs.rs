@@ -288,6 +288,7 @@ const PAINT_SCRIPT: &str = r#"{
           if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {
             e.preventDefault();
             const next = clamp(cur + (e.key === 'ArrowRight' ? 16 : -16));
+            sep.setAttribute('aria-valuenow', String(next));
             location.replace('https://__ACTION_HOST__/resize/' + next);
           }
         });

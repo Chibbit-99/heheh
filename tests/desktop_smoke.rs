@@ -1001,7 +1001,7 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     thread::sleep(Duration::from_millis(250));
     xdotool(&["key", "ctrl+alt+i"]);
     thread::sleep(Duration::from_millis(280));
-    xdotool(&["key", "--delay", "100", "Tab", "Tab", "Tab", "Return"]);
+    xdotool(&["key", "--delay", "100", "Down", "Down", "Down", "Return"]);
     wait_for("SiteControls persisted per-site AI toggle", || {
         let data = read_profile(profile.path())?;
         data.library
@@ -1015,11 +1015,11 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["key", "Escape"]);
     thread::sleep(Duration::from_millis(120));
 
-    // 6. Sidebar ResizeHandle: click separator on right edge of 240px sidebar,
+    // 7. Sidebar ResizeHandle: click separator on right edge of 240px sidebar,
     // widen with ArrowRight twice (240 -> 272), then double-click to reset (240).
     xdotool(&["mousemove", "--window", &window, "237", "220", "click", "1"]);
-    thread::sleep(Duration::from_millis(80));
-    xdotool(&["key", "--delay", "80", "Right", "Right"]);
+    thread::sleep(Duration::from_millis(100));
+    xdotool(&["key", "--delay", "90", "Right", "Right"]);
     wait_for("sidebar resized via keyboard", || {
         (read_profile(profile.path())?.settings.sidebar_width == 272).then_some(())
     });
@@ -1040,9 +1040,10 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
         (read_profile(profile.path())?.settings.sidebar_width == 240).then_some(())
     });
 
-    // 7. Internal sc://flags/ page + ?find= markFound highlight + flag toggle.
+    // 8. Internal sc://flags/ page + ?find= markFound highlight + flag toggle.
     enter("sc://flags/?find=Typewriter");
     expect_title(&window, "Flags");
+    thread::sleep(Duration::from_millis(150));
     xdotool(&[
         "key", "--delay", "80", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
     ]);
