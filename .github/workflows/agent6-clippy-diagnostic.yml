@@ -23,10 +23,25 @@ jobs:
         shell: bash
         run: |
           set +e
-          cargo clippy --locked --all-targets -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1
+          cargo clippy --locked --all-targets --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.json" 2> "$RUNNER_TEMP/clippy.stderr"
           result=$?
-          cat "$RUNNER_TEMP/clippy.log"
+          cat "$RUNNER_TEMP/clippy.stderr"
           if [ "$result" -ne 0 ]; then
-            python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"clippy.log"; s="\n".join(p.read_text(errors="replace").splitlines()[-150:]); print("::error::"+s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'
+            python3 - <<'PYCODE'
+          import json, os, pathlib
+          path = pathlib.Path(os.environ["RUNNER_TEMP"]) / "clippy.json"
+          errors = []
+          for line in path.read_text(errors="replace").splitlines():
+              try:
+                  message = json.loads(line).get("message", {})
+              except (ValueError, AttributeError):
+                  continue
+              if message.get("level") == "error":
+                  errors.append(message.get("rendered") or message.get("message", "Unknown error"))
+          if not errors:
+              errors = [(pathlib.Path(os.environ["RUNNER_TEMP"]) / "clippy.stderr").read_text(errors="replace")[-3500:]]
+          for error in errors:
+              print("::error::" + error[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A"))
+          PYCODE
           fi
           exit "$result"
