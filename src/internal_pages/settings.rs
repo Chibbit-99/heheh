@@ -607,7 +607,11 @@ fn page_tweaks(view: &SettingsView) -> String {
         let mut actions = format!(
             r#"<a href="{}" class="{ghost}">{}</a>"#,
             escape(&css_editor_url(site)),
-            if css.is_empty() { "Add CSS" } else { "Edit CSS" }
+            if css.is_empty() {
+                "Add CSS"
+            } else {
+                "Edit CSS"
+            }
         );
         if hidden > 0 {
             let _ = write!(
@@ -687,7 +691,10 @@ pub fn save_site_css(settings: &mut Settings, site: &str, css: &str) -> bool {
     let css: String = if css.trim().is_empty() {
         String::new()
     } else {
-        css.replace("\r\n", "\n").chars().take(MAX_SITE_CSS).collect()
+        css.replace("\r\n", "\n")
+            .chars()
+            .take(MAX_SITE_CSS)
+            .collect()
     };
     settings
         .site_appearance
@@ -1348,13 +1355,28 @@ mod tests {
         assert!(empty.contains("Nothing yet. Right-click a page and pick Hide part of this page"));
         assert!(empty.contains(r#"aria-label="Add CSS for a site" placeholder="Add your own CSS for a site, like example.com""#));
 
-        assert!(settings.site_appearance.hide_selector("example.com", ".banner"));
-        assert!(save_site_css(&mut settings, "news.example.org", "p { color: red; }\r\n"));
+        assert!(
+            settings
+                .site_appearance
+                .hide_selector("example.com", ".banner")
+        );
+        assert!(save_site_css(
+            &mut settings,
+            "news.example.org",
+            "p { color: red; }\r\n"
+        ));
         let listed = render(&view(&settings));
         assert!(!listed.contains("Nothing yet."));
-        assert!(listed.contains("<div>example.com</div><div class=\"text-xs text-text-faint\">1 hidden part</div>"));
-        assert!(listed.contains("<div>news.example.org</div><div class=\"text-xs text-text-faint\">Own CSS</div>"));
-        assert!(listed.contains(&format!(r#"href="{}" class="#, escape(&css_editor_url("example.com")))));
+        assert!(listed.contains(
+            "<div>example.com</div><div class=\"text-xs text-text-faint\">1 hidden part</div>"
+        ));
+        assert!(listed.contains(
+            "<div>news.example.org</div><div class=\"text-xs text-text-faint\">Own CSS</div>"
+        ));
+        assert!(listed.contains(&format!(
+            r#"href="{}" class="#,
+            escape(&css_editor_url("example.com"))
+        )));
         assert!(listed.contains(">Add CSS</a>") && listed.contains(">Edit CSS</a>"));
         assert_eq!(listed.matches(">Show all</button>").count(), 1);
         assert!(listed.contains("css-show=example.com"));
@@ -1380,13 +1402,20 @@ mod tests {
         let mut settings = Settings::default();
         let with_font = with_site_font("a { color: blue; }", SiteFont::Serif);
         assert!(settings.site_appearance.save_css("example.com", with_font));
-        assert!(save_site_css(&mut settings, "example.com", "b { color: green; }"));
+        assert!(save_site_css(
+            &mut settings,
+            "example.com",
+            "b { color: green; }"
+        ));
         let css = settings.site_appearance.css("example.com");
         assert_eq!(site_font_of(css), SiteFont::Serif);
         assert!(css.contains("b { color: green; }"));
         assert!(!css.contains("a { color: blue; }"));
         // Emptying it clears the site's own CSS.
         assert!(save_site_css(&mut settings, "example.com", "  "));
-        assert_eq!(settings.site_appearance.css("example.com"), with_site_font("", SiteFont::Serif));
+        assert_eq!(
+            settings.site_appearance.css("example.com"),
+            with_site_font("", SiteFont::Serif)
+        );
     }
 }

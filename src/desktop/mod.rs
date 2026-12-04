@@ -1931,8 +1931,10 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
             Some(site) => (false, settings::css_editor_url(&site)),
             None => (
                 false,
-                pages::make_url(settings::PAGE, &[("problem", "css-site"), ("draft", &css_add)])
-                    + "#appearance",
+                pages::make_url(
+                    settings::PAGE,
+                    &[("problem", "css-site"), ("draft", &css_add)],
+                ) + "#appearance",
             ),
         }
     } else if let Some(site) = css_site.as_deref() {
