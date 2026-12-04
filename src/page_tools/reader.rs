@@ -215,11 +215,11 @@ mod tests {
 
     #[test]
     fn repeated_title_window_uses_utf16_code_units() {
-        // 995 emoji = 1,990 UTF-16 units; a 10-unit heading still fits inside 2,000 units.
-        let inside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(993));
+        // "<p>" (3) + 990 emoji (1,980) + "</p><h2>Hi</h2>" (15) = 1,998 UTF-16 units <= 2,000.
+        let inside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(990));
         assert_eq!(
             without_repeated_title(&inside, "Hi"),
-            format!("<p>{}</p><p>Body</p>", "😀".repeat(993))
+            format!("<p>{}</p><p>Body</p>", "😀".repeat(990))
         );
 
         // 1,000 emoji = 2,000 UTF-16 units (though only 1,000 chars), pushing <h2> past 2,000 units.
