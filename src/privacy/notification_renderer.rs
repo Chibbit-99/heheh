@@ -38,13 +38,6 @@ pub fn update(browser: &Browser, source: ProcessId, message: &ProcessMessage) ->
 
 /// Called while the newly created V8 context is entered, before page scripts.
 pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
-    let address = CefString::from(&frame.url()).to_string();
-    if !super::site_notifications::secure_notification_address(&address) {
-        if std::env::var_os("SCB_E2E_FIND").is_some() {
-            eprintln!("SCB_NOTIFICATION adapter skipped insecure frame");
-        }
-        return;
-    }
     let Some(global) = context.global() else {
         return;
     };

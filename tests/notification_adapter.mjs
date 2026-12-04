@@ -13,7 +13,7 @@ function setup({permission = 'granted', hold = true, fail = false} = {}) {
   class ServiceWorkerRegistration {
     showNotification(title, options) { workers.push([this, title, options]); return Promise.resolve('shown'); }
   }
-  const context = vm.createContext({Notification, ServiceWorkerRegistration, EventTarget, report: (title, body) => {
+  const context = vm.createContext({location: {protocol: 'https:', hostname: 'site.test'}, Notification, ServiceWorkerRegistration, EventTarget, report: (title, body) => {
     calls.push([title, body]); if (fail) throw Error('bridge unavailable'); return hold;
   }});
   vm.runInContext(`${source}(report); delete globalThis.report;`, context);
@@ -57,4 +57,14 @@ test('report payloads are strings bounded to 500 UTF-16 units', () => {
   const {context, calls} = setup();
   vm.runInContext('new Notification("x".repeat(800), {body: "😀".repeat(400)})', context);
   assert.equal(calls[0][0].length, 500); assert.equal(calls[0][1].length, 500);
+});
+
+
+test('insecure web and browser-owned contexts keep the original APIs untouched', () => {
+  for (const location of [{protocol:'http:',hostname:'site.test'}, {protocol:'sc:',hostname:'settings'}, {protocol:'http:',hostname:'localhost.evil.test'}]) {
+    function Notification() {}
+    const context = vm.createContext({location, Notification, EventTarget});
+    vm.runInContext(`${source}(() => { throw Error('must not report'); });`, context);
+    assert.equal(context.Notification, Notification);
+  }
 });

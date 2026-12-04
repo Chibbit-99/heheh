@@ -1,6 +1,10 @@
 ((report) => {
   "use strict";
   const page = globalThis;
+  // At OnContextCreated the CEF frame URL can still describe the retiring
+  // document. Gate on this new JavaScript context, just like the preload did.
+  if (!(location.protocol === "https:" || (location.protocol === "http:" &&
+      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)))) return;
   const Real = page.Notification;
   if (typeof Real !== "function") return;
   const text = value => (typeof value === "string" ? value : value == null ? "" : String(value)).slice(0, 500);
