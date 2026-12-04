@@ -565,7 +565,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 | Original file | Status | Claimed by | Rust destination | Notes |
 | --- | --- | --- | --- | --- |
-| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) · [`.github/workflows/desktop-ci.yml`](.github/workflows/desktop-ci.yml) · [`.github/workflows/no-desktop-ci.yml`](.github/workflows/no-desktop-ci.yml) | Automatic Rust formatting, Clippy, desktop and non-desktop tests and Linux CEF smoke exist; original Windows, installer and Cloudflare Worker coverage is not yet equivalent. |
+| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) · [`.github/workflows/desktop-ci.yml`](.github/workflows/desktop-ci.yml) · [`.github/workflows/no-desktop-ci.yml`](.github/workflows/no-desktop-ci.yml) | Rust formatting, Clippy, Linux CEF smoke and desktop/shared tests exist; Windows shared tests are being added. Windows browser smoke, installers and Cloudflare Worker coverage are not yet equivalent. |
 | `.github/workflows/macos.yml` | **Pending** |  |  |  |
 | `.github/workflows/release.yml` | **Pending** |  |  | Shared scope |
 | `.gitignore` | **Done** |  | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
