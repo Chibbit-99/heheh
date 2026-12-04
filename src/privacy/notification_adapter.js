@@ -1,10 +1,11 @@
 ((report) => {
   "use strict";
   const page = globalThis;
-  // At OnContextCreated the CEF frame URL can still describe the retiring
-  // document. Gate on this new JavaScript context, just like the preload did.
-  if (!(location.protocol === "https:" || (location.protocol === "http:" &&
-      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname)))) return;
+  // CEF can create the context while location is still about:blank. Install
+  // there, but authorize each report against the committed context location.
+  const secure = () => location.protocol === "https:" || (location.protocol === "http:" &&
+      /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname));
+  if (!secure() && location.protocol !== "about:") return "skipped " + location.protocol;
   const Real = page.Notification;
   if (typeof Real !== "function") return;
   const text = value => (typeof value === "string" ? value : value == null ? "" : String(value)).slice(0, 500);
@@ -13,7 +14,7 @@
     icon: options?.icon ?? "", onclick: null, onclose: null, onerror: null, onshow: null,
     close: () => undefined,
   });
-  const send = (title, body) => { try { return report(title, body) === true; } catch { return false; } };
+  const send = (title, body) => { try { return secure() && report(title, body) === true; } catch { return false; } };
   const Wrapped = function (title, options) {
     if (!new.target) throw new TypeError("Failed to construct 'Notification': Please use the 'new' operator.");
     if (Real.permission === "granted" && send(text(title), text(options?.body))) return held(text(title), options);
@@ -29,4 +30,5 @@
       return show.call(this, title, options);
     };
   }
+  return "wrapped " + location.protocol;
 })

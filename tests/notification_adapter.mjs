@@ -68,3 +68,20 @@ test('insecure web and browser-owned contexts keep the original APIs untouched',
     assert.equal(context.Notification, Notification);
   }
 });
+
+test('early about blank context installs but reports only after secure commit', () => {
+  const {context, calls, shown} = setup();
+  const early = vm.createContext({location: {protocol: 'about:', hostname: ''}, Notification: context.Notification, EventTarget, report: () => { throw Error('insecure'); }});
+  // Use a fresh native class, not an already wrapped constructor.
+  class Native { static permission = 'granted'; constructor() { shown.push('native'); } }
+  early.Notification = Native;
+  let count = 0;
+  early.report = () => { count++; return true; };
+  vm.runInContext(`${source}(report);`, early);
+  vm.runInContext('new Notification("Early")', early);
+  assert.equal(count, 0);
+  early.location = {protocol: 'https:', hostname: 'site.test'};
+  vm.runInContext('new Notification("Committed")', early);
+  assert.equal(count, 1);
+  assert.equal(calls.length, 0);
+});

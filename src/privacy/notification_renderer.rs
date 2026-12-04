@@ -73,7 +73,7 @@ pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
         V8Propertyattribute::default(),
     );
     let script = format!(
-        "{}(globalThis.__scterraNotificationBridge); delete globalThis.__scterraNotificationBridge;",
+        "((bridge) => {{ delete globalThis.__scterraNotificationBridge; return ({})(bridge); }})(globalThis.__scterraNotificationBridge);",
         include_str!("notification_adapter.js")
     );
     let mut result = None;
@@ -88,8 +88,12 @@ pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
     global.delete_value_bykey(Some(&key));
     if std::env::var_os("SCB_E2E_FIND").is_some() {
         eprintln!(
-            "SCB_NOTIFICATION adapter installed={} held={}",
+            "SCB_NOTIFICATION adapter installed={} result={} held={}",
             success != 0,
+            result
+                .as_ref()
+                .map(|value| CefString::from(&value.string_value()).to_string())
+                .unwrap_or_default(),
             HOLD.with(|map| map
                 .borrow()
                 .get(&browser.identifier())
@@ -102,6 +106,7 @@ wrap_v8_handler! {
     struct Report { frame: Frame, hold: Rc<Cell<bool>> }
     impl V8Handler {
         fn execute(&self, _name: Option<&CefString>, _object: Option<&mut V8Value>, arguments: Option<&[Option<V8Value>]>, retval: Option<&mut Option<V8Value>>, _exception: Option<&mut CefString>) -> i32 {
+            if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_NOTIFICATION bridge called held={}", self.hold.get()); }
             let Some(args) = arguments.filter(|args| args.len() == 2) else { return 0 };
             let (Some(title), Some(body)) = (&args[0], &args[1]) else { return 0 };
             if title.is_string() == 0 || body.is_string() == 0 { return 0; }
