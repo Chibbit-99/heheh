@@ -179,6 +179,9 @@ struct WindowState {
     split_ratio: f64,
     /// Whether the left page's links open on the right.
     split_linked: bool,
+    /// The first pages wait for the sites rail's document, so the rail can be clicked by the time
+    /// they show. A delayed task shows them anyway should it never load.
+    tabs_waiting: bool,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
     system_dark: bool,
@@ -420,6 +423,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         split,
         split_ratio: SPLIT_STANDARD,
         split_linked: false,
+        tabs_waiting: false,
         workspace_tabs: BTreeMap::new(),
         tabs,
         closed: VecDeque::new(),
@@ -657,7 +661,12 @@ wrap_window_delegate! {
             // The sites rail's document is made with its buttons in it, before the page, so it can
             // be clicked as soon as the window shows.
             sidebar_sites::refresh(&state);
-            show_tabs(&state);
+            if active_chrome(&state).is_some_and(|chrome| chrome.sidebar_sites.has_rail()) {
+                state.borrow_mut().tabs_waiting = true;
+                post_delayed_task(ThreadId::UI, Some(&mut ShowWaitingTabs::new(self.id)), 3_000);
+            } else {
+                show_tabs(&state);
+            }
             refresh_bookmarks(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
@@ -780,6 +789,25 @@ wrap_task! {
     struct Dispatch { id: WindowId, action: Command }
     impl Task {
         fn execute(&self) { dispatch(self.id, self.action.clone()); }
+    }
+}
+
+wrap_task! {
+    struct ShowWaitingTabs { id: WindowId }
+    impl Task {
+        fn execute(&self) {
+            if let Some(window) = state(self.id) {
+                show_waiting_tabs(&window);
+            }
+        }
+    }
+}
+
+/// Shows the first pages once the sites rail can be clicked, if they are still waiting for it.
+fn show_waiting_tabs(window: &BrowserWindow) {
+    let waiting = std::mem::take(&mut window.borrow_mut().tabs_waiting);
+    if waiting {
+        show_tabs(window);
     }
 }
 

@@ -10,7 +10,7 @@ use url::Url;
 
 use super::{
     Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue, pages,
-    sidebar_sites::Action as SiteAction, state,
+    show_waiting_tabs, sidebar_sites::Action as SiteAction, state,
 };
 
 pub(super) const ACTION_HOST: &str = "sc-sidebar.invalid";
@@ -821,12 +821,15 @@ wrap_display_handler! {
 wrap_load_handler! {
     struct SidebarLoad { window: WindowId }
     impl LoadHandler {
-        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+        fn on_load_end(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
                 && let Some(chrome) = active_chrome(&window)
             {
                 chrome.paint_sidebar();
+                if browser.is_some_and(|browser| chrome.sidebar_sites.is_rail(browser)) {
+                    show_waiting_tabs(&window);
+                }
             }
         }
     }

@@ -184,6 +184,20 @@ impl SidebarSites {
         }
     }
 
+    /// Whether the window has a sites rail: any sidebar sites.
+    pub(super) fn has_rail(&self) -> bool {
+        self.has_sites.get() && self.rail_view.borrow().is_some()
+    }
+
+    /// Whether `browser` is the rail's document.
+    pub(super) fn is_rail(&self, browser: &Browser) -> bool {
+        self.rail_view
+            .borrow()
+            .as_ref()
+            .and_then(|view| view.view.browser())
+            .is_some_and(|rail| rail.identifier() == browser.identifier())
+    }
+
     pub(super) fn paint(&self) {
         for cell in [&self.rail_view, &self.header_view, &self.handle_view] {
             if let Some(view) = cell.borrow().as_ref() {
