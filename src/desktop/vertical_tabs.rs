@@ -9,8 +9,8 @@ use scterra::{navigation::is_new_tab, profile::Workspace};
 use url::Url;
 
 use super::{
-    Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue, pages,
-    show_waiting_tabs, sidebar_sites::Action as SiteAction, state,
+    Command, WindowId, active_chrome, chrome::TabLabel, client, enqueue, pages, show_waiting_tabs,
+    sidebar_sites::Action as SiteAction, state,
 };
 
 pub(super) const ACTION_HOST: &str = "sc-sidebar.invalid";
