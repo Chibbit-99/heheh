@@ -921,12 +921,12 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
                             "200 OK",
                             "text/html; charset=utf-8",
                             format!(
-                                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Disposable reader article</title></head><body>\
-                                 <article><h1>Disposable reader article</h1>\
+                                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Disposable reader source {load_number}</title></head><body>\
+                                 <article><h1>Disposable reader source {load_number}</h1>\
                                  <p>First disposable article paragraph containing enough natural prose for Chromium and readability to treat this loopback document as a genuine long-form article during desktop testing.</p>\
                                  <p>Second disposable article paragraph verifying that untrusted scripts and plain-HTTP subresources inside extracted markup stay inert under the sc://reader Content Security Policy.</p>\
                                  <img src=\"http://127.0.0.1:{port}/reader-http-img\" alt=\"probe\">\
-                                 <script>if (location.protocol === 'sc:') {{ document.title = 'Reader script executed'; fetch('http://127.0.0.1:{port}/reader-script-leak'); }} else {{ document.title = 'Disposable reader source {load_number}'; }}</script>\
+                                 <script>if (location.protocol === 'sc:') {{ document.title = 'Reader script executed'; fetch('http://127.0.0.1:{port}/reader-script-leak'); }}</script>\
                                  </article></body></html>"
                             ),
                         )
@@ -1018,16 +1018,19 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let js_article_url = format!("http://127.0.0.1:{port}/js-article");
     enter(&js_article_url);
     expect_title(&window, "Client article ready");
-    wait_for("client-rendered article main-frame load recorded", || {
-        visit_count(profile.path(), &js_article_url)
-    });
+    let js_visits_before =
+        wait_for("client-rendered article main-frame load recorded", || {
+            visit_count(profile.path(), &js_article_url)
+        });
     xdotool(&["key", "F9"]);
-    thread::sleep(Duration::from_millis(400));
-    assert_eq!(
-        active_tab_url(profile.path()).as_deref(),
-        Some(js_article_url.as_str()),
-        "known parity gap: frame.source() reads raw network HTML rather than live rendered DOM"
-    );
+    wait_for("sc://reader/ opened for client-rendered DOM article", || {
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
+    });
+    expect_title(&window, "Client article ready");
+    xdotool(&["key", "F9"]);
+    wait_for("F9 returns from client-rendered sc://reader/ article", || {
+        visit_count(profile.path(), &js_article_url).filter(|&count| count > js_visits_before)
+    });
 
     let reader_url = format!("http://127.0.0.1:{port}/reader-fixture");
     enter(&reader_url);
@@ -1041,10 +1044,10 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let img_hits_before_reader = reader_http_img_hits.load(Ordering::Relaxed);
 
     xdotool(&["key", "F9"]);
-    expect_title(&window, "Disposable reader article");
     wait_for("sc://reader/ opened for disposable fixture", || {
         active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
+    expect_title(&window, "Disposable reader source 1");
     thread::sleep(Duration::from_millis(350));
     assert_eq!(reader_script_leaks.load(Ordering::Relaxed), 0);
     assert_eq!(
@@ -1060,10 +1063,10 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
         });
 
     xdotool(&["key", "F9"]);
-    expect_title(&window, "Disposable reader article");
     wait_for("re-entered sc://reader/ before shutdown", || {
         active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
+    expect_title(&window, "Disposable reader source 2");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("reader browser shutdown", || {
         browser.0.try_wait().expect("wait for browser")
