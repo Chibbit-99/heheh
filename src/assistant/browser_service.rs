@@ -4,12 +4,49 @@
 //! preparation independent lets both use the browser's own request context.
 
 use crate::assistant::{
-    Role,
-    context::{MAX_PAGE_CHARS, PageContext, trim_page},
+    ChatRequest, Role,
+    context::{
+        ASK_TOOL_PROMPT, MAX_PAGE_CHARS, PageContext, REPORT_TOOL_PROMPT, SYSTEM_PROMPT, ask_tool,
+        report_tool, trim_page, with_context,
+    },
     shared::{AssistantRequest, AssistantUpdate, MAX_MENTIONED_TABS},
 };
 use crate::citations::{CitationSource, ContextSource};
 use std::collections::HashSet;
+
+/// Construct the ordinary chat request after collecting page and search context.
+pub fn build_chat_request(
+    request: &AssistantRequest,
+    pages: &[PageContext],
+    model: String,
+    hosted: bool,
+    memory: &[crate::memory::MemoryNote],
+    reply_style: &str,
+) -> ChatRequest {
+    let instructions = if hosted {
+        crate::reports::questions::QUESTION_INSTRUCTIONS.to_owned()
+    } else {
+        format!("{REPORT_TOOL_PROMPT}\n\n{ASK_TOOL_PROMPT}")
+    };
+    ChatRequest {
+        model,
+        system: format!(
+            "{}{}{}\n\n{}",
+            SYSTEM_PROMPT.as_str(),
+            crate::memory::memory_prompt(memory),
+            crate::settings::reply_style_prompt(reply_style),
+            instructions
+        ),
+        messages: with_context(&request.messages, pages, request.selection.as_deref()),
+        max_tokens: 16_000,
+        tools: if hosted {
+            Vec::new()
+        } else {
+            vec![report_tool(), ask_tool()]
+        },
+        ..Default::default()
+    }
+}
 
 /// The most recent user message is the search query when search is enabled.
 pub fn search_question(request: &AssistantRequest) -> Option<&str> {

@@ -1,10 +1,10 @@
-pub use scterra::{assistant, citations};
+pub use scterra::{assistant, citations, memory, reports, settings};
 
 #[path = "../src/assistant/browser_service.rs"]
 #[allow(dead_code)]
 mod browser_service;
 
-use browser_service::{prepare_context, requested_tabs, search_question};
+use browser_service::{build_chat_request, prepare_context, requested_tabs, search_question};
 use scterra::assistant::{
     ChatMessage, Role,
     context::PageContext,
@@ -19,6 +19,40 @@ fn page(title: &str, text: String) -> PageContext {
         text,
         id: None,
     }
+}
+
+#[test]
+fn chat_includes_numbered_web_sources_and_hosted_tool_policy() {
+    let request = AssistantRequest {
+        messages: vec![ChatMessage::text(Role::User, "What happened?")],
+        selection: Some("excerpt".into()),
+        web_search: true,
+        ..Default::default()
+    };
+    let mut source = page("web", "A result".into());
+    source.id = Some(1);
+    let hosted = build_chat_request(
+        &request,
+        &[source.clone()],
+        "model".into(),
+        true,
+        &[],
+        "normal",
+    );
+    assert!(hosted.tools.is_empty());
+    assert!(hosted.messages[0].content.contains("<page id=\"1\""));
+    assert!(hosted.messages[0].content.contains("<selection>\nexcerpt"));
+    assert!(hosted.system.contains("scterra-question"));
+    let local = build_chat_request(&request, &[source], "model".into(), false, &[], "normal");
+    assert_eq!(
+        local
+            .tools
+            .iter()
+            .map(|tool| tool.name.as_str())
+            .collect::<Vec<_>>(),
+        vec!["write_report", "ask_user"]
+    );
+    assert_eq!(local.max_tokens, 16_000);
 }
 
 #[test]
