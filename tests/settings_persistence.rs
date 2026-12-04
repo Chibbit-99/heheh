@@ -48,3 +48,64 @@ fn normal_profile_changed_captures_settings_and_filters_malformed_legacy_timesta
     private.flush().unwrap();
     assert!(!profile.settings_changed_at().contains_key("homePage"));
 }
+
+#[test]
+fn malformed_preferences_do_not_hide_valid_neighbors_or_break_profile_startup() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("profile.json"),
+        serde_json::json!({
+            "settings": {
+                "theme": "dark", "address_autofill": "false", "restore_session": null,
+                "home_page": "https://home.test/", "shortcut_overrides": "broken",
+                "global_privacy_control": {}, "usage_stats": true,
+                "startup_pages": [42], "bookmarks_bar": false
+            },
+            "bookmarks": [{"url":"https://saved.test/", "title":"Keep me"}]
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(profile.data.settings.theme, Theme::Dark);
+    assert!(
+        profile.data.settings.address_autofill,
+        "invalid value uses the true browser default"
+    );
+    assert!(profile.data.settings.restore_session);
+    assert!(profile.data.settings.global_privacy_control);
+    assert!(profile.data.settings.usage_stats);
+    assert!(!profile.data.settings.bookmarks_bar);
+    assert_eq!(profile.data.settings.home_page, "https://home.test/");
+    assert!(profile.data.settings.shortcut_overrides.is_empty());
+    assert!(profile.data.settings.startup_pages.is_empty());
+    assert!(
+        profile.settings_changed_at().is_empty(),
+        "loading/sanitization is not a user change"
+    );
+    assert_eq!(profile.data.bookmarks[0].title, "Keep me");
+}
+
+#[test]
+fn non_object_preferences_use_defaults_and_invalid_shortcut_definitions_are_ignored() {
+    for raw in [
+        serde_json::json!(null),
+        serde_json::json!([]),
+        serde_json::json!("bad"),
+    ] {
+        let settings: scterra::profile::Settings = serde_json::from_value(raw).unwrap();
+        assert_eq!(settings, scterra::profile::Settings::default());
+    }
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(
+        directory.path().join("profile.json"),
+        serde_json::json!({
+            "settings": {"shortcut_overrides": {"unknown-action":["Ctrl+Q"]}, "theme":"light"}
+        })
+        .to_string(),
+    )
+    .unwrap();
+    let profile = Profile::open(directory.path().into()).unwrap();
+    assert!(profile.data.settings.shortcut_overrides.is_empty());
+    assert_eq!(profile.data.settings.theme, Theme::Light);
+}

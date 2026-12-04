@@ -14,8 +14,7 @@ use crate::sidebar_sites::{MAX_SIDEBAR_SITES, SidebarSite};
 const MAX_HISTORY: usize = 10_000;
 const MAX_TABS: usize = 200;
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(default)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Settings {
     pub search_template: String,
     pub address_autofill: bool,
@@ -38,6 +37,45 @@ pub struct Settings {
     pub home_page: String,
     pub shortcut_overrides: crate::tab_tools::shortcuts::ShortcutOverrides,
     pub recent_tab_order: bool,
+}
+
+// Preferences are untrusted persisted input, not a reason to discard an entire
+// profile. As sanitizeSettings did, retain independently valid keys and use
+// the browser's actual default (not T::default()) for malformed values.
+impl<'de> Deserialize<'de> for Settings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = serde_json::Value::deserialize(deserializer)?;
+        let mut settings = Self::default();
+        macro_rules! read {
+            ($($field:ident),* $(,)?) => { $(
+                if let Some(value) = raw.get(stringify!($field))
+                    && let Ok(value) = serde_json::from_value(value.clone())
+                { settings.$field = value; }
+            )* };
+        }
+        read!(
+            search_template,
+            address_autofill,
+            theme,
+            vertical_tabs,
+            sidebar_collapsed,
+            sidebar_sites,
+            bookmarks_bar,
+            restore_session,
+            crash_reports,
+            usage_stats,
+            strip_tracking,
+            privacy,
+            global_privacy_control,
+            site_appearance,
+            open_startup_pages,
+            startup_pages,
+            home_page,
+            shortcut_overrides,
+            recent_tab_order
+        );
+        Ok(settings)
+    }
 }
 
 impl Settings {

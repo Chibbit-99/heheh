@@ -166,7 +166,8 @@ fn native_combo(combo: &str) -> Option<(i32, bool, bool, bool)> {
         "Right" => 39,
         "Down" => 40,
         ";" => 186,
-        "=" | "Plus" => 187,
+        "=" => 187,
+        "Plus" => 107,
         "," => 188,
         "-" => 189,
         "." => 190,
@@ -216,5 +217,6 @@ mod tests {
             Some((123, true, true, false))
         );
         assert_eq!(native_combo("Ctrl+Alt+9"), Some((57, false, true, true)));
+        assert_eq!(native_combo("Ctrl+Plus"), Some((107, false, true, false)));
     }
 }

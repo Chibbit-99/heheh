@@ -191,6 +191,34 @@ fn enter(address: &str) {
     xdotool(&["key", "Return"]);
 }
 
+// Give Chromium actual mouse focus before using a document access key. Native
+// accelerator commands are queued; Escape followed immediately by Alt can race
+// the focus handoff from the address field on a busy CI runner.
+fn focus_document(window: &str) {
+    let geometry = xdotool(&["getwindowgeometry", "--shell", window]);
+    let dimension = |key: &str| {
+        geometry
+            .lines()
+            .find_map(|line| line.strip_prefix(key))
+            .and_then(|value| value.parse::<i32>().ok())
+            .unwrap()
+    };
+    let x = (dimension("WIDTH=") - 50).to_string();
+    let y = (dimension("HEIGHT=") - 50).to_string();
+    xdotool(&[
+        "windowfocus",
+        window,
+        "mousemove",
+        "--sync",
+        "--window",
+        window,
+        &x,
+        &y,
+        "click",
+        "1",
+    ]);
+}
+
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
@@ -1021,7 +1049,8 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
     // main-frame completion before activating the actual, trusted clear link.
     // Re-entering the same URL here races the old title against the new load.
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["windowfocus", &window, "key", "ctrl+l", "Escape", "alt+c"]);
+    focus_document(&window);
+    xdotool(&["key", "--delay", "120", "alt+c"]);
     wait_for("native log clear persisted", || {
         read_profile(directory.path())?
             .reporter
@@ -1420,7 +1449,8 @@ fn native_download_persists_matches_the_repository_and_clear_keeps_the_file() {
         completed
     );
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["windowfocus", &window, "key", "ctrl+l", "Escape", "alt+c"]);
+    focus_document(&window);
+    xdotool(&["key", "--delay", "120", "alt+c"]);
     wait_for("native clear finished removes both record views", || {
         let data = read_profile(directory.path())?;
         (data.downloads.is_empty() && data.library.downloads.list().is_empty()).then_some(())
@@ -1602,7 +1632,8 @@ fn native_permission_prompts_can_be_answered_revoked_live_and_cancelled_on_close
     enter("sc://permissions/");
     expect_title(&window, "Site permissions");
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["key", "ctrl+l", "Escape", "alt+r"]);
+    focus_document(&window);
+    xdotool(&["key", "--delay", "120", "alt+r"]);
     wait_for("live revoke persisted", || {
         let data = read_profile(directory.path())?;
         data.library
@@ -1731,4 +1762,106 @@ fn native_site_css_imports_work_without_weakening_the_page_policy() {
             .unwrap())
         .success()
     );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_snooze_wakes_overdue_tabs_on_startup_and_site_tabs_after_restart() {
+    use scterra::{
+        profile::{Profile, now_ms},
+        snooze::SnoozedTab,
+    };
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let overdue_url = format!("http://127.0.0.1:{port}/other-study");
+    let site_url = format!("http://127.0.0.1:{port}/second");
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    let now = now_ms() as i64;
+    for (id, url, wake_at, host) in [
+        ("overdue", overdue_url.as_str(), now - 1000, None),
+        (
+            "site",
+            site_url.as_str(),
+            now + 86_400_000,
+            Some("localhost"),
+        ),
+    ] {
+        profile
+            .data
+            .tab_utilities
+            .snoozed
+            .add(SnoozedTab {
+                id: id.into(),
+                url: url.into(),
+                title: id.into(),
+                container: None,
+                snoozed_at: now - 2000,
+                wake_at,
+                wake_host: host.map(str::to_owned),
+                group: None,
+            })
+            .unwrap();
+    }
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let mut browser = launch(
+        directory.path(),
+        Some(&format!("http://127.0.0.1:{port}/article")),
+    );
+    let window = wait_for("snooze startup page", || {
+        window_with_title("Reader smoke article")
+    });
+    wait_for(
+        "startup timer wakes overdue tab without consuming future site tab",
+        || {
+            let data = read_profile(directory.path())?;
+            (data.tab_utilities.snoozed.list().len() == 1
+                && data
+                    .windows
+                    .iter()
+                    .flat_map(|window| &window.tabs)
+                    .any(|tab| tab.url == overdue_url))
+            .then_some(())
+        },
+    );
+    expect_title(&window, "Reader smoke article"); // Wakes in the background.
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("snooze restart shutdown", || browser.0.try_wait().unwrap()).success());
+
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("snooze restored active page", || {
+        window_with_title("Reader smoke article")
+    });
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .tab_utilities
+            .snoozed
+            .list()
+            .len(),
+        1
+    );
+    xdotool(&["windowfocus", &window]);
+    enter(&format!("http://localhost:{port}/study"));
+    expect_title(&window, "Study smoke page");
+    wait_for(
+        "opening matching host consumes the remaining snooze once",
+        || {
+            let data = read_profile(directory.path())?;
+            (data.tab_utilities.snoozed.list().is_empty()
+                && data
+                    .windows
+                    .iter()
+                    .flat_map(|window| &window.tabs)
+                    .filter(|tab| tab.url == site_url)
+                    .count()
+                    == 1)
+                .then_some(())
+        },
+    );
+    xdotool(&["key", "ctrl+9"]);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "ctrl+q"]);
+    assert!(wait_for("snooze fixture shutdown", || browser.0.try_wait().unwrap()).success());
 }

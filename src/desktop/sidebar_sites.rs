@@ -9,7 +9,7 @@ use std::{
 
 use cef::*;
 use scterra::{
-    navigation::{clean_address, is_internal, is_web},
+    navigation::{clean_address, is_web},
     profile::now_ms,
     sidebar_sites::{MAX_SIDEBAR_SITES, MAX_SIDEBAR_TITLE_LENGTH, SidebarSite, SidebarSiteState},
 };
@@ -81,7 +81,9 @@ pub(super) struct SidebarSites {
     width: Arc<AtomicI32>,
     loaded: RefCell<VecDeque<Loaded>>,
     open: Cell<bool>,
-    hidden: Cell<bool>,
+    hidden: Cell<scterra::sidebar_sites::HiddenReasons>,
+    window: WindowId,
+    resize_revision: Cell<u64>,
     dark: Cell<bool>,
     rendered_rail: RefCell<Option<RenderedRail>>,
 }
@@ -140,7 +142,9 @@ impl SidebarSites {
             width,
             loaded: RefCell::new(VecDeque::new()),
             open: Cell::new(false),
-            hidden: Cell::new(false),
+            hidden: Cell::new(Default::default()),
+            window,
+            resize_revision: Cell::new(0),
             dark: Cell::new(false),
             rendered_rail: RefCell::new(None),
         }
@@ -156,24 +160,38 @@ impl SidebarSites {
     pub(super) fn fit(&self, window_width: i32, tab_width: i32) {
         let width = (window_width - tab_width - RAIL_WIDTH - 160).clamp(120, PANEL_WIDTH);
         if self.width.swap(width, Ordering::Relaxed) != width {
+            self.set_hidden_for(scterra::sidebar_sites::HiddenFor::Resizing, true);
+            let revision = self.resize_revision.get().saturating_add(1);
+            self.resize_revision.set(revision);
+            post_delayed_task(
+                ThreadId::UI,
+                Some(&mut ResizeSettled::new(self.window, revision)),
+                150,
+            );
             self.panel.invalidate_layout();
         }
     }
 
     pub(super) fn set_hidden(&self, hidden: bool) {
-        self.hidden.set(hidden);
+        self.set_hidden_for(scterra::sidebar_sites::HiddenFor::Fullscreen, hidden);
+    }
+
+    fn set_hidden_for(&self, reason: scterra::sidebar_sites::HiddenFor, hidden: bool) {
+        let mut reasons = self.hidden.get();
+        reasons.set(reason, hidden);
+        self.hidden.set(reasons);
         self.apply_visibility();
     }
 
     fn apply_visibility(&self) {
-        let open = self.open.get() && !self.hidden.get();
+        let open = self.open.get() && !self.hidden.get().is_hidden();
         let has_sites = self
             .rendered_rail
             .borrow()
             .as_ref()
             .is_some_and(|(sites, _, _)| !sites.is_empty());
         self.rail
-            .set_visible(i32::from(has_sites && !self.hidden.get()));
+            .set_visible(i32::from(has_sites && !self.hidden.get().is_hidden()));
         self.panel.set_visible(i32::from(open));
         for (index, entry) in self.loaded.borrow().iter().enumerate() {
             entry.view.set_visible(i32::from(open && index == 0));
@@ -678,12 +696,8 @@ wrap_request_handler! {
         fn on_before_browse(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _gesture: i32, _redirected: i32) -> i32 {
             let (Some(browser), Some(frame), Some(request)) = (browser, frame, request) else { return 1 };
             let url = CefString::from(&request.url()).to_string();
-            if frame.is_main() == 0 {
-                return i32::from(is_internal(&url));
-            }
-            if !is_web(&url) {
-                return 1;
-            }
+            if !scterra::sidebar_sites::allows_navigation(&url, frame.is_main() != 0) { return 1; }
+            if frame.is_main() == 0 { return 0; }
             if let Some(window) = state(self.window)
                 && let Ok(profile) = self.profile.lock()
             {
@@ -718,6 +732,21 @@ wrap_request_handler! {
         fn on_render_process_terminated(&self, browser: Option<&mut Browser>, _status: TerminationStatus, _code: i32, _error: Option<&CefString>) {
             if let Some(browser) = browser {
                 enqueue(self.window, Command::SidebarSites(Action::Crashed(browser.identifier())));
+            }
+        }
+    }
+}
+
+wrap_task! {
+    struct ResizeSettled { window: WindowId, revision: u64 }
+    impl Task {
+        fn execute(&self) {
+            if let Some(window) = state(self.window)
+                && let Some(chrome) = active_chrome(&window)
+                && chrome.sidebar_sites.resize_revision.get() == self.revision
+            {
+                chrome.sidebar_sites.set_hidden_for(scterra::sidebar_sites::HiddenFor::Resizing, false);
+                chrome.root.layout();
             }
         }
     }
