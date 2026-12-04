@@ -1,4 +1,4 @@
-((report) => {
+(function install(report) {
   "use strict";
   const page = globalThis;
   // CEF can create the context while location is still about:blank. Install
@@ -7,7 +7,15 @@
       /^(localhost|127\.0\.0\.1|\[::1\])$/.test(location.hostname));
   if (!secure() && location.protocol !== "about:") return "skipped " + location.protocol;
   const Real = page.Notification;
-  if (typeof Real !== "function") return;
+  if (typeof Real !== "function") {
+    // Some CEF contexts precede installation of secure-window Web APIs. Retry
+    // once at document readiness; do not replace an absent/unsupported API.
+    if (typeof document !== "undefined" && document.readyState === "loading") {
+      document.addEventListener("DOMContentLoaded", () => install(report), {once: true});
+      return "deferred " + typeof Real;
+    }
+    return "unavailable " + typeof Real;
+  }
   const text = value => (typeof value === "string" ? value : value == null ? "" : String(value)).slice(0, 500);
   const held = (title, options) => Object.assign(new page.EventTarget(), {
     title, body: options?.body ?? "", tag: options?.tag ?? "", data: options?.data ?? null,

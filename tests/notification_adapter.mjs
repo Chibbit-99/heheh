@@ -85,3 +85,20 @@ test('early about blank context installs but reports only after secure commit', 
   assert.equal(count, 1);
   assert.equal(calls.length, 0);
 });
+
+test('a CEF context without Web APIs retries once when the secure document is ready', () => {
+  const callbacks = [];
+  let reports = 0;
+  const context = vm.createContext({location: {protocol: 'https:', hostname: 'site.test'}, EventTarget,
+    document: {readyState: 'loading', addEventListener(name, callback, options) {
+      assert.equal(name, 'DOMContentLoaded'); assert.equal(options.once, true); callbacks.push(callback);
+    }}, report: () => { reports++; return true; }});
+  assert.equal(vm.runInContext(`${source}(report)`, context), 'deferred undefined');
+  assert.equal(context.Notification, undefined);
+  class Native { static permission = 'granted'; constructor() { throw Error('must hold'); } }
+  context.Notification = Native;
+  context.document.readyState = 'interactive';
+  callbacks.shift()();
+  vm.runInContext('new Notification("Ready").close()', context);
+  assert.equal(reports, 1); assert.equal(callbacks.length, 0);
+});

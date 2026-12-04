@@ -1408,13 +1408,8 @@ fn native_complete_html_save_writes_captured_stylesheet_beside_rendered_html() {
     );
     assert!(html.contains(&relative), "rewritten HTML: {html}");
     assert!(!html.contains(&format!("http://127.0.0.1:{port}/saved.css")));
-    xdotool(&["windowfocus", &window, "key", "ctrl+o"]);
-    let dialog = wait_for("open saved complete HTML", || {
-        window_with_title("Open file")
-    });
-    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
-    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
-    xdotool(&["key", "Return"]);
+    focus_document(&window);
+    enter(url::Url::from_file_path(&output).unwrap().as_str());
     expect_title(&window, "Complete HTML offline");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("complete HTML shutdown", || browser.0.try_wait().unwrap()).success());
@@ -2382,15 +2377,21 @@ fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_rest
     let window = wait_for("bookmark-all first web page", || {
         window_with_title("Rust browser smoke")
     });
-    xdotool(&["windowfocus", &window, "key", "ctrl+t"]);
-    enter(&second);
-    expect_title(&window, "Second smoke page");
+    find_trace(&events, "SCB_FIND loaded");
+    for address in [&second, &second] {
+        xdotool(&["windowfocus", &window, "key", "ctrl+t"]);
+        expect_title(&window, "New tab");
+        find_trace(&events, "SCB_FIND loaded");
+        enter(address);
+        expect_title(&window, "Second smoke page");
+        find_trace(&events, "SCB_FIND loaded");
+    }
     xdotool(&["key", "ctrl+t"]);
-    enter(&second);
-    expect_title(&window, "Second smoke page");
-    xdotool(&["key", "ctrl+t"]);
+    expect_title(&window, "New tab");
+    find_trace(&events, "SCB_FIND loaded");
     enter("sc://settings/");
     expect_title(&window, "Settings");
+    find_trace(&events, "SCB_FIND loaded");
     xdotool(&["key", "ctrl+shift+d"]);
     find_trace(&events, "SCB_NOTICE Bookmarked 1 tab in");
     let expected = wait_for("native Bookmark all tabs persistence", || {
@@ -2772,7 +2773,13 @@ fn native_sidebar_resize_and_fullscreen_keep_the_cached_panel_without_reloading(
     xdotool(&["key", "F11"]);
     find_trace(
         &events,
-        "SCB_SIDEBAR visibility reason=fullscreen hidden=false open=true visible=true",
+        "SCB_SIDEBAR visibility reason=fullscreen hidden=false open=true",
+    );
+    // Fullscreen exit can itself resize the window. The independent resize
+    // reason must keep the panel hidden until that resize has settled.
+    find_trace(
+        &events,
+        "SCB_SIDEBAR visibility reason=resize hidden=false open=true visible=true",
     );
     assert!(
         loaded.try_recv().is_err(),
