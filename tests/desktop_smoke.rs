@@ -997,7 +997,8 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
         );
     });
 
-    // 5. SiteControls overlay (Ctrl+Alt+I): toggle AI on this site and persist.
+    // 6. SiteControls overlay (Ctrl+Alt+I): toggle AI on this site and persist.
+    thread::sleep(Duration::from_millis(250));
     xdotool(&["key", "ctrl+alt+i"]);
     thread::sleep(Duration::from_millis(280));
     xdotool(&["key", "--delay", "100", "Tab", "Tab", "Tab", "Return"]);
@@ -1012,6 +1013,7 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
             .then_some(())
     });
     xdotool(&["key", "Escape"]);
+    thread::sleep(Duration::from_millis(120));
 
     // 6. Sidebar ResizeHandle: click separator on right edge of 240px sidebar,
     // widen with ArrowRight twice (240 -> 272), then double-click to reset (240).

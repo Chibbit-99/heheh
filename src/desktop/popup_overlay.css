@@ -325,6 +325,14 @@ html, body {
 .sc-footer a:hover {
     text-decoration: underline;
 }
+.sc-sr {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+}
 .sc-qr {
     display: flex;
     flex-direction: column;

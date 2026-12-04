@@ -826,12 +826,15 @@ wrap_browser_view_delegate! {
     impl ViewDelegate {
         fn on_focus(&self, _view: Option<&mut View>) {
             if let Some(window) = state(self.id) {
-                let (changed, restore_address_focus) = {
+                let (changed, restore_address_focus, restore_popup_focus) = {
                     let mut state = window.borrow_mut();
-                    let restore = state.pending_address_focus.is_some_and(|(t, since)| {
-                        t == self.tab
-                            && since.elapsed() < std::time::Duration::from_millis(600)
-                    }) && state.active == self.tab;
+                    let restore_popup = state.popup.is_some();
+                    let restore = !restore_popup
+                        && state.pending_address_focus.is_some_and(|(t, since)| {
+                            t == self.tab
+                                && since.elapsed() < std::time::Duration::from_millis(600)
+                        })
+                        && state.active == self.tab;
                     let split_changed = if state
                         .split
                         .is_some_and(|split| split.contains(&self.tab))
@@ -842,12 +845,14 @@ wrap_browser_view_delegate! {
                     } else {
                         false
                     };
-                    (split_changed, restore)
+                    (split_changed, restore, restore_popup)
                 };
                 if changed {
                     refresh(&window, true);
                 }
-                if restore_address_focus {
+                if restore_popup_focus {
+                    enqueue(self.id, Command::Popup(popup_overlay::Action::RestoreFocus));
+                } else if restore_address_focus {
                     enqueue(self.id, Command::RestoreAddressFocus(self.tab));
                 }
             }

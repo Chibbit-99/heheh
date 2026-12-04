@@ -50,6 +50,7 @@ pub(super) enum Action {
     OpenTabSearch,
     ToggleSiteControls,
     CloseCurrent,
+    RestoreFocus,
     RouteCurrent(Url),
     TabText(u64, TabId, String),
 }
@@ -116,6 +117,35 @@ pub(super) fn run(window: &BrowserWindow, action: Action) {
         Action::CloseCurrent => {
             if window.borrow().popup.is_some() {
                 close(window);
+            }
+        }
+        Action::RestoreFocus => {
+            let view = {
+                let state = window.borrow();
+                state
+                    .popup
+                    .as_ref()
+                    .and(state.popup_host.as_ref())
+                    .map(|host| host.view.clone())
+            };
+            if let Some(view) = view {
+                view.request_focus();
+                if let Some(host) = view.browser().and_then(|browser| browser.host()) {
+                    host.set_focus(1);
+                }
+                if let Some(frame) = view.browser().and_then(|browser| browser.main_frame())
+                    && CefString::from(&frame.url())
+                        .to_string()
+                        .starts_with("data:text/html;base64,")
+                {
+                    frame.execute_java_script(
+                        Some(&CefString::from(
+                            "if (!document.activeElement || !document.activeElement.closest?.('.popup-card')) { (document.getElementById('tab-search-input') || document.querySelector('.popup-card a[href]'))?.focus(); }",
+                        )),
+                        None,
+                        0,
+                    );
+                }
             }
         }
         Action::RouteCurrent(route) => {
@@ -997,6 +1027,12 @@ pub(super) fn paint_current(window: &BrowserWindow) {
   if (!restored) {{
     document.querySelector('.popup-card a[href]')?.focus();
   }}
+  document.querySelector('.popup-card')?.addEventListener('keydown', (e) => {{
+    if ((e.key === ' ' || e.key === 'Enter') && e.target?.getAttribute?.('role') === 'switch') {{
+      const href = e.target.getAttribute('href');
+      if (href) {{ e.preventDefault(); location.replace(href); }}
+    }}
+  }});
   document.getElementById('sc-forget-select')?.addEventListener('change', (e) => {{
     location.replace('https://{ACTION_HOST}/site/forget?mode=' + encodeURIComponent(e.target.value));
   }});
@@ -1317,13 +1353,13 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
         if let Some(checked) = model.tracking_switch_checked {
             let _ = write!(
                 body,
-                r#"<div class="sc-row"><div class="sc-row-copy"><span>Tracking protection</span><small>{}</small></div><a class="sc-switch" role="switch" aria-checked="{checked}" aria-label="Tracking protection on this site" href="https://{ACTION_HOST}/site/tracking"></a></div>"#,
+                r#"<div class="sc-row"><div class="sc-row-copy"><span>Tracking protection</span><small>{}</small></div><a class="sc-switch" role="switch" tabindex="0" aria-checked="{checked}" aria-label="Tracking protection on this site" href="https://{ACTION_HOST}/site/tracking"><span class="sc-sr">Tracking protection</span></a></div>"#,
                 pages::escape(&model.tracking_caption),
             );
         }
         let _ = write!(
             body,
-            r#"<div class="sc-row"><div class="sc-row-copy"><span>AI on this site</span><small>{}</small></div><a class="sc-switch" role="switch" aria-checked="{}" aria-label="AI on this site" href="https://{ACTION_HOST}/site/ai"></a></div>"#,
+            r#"<div class="sc-row"><div class="sc-row-copy"><span>AI on this site</span><small>{}</small></div><a class="sc-switch" role="switch" tabindex="0" aria-checked="{}" aria-label="AI on this site" href="https://{ACTION_HOST}/site/ai"><span class="sc-sr">AI on this site</span></a></div>"#,
             pages::escape(model.ai_hint),
             model.ai_checked,
         );
@@ -1417,12 +1453,13 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
                 let switch_label = item.switch_label.as_deref().unwrap_or(&item.label);
                 let _ = write!(
                     body,
-                    r#"<div class="sc-row"><div class="sc-row-copy"><span>{}</span><small>{}</small></div><a class="sc-switch" role="switch" aria-checked="{}" aria-label="{}" href="https://{ACTION_HOST}/site/content?kind={}"></a></div>"#,
+                    r#"<div class="sc-row"><div class="sc-row-copy"><span>{}</span><small>{}</small></div><a class="sc-switch" role="switch" tabindex="0" aria-checked="{}" aria-label="{}" href="https://{ACTION_HOST}/site/content?kind={}"><span class="sc-sr">{}</span></a></div>"#,
                     pages::escape(&item.label),
                     pages::escape(&item.hint),
                     item.checked,
                     pages::escape(switch_label),
                     pages::escape(&item.id),
+                    pages::escape(switch_label),
                 );
             }
             body.push_str("</div>");

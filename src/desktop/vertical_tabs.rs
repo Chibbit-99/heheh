@@ -297,13 +297,17 @@ const PAINT_SCRIPT: &str = r#"{
         });
         sep.addEventListener('pointerdown', (e) => {
           if (e.button !== 0) return;
-          e.preventDefault();
           sep.focus();
           const startX = e.screenX;
           const startW = Number(sep.getAttribute('aria-valuenow')) || __DEF_W__;
           let lastW = startW;
-          sep.setPointerCapture(e.pointerId);
+          let captured = false;
           const onMove = (ev) => {
+            if (!captured && Math.abs(ev.screenX - startX) >= 2) {
+              captured = true;
+              sep.setPointerCapture(e.pointerId);
+            }
+            if (!captured) return;
             const next = clamp(startW + (ev.screenX - startX));
             if (next !== lastW) {
               lastW = next;
