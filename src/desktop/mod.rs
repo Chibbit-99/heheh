@@ -633,7 +633,17 @@ wrap_window_delegate! {
         }
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
-            if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
+            if let Some((key, shift, ctrl, alt, command)) =
+                SHORTCUTS.get(index.saturating_sub(1) as usize)
+            {
+                if std::env::var_os("SCTERRA_SMOKE_TRACE").is_some() {
+                    let anchor = state(self.id)
+                        .and_then(|w| active_chrome(&w))
+                        .map(|c| c.site_controls_anchor());
+                    eprintln!(
+                        "[trace] on_accelerator idx={index} key={key} s={shift} c={ctrl} a={alt} anchor={anchor:?}"
+                    );
+                }
                 enqueue(self.id, command.clone());
                 return 1;
             }

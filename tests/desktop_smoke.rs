@@ -92,6 +92,7 @@ fn launch(directory: &Path, address: Option<&str>) -> Browser {
     let mut command = Command::new(env!("CARGO_BIN_EXE_scterra"));
     command
         .env("SCTERRA_DATA_DIR", directory)
+        .env("SCTERRA_SMOKE_TRACE", "1")
         .env("XDG_CACHE_HOME", directory.join("cache"))
         .arg("--disable-gpu")
         .arg("--disable-background-networking")
@@ -1002,7 +1003,7 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["windowfocus", &window, "key", "alt+i"]);
     thread::sleep(Duration::from_millis(280));
     xdotool(&["key", "--delay", "100", "Down", "Down", "Down", "Return"]);
-    wait_for("SiteControls persisted per-site AI toggle", || {
+    let ai_persisted = || {
         let data = read_profile(profile.path())?;
         data.library
             .values
@@ -1011,7 +1012,16 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
             .iter()
             .any(|entry| entry.as_str() == Some("127.0.0.1"))
             .then_some(())
-    });
+    };
+    thread::sleep(Duration::from_millis(400));
+    if ai_persisted().is_none() {
+        eprintln!(
+            "[smoke] Step 6 after alt+i: values={:?} off_hosts={:?}",
+            read_profile(profile.path()).map(|d| d.library.values),
+            read_profile(profile.path()).map(|d| d.settings.privacy.off_hosts)
+        );
+    }
+    wait_for("SiteControls persisted per-site AI toggle", ai_persisted);
     xdotool(&["key", "Escape"]);
     thread::sleep(Duration::from_millis(120));
 

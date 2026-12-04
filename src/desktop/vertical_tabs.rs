@@ -588,6 +588,11 @@ wrap_keyboard_handler! {
 
     impl KeyboardHandler {
         fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN)
+                && super::popup_overlay::handle_key_code(self.window, event.windows_key_code)
+            {
+                return 1;
+            }
             if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27)
                 && state(self.window).and_then(|window| active_chrome(&window)).is_some_and(|chrome| chrome.workspace_editor().is_some())
             {
