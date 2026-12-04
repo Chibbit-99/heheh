@@ -770,6 +770,8 @@ const PAINT: &str = r#"(markup) => {
     const list = old.querySelector('select[name=destination]')
     const printers = fresh.querySelector('select[name=destination]')
     if (list && printers && list.options.length !== printers.options.length) list.replaceWith(printers)
+    // Off only while the first preview is drawn: a disabled list isn't sent with the form.
+    else if (list && printers) list.disabled = printers.disabled
     old.querySelector('input[name=pages]').placeholder = fresh.querySelector('input[name=pages]').placeholder
   }
   window.__scPrint?.sync()
