@@ -84,7 +84,7 @@ pub fn update(
         total: u64::try_from(item.total_bytes()).ok(),
         status,
         changed_ms: now,
-        started_ms: now,
+        started_ms: Download::start_from_chromium(item.start_time().val, now),
         speed: status
             .active()
             .then(|| u64::try_from(item.current_speed()).ok())

@@ -305,6 +305,15 @@ fn restore_legacy_state(data: &mut Data) {
     {
         settings.theme = theme;
     }
+    if let Some(overrides) = raw.get("shortcutOverrides")
+        && let Ok(overrides) = serde_json::from_value(overrides.clone())
+        && crate::tab_tools::shortcuts::valid_overrides(&overrides)
+    {
+        settings.shortcut_overrides = overrides;
+    }
+    if let Some(order @ ("strip" | "recent")) = raw.get("tabCycleOrder").and_then(Value::as_str) {
+        settings.recent_tab_order = order == "recent";
+    }
     // Mirror the original one-time vertical-default migration without
     // overriding a horizontal layout explicitly chosen after it ran.
     if data

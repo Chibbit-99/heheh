@@ -307,6 +307,14 @@ fn serve(
     } else if path == "/other-study" {
         loads.other_study_requested.fetch_add(1, Ordering::Relaxed);
     }
+    if path == "/download-fixture.txt" {
+        let text = "Real Chromium transfer, persisted without changing its start time.\n";
+        return write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: application/octet-stream\r\nContent-Disposition: attachment; filename=download-fixture.txt\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{text}",
+            text.len()
+        );
+    }
     if path == "/saved.css" {
         let css = "#saved-archive { color: rgb(12, 34, 56); }";
         return write!(
@@ -1236,7 +1244,7 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
         window_with_title("Archive snapshot fixture")
     });
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["windowfocus", &window, "key", "ctrl+shift+s"]);
+    xdotool(&["windowfocus", &window, "key", "ctrl+alt+s"]);
     let dialog = wait_for("native Save page chooser", || {
         window_with_title("Save page")
     });
@@ -1336,4 +1344,200 @@ fn mhtml_assertions_decode_stylesheet_and_html_transfer_encodings() {
     let parts = mhtml_text_parts(archive);
     assert_eq!(parts[0].1, "<p id=\"a\">Line two</p>");
     assert_eq!(parts[1].1, "p { color: red; }");
+}
+
+fn fixture_server() -> u16 {
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sidebar, _) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    port
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_download_persists_matches_the_repository_and_clear_keeps_the_file() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("native-transfer.txt");
+    let port = fixture_server();
+    let mut browser = launch(directory.path(), Some(&format!("http://127.0.0.1:{port}/")));
+    let window = wait_for("download source page", || {
+        window_with_title("Rust browser smoke")
+    });
+    xdotool(&["windowfocus", &window]);
+    enter(&format!("http://127.0.0.1:{port}/download-fixture.txt"));
+    let dialog = wait_for("native download save chooser", || window_with_title("Save"));
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
+    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
+    xdotool(&["key", "Return", "alt+s"]);
+    let completed = wait_for("CEF completion mirrored into repository", || {
+        let data = read_profile(directory.path())?;
+        let native = data.downloads.first()?;
+        let repo = data.library.downloads.list().into_iter().next()?;
+        (native.status == scterra::profile::DownloadStatus::Complete
+            && repo == &native.repository_record())
+            .then_some(native.clone())
+    });
+    assert_eq!(completed.path, output.to_str().unwrap());
+    let bytes = std::fs::read(&output).unwrap();
+    assert!(bytes.starts_with(b"Real Chromium transfer"));
+    assert_eq!(completed.received as usize, bytes.len());
+    assert!(completed.started_at() <= completed.changed_ms);
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("download shutdown", || browser.0.try_wait().unwrap()).success());
+    drop(browser);
+    let mut browser = launch(directory.path(), Some("sc://downloads/"));
+    let window = wait_for("downloads after native restart", || {
+        window_with_title("Downloads")
+    });
+    assert_eq!(
+        read_profile(directory.path()).unwrap().downloads[0],
+        completed
+    );
+    xdotool(&["windowfocus", &window, "key", "alt+c"]);
+    wait_for("native clear finished removes both record views", || {
+        let data = read_profile(directory.path())?;
+        (data.downloads.is_empty() && data.library.downloads.list().is_empty()).then_some(())
+    });
+    assert_eq!(
+        std::fs::read(&output).unwrap(),
+        bytes,
+        "clearing records must not delete files"
+    );
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("cleared downloads shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_startup_imports_a_legacy_database_and_uses_its_settings_and_session() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let original = directory.path().join("browser.db");
+    let db = scterra::library::database::open_database(&original).unwrap();
+    let settings = serde_json::json!({
+        "theme": "dark", "homePage": format!("http://127.0.0.1:{port}/second"),
+        "tabLayout": "horizontal", "startup": "restore", "addressAutofill": false
+    });
+    let session = serde_json::json!({"tabs": [{"url": format!("http://127.0.0.1:{port}/study"), "title": "Saved study", "entries": [], "entryIndex": 0}], "activeIndex": 0});
+    db.execute(
+        "INSERT INTO kv VALUES ('settings',?)",
+        [settings.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO kv VALUES ('settings:vertical-default-applied','true')",
+        [],
+    )
+    .unwrap();
+    db.execute("INSERT INTO kv VALUES ('session',?)", [session.to_string()])
+        .unwrap();
+    db.execute("INSERT INTO bookmarks (url,title,created_at) VALUES ('https://legacy.test/','Original bookmark',10)", []).unwrap();
+    drop(db);
+    let original_bytes = std::fs::read(&original).unwrap();
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("imported native session", || {
+        window_with_title("Study smoke page")
+    });
+    xdotool(&["windowfocus", &window, "key", "alt+Home"]);
+    expect_title(&window, "Second smoke page");
+    let imported = read_profile(directory.path()).unwrap();
+    assert_eq!(imported.settings.theme, scterra::native_theme::Theme::Dark);
+    assert!(!imported.settings.address_autofill);
+    assert!(!imported.settings.vertical_tabs);
+    assert_eq!(
+        imported.library.bookmarks.list()[0].title,
+        "Original bookmark"
+    );
+    assert_eq!(imported.library.values.get("settings"), Some(&settings));
+    assert_eq!(
+        std::fs::read(&original).unwrap(),
+        original_bytes,
+        "original SQLite file is never rewritten"
+    );
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("legacy imported profile shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_shortcut_overrides_disable_old_bindings_and_cycle_in_frozen_recent_order() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile
+        .data
+        .settings
+        .shortcut_overrides
+        .insert("new-tab".into(), vec!["Ctrl+Y".into()]);
+    profile
+        .data
+        .settings
+        .shortcut_overrides
+        .insert("find".into(), vec!["Ctrl+G".into()]);
+    profile.data.settings.recent_tab_order = true;
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let (mut browser, events) = launch_find(
+        directory.path(),
+        &format!("http://127.0.0.1:{port}/find-one"),
+    );
+    let window = wait_for("custom shortcut fixture", || {
+        window_with_title("First find fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+t", "ctrl+y"]);
+    expect_title(&window, "New tab");
+    enter(&format!("http://127.0.0.1:{port}/second"));
+    expect_title(&window, "Second smoke page");
+    wait_for(
+        "one reassigned tab shortcut, not the disabled Ctrl T",
+        || {
+            let data = read_profile(directory.path())?;
+            (data.windows.first()?.tabs.len() == 2).then_some(())
+        },
+    );
+    xdotool(&["key", "ctrl+y"]);
+    expect_title(&window, "New tab");
+    enter(&format!("http://127.0.0.1:{port}/study"));
+    expect_title(&window, "Study smoke page");
+    // Establish a recent order that differs from the strip: [first, third, second].
+    xdotool(&["key", "ctrl+1"]);
+    expect_title(&window, "First find fixture");
+    xdotool(&["keydown", "ctrl", "key", "Tab"]);
+    expect_title(&window, "Study smoke page");
+    xdotool(&["key", "Tab"]);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["keyup", "ctrl"]);
+    // Release starts a new recent sequence, whose first destination is third.
+    xdotool(&["key", "ctrl+Tab"]);
+    expect_title(&window, "Study smoke page");
+    xdotool(&["key", "ctrl+1", "ctrl+g"]);
+    find_trace(&events, "SCB_FIND open visible=true");
+    xdotool(&["type", "--clearmodifiers", "amber"]);
+    find_trace(&events, "ordinal=1 total=3 move=true label=1 of 3");
+    xdotool(&["key", "Escape", "ctrl+q"]);
+    assert!(wait_for("custom shortcut shutdown", || browser.0.try_wait().unwrap()).success());
 }

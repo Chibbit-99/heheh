@@ -156,3 +156,14 @@ fn native_removal_never_removes_active_transfers_or_a_different_repository_id() 
     assert_eq!(data.library.downloads.list().len(), 1);
     assert_eq!(data.library.downloads.list()[0].id, "native:1");
 }
+
+#[test]
+fn engine_start_times_use_unix_milliseconds_and_unset_values_fall_back() {
+    assert_eq!(
+        Download::start_from_chromium(11_644_473_600_123_456, 900),
+        123
+    );
+    for unset in [0, -1, i64::MIN, 11_644_473_600_000_000] {
+        assert_eq!(Download::start_from_chromium(unset, 900), 900);
+    }
+}

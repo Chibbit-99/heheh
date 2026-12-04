@@ -113,6 +113,18 @@ pub const SETTINGS: &[Setting] = &[
         control: Control::Select(TAB_LAYOUTS),
     },
     Setting {
+        key: "tab-cycle-order",
+        group: "tabs",
+        section: "Switching tabs",
+        label: "Ctrl Tab goes through tabs",
+        hint: "",
+        keywords: "recent order keyboard switch",
+        control: Control::Select(&[
+            ("strip", "In order"),
+            ("recent", "Most recently used first"),
+        ]),
+    },
+    Setting {
         key: "bookmarks-bar",
         group: "tabs",
         section: "Bookmarks",
@@ -218,6 +230,12 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
             "horizontal"
         })
         .into(),
+        "tab-cycle-order" => if settings.recent_tab_order {
+            "recent"
+        } else {
+            "strip"
+        }
+        .into(),
         "bookmarks-bar" => on_off(settings.bookmarks_bar).into(),
         "search-engine" => SEARCH_ENGINES
             .iter()
@@ -263,6 +281,7 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
             };
             settings.search_template = (*template).into();
         }
+        ("tab-cycle-order", "strip" | "recent", _) => settings.recent_tab_order = value == "recent",
         ("bookmarks-bar", _, Some(on)) => settings.bookmarks_bar = on,
         ("address-autofill", _, Some(on)) => settings.address_autofill = on,
         ("https-only", _, Some(on)) => settings.privacy.https_only = on,

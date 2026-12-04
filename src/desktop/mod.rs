@@ -14,6 +14,7 @@ mod qr_actions;
 mod reader_actions;
 mod reading_page;
 mod reporting;
+mod shortcut_actions;
 mod sidebar_sites;
 mod site_appearance;
 mod site_icons;
@@ -82,6 +83,7 @@ enum Command {
     Activate(TabId),
     Reopen,
     NextTab(i32),
+    EndRecentCycle,
     NumberTab(usize),
     MoveTab(i32),
     Go(String),
@@ -185,6 +187,8 @@ struct WindowState {
     find_bar: scterra::page_tools::find::FindBar,
     text_search: find_actions::TextSearch,
     print_dialog: Option<print_dialog::Dialog>,
+    shortcut_actions: Vec<Command>,
+    recent_cycle: scterra::tab_tools::shortcuts::RecentCycle,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -448,6 +452,8 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         find_bar: Default::default(),
         text_search: Default::default(),
         print_dialog: None,
+        shortcut_actions: Vec::new(),
+        recent_cycle: Default::default(),
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -479,94 +485,6 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
         audible: audible::Frames::default(),
     }
 }
-
-const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
-    (b'T' as i32, false, true, false, Command::NewTab),
-    (b'E' as i32, true, true, false, Command::SearchTabs),
-    (b'1' as i32, false, true, true, Command::WorkspaceByIndex(0)),
-    (b'2' as i32, false, true, true, Command::WorkspaceByIndex(1)),
-    (b'3' as i32, false, true, true, Command::WorkspaceByIndex(2)),
-    (b'4' as i32, false, true, true, Command::WorkspaceByIndex(3)),
-    (b'5' as i32, false, true, true, Command::WorkspaceByIndex(4)),
-    (b'6' as i32, false, true, true, Command::WorkspaceByIndex(5)),
-    (b'7' as i32, false, true, true, Command::WorkspaceByIndex(6)),
-    (b'8' as i32, false, true, true, Command::WorkspaceByIndex(7)),
-    (b'9' as i32, false, true, true, Command::WorkspaceByIndex(8)),
-    (b'T' as i32, true, true, false, Command::Reopen),
-    (b'W' as i32, false, true, false, Command::CloseTab(None)),
-    (b'W' as i32, true, true, false, Command::CloseWindow),
-    (b'N' as i32, false, true, false, Command::NewWindow(false)),
-    (b'N' as i32, true, true, false, Command::NewWindow(true)),
-    (b'Q' as i32, false, true, false, Command::Quit),
-    (b'L' as i32, false, true, false, Command::FocusAddress),
-    (b'D' as i32, false, false, true, Command::FocusAddress),
-    (117, false, false, false, Command::FocusAddress),
-    (b'R' as i32, false, true, false, Command::Reload(false)),
-    (b'R' as i32, true, true, false, Command::Reload(true)),
-    (116, false, false, false, Command::Reload(false)),
-    (116, true, false, false, Command::Reload(true)),
-    (37, false, false, true, Command::Back),
-    (39, false, false, true, Command::Forward),
-    (36, false, false, true, Command::Home),
-    (9, false, true, false, Command::NextTab(1)),
-    (9, true, true, false, Command::NextTab(-1)),
-    (33, false, true, false, Command::NextTab(-1)),
-    (34, false, true, false, Command::NextTab(1)),
-    (b'1' as i32, false, true, false, Command::NumberTab(0)),
-    (b'2' as i32, false, true, false, Command::NumberTab(1)),
-    (b'3' as i32, false, true, false, Command::NumberTab(2)),
-    (b'4' as i32, false, true, false, Command::NumberTab(3)),
-    (b'5' as i32, false, true, false, Command::NumberTab(4)),
-    (b'6' as i32, false, true, false, Command::NumberTab(5)),
-    (b'7' as i32, false, true, false, Command::NumberTab(6)),
-    (b'8' as i32, false, true, false, Command::NumberTab(7)),
-    (
-        b'9' as i32,
-        false,
-        true,
-        false,
-        Command::NumberTab(usize::MAX),
-    ),
-    (
-        b'H' as i32,
-        false,
-        true,
-        false,
-        Command::Page("sc://history/"),
-    ),
-    (
-        b'J' as i32,
-        false,
-        true,
-        false,
-        Command::Page("sc://downloads/"),
-    ),
-    (
-        b'O' as i32,
-        true,
-        true,
-        false,
-        Command::Page("sc://bookmarks/"),
-    ),
-    (b'F' as i32, false, true, false, Command::StartFind),
-    (b'D' as i32, false, true, false, Command::Bookmark),
-    (b'B' as i32, true, true, false, Command::BookmarksBar),
-    (188, false, true, false, Command::Page("sc://settings/")),
-    (46, true, true, false, Command::Page(clear_data::PAGE)),
-    (b'K' as i32, false, true, false, Command::Menu),
-    (b'0' as i32, false, true, false, Command::Zoom(None)),
-    (187, false, true, false, Command::Zoom(Some(1.0))),
-    (189, false, true, false, Command::Zoom(Some(-1.0))),
-    (120, false, false, false, Command::ToggleReader),
-    (122, false, false, false, Command::Fullscreen),
-    (123, false, false, false, Command::DevTools),
-    (b'I' as i32, true, true, false, Command::DevTools),
-    (b'P' as i32, false, true, false, Command::Print),
-    (b'O' as i32, false, true, false, Command::OpenFile),
-    (b'S' as i32, false, true, false, Command::SaveHtml),
-    (b'S' as i32, true, true, false, Command::SaveMhtml),
-    (b'U' as i32, false, true, false, Command::ViewSource),
-];
 
 wrap_window_delegate! {
     struct WindowEvents { id: WindowId }
@@ -659,9 +577,7 @@ wrap_window_delegate! {
                 icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
                 window.set_window_icon(Some(&mut icon));
             }
-            for (index, (key, shift, ctrl, alt, _)) in SHORTCUTS.iter().enumerate() {
-                window.set_accelerator(index as i32 + 1, *key, i32::from(*shift), i32::from(*ctrl), i32::from(*alt), 1);
-            }
+            shortcut_actions::install(&state);
             refresh_theme(&state);
             show_tabs(&state);
             refresh_bookmarks(&state);
@@ -690,10 +606,13 @@ wrap_window_delegate! {
         }
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
-            if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
-                enqueue(self.id, command.clone());
-                return 1;
-            }
+            let command = state(self.id).and_then(|window| window.borrow().shortcut_actions.get(index.saturating_sub(1) as usize).cloned());
+            if let Some(command) = command { enqueue(self.id, command); return 1; }
+            0
+        }
+
+        fn on_key_event(&self, _window: Option<&mut Window>, event: Option<&KeyEvent>) -> i32 {
+            if let Some(event) = event { shortcut_actions::released(self.id, event); }
             0
         }
 
@@ -1180,6 +1099,7 @@ fn focus_page(window: &BrowserWindow) {
 }
 
 fn activate(window: &BrowserWindow, id: TabId) {
+    window.borrow_mut().recent_cycle.end();
     let pending_find = window.borrow().find_bar.pending_for(id);
     {
         let mut state = window.borrow_mut();
@@ -1692,6 +1612,7 @@ fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
 
 fn refresh_profile_chrome(profile: &SharedProfile) {
     for window in profile_windows(profile) {
+        shortcut_actions::install(&window);
         refresh_theme(&window);
         refresh(&window, false);
         refresh_bookmarks(&window);
@@ -2063,24 +1984,48 @@ fn dispatch(id: WindowId, command: Command) {
                 add_tab(&window, saved, true);
             }
         }
+        Command::EndRecentCycle => window.borrow_mut().recent_cycle.end(),
         Command::NextTab(step) => {
             let workspace = active_workspace(&window);
+            let recent_order = window
+                .borrow()
+                .profile
+                .lock()
+                .is_ok_and(|profile| profile.data.settings.recent_tab_order);
+            let mut cycle = std::mem::take(&mut window.borrow_mut().recent_cycle);
             let candidate = {
                 let state = window.borrow();
-                let local = state
+                let mut local = state
                     .tabs
                     .iter()
                     .filter(|tab| tab.saved.workspace == workspace)
                     .collect::<Vec<_>>();
-                local
-                    .iter()
-                    .position(|tab| tab.id == state.active)
-                    .map(|index| {
-                        local[(index as i32 + step).rem_euclid(local.len() as i32) as usize].id
-                    })
+                if recent_order {
+                    local.sort_by_key(|tab| {
+                        (
+                            tab.id != state.active,
+                            std::cmp::Reverse(tab.last_active_at),
+                        )
+                    });
+                    cycle.step(
+                        &local.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+                        state.active,
+                        step,
+                    )
+                } else {
+                    local
+                        .iter()
+                        .position(|tab| tab.id == state.active)
+                        .map(|index| {
+                            local[(index as i32 + step).rem_euclid(local.len() as i32) as usize].id
+                        })
+                }
             };
             if let Some(candidate) = candidate {
                 activate(&window, candidate);
+            }
+            if recent_order {
+                window.borrow_mut().recent_cycle = cycle;
             }
         }
         Command::NumberTab(index) => {

@@ -36,6 +36,8 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Where Home and Alt Home go; empty for the new tab page.
     pub home_page: String,
+    pub shortcut_overrides: crate::tab_tools::shortcuts::ShortcutOverrides,
+    pub recent_tab_order: bool,
 }
 
 impl Settings {
@@ -52,6 +54,8 @@ impl Settings {
             "crashReports": self.crash_reports, "usageStats": self.usage_stats,
             "cleanLinks": self.strip_tracking, "httpsOnly": self.privacy.https_only,
             "globalPrivacyControl": self.global_privacy_control,
+            "shortcutOverrides": self.shortcut_overrides,
+            "tabCycleOrder": if self.recent_tab_order { "recent" } else { "strip" },
             "siteCss": appearance["css"], "hiddenElements": appearance["hidden"],
         });
         values
@@ -86,6 +90,8 @@ impl Default for Settings {
             open_startup_pages: false,
             startup_pages: Vec::new(),
             home_page: String::new(),
+            shortcut_overrides: Default::default(),
+            recent_tab_order: false,
         }
     }
 }
@@ -129,6 +135,16 @@ pub struct Download {
 }
 
 impl Download {
+    /// CEF base::Time counts microseconds since 1601, unlike our Unix milliseconds.
+    /// An unset/invalid engine value falls back to the first observed update.
+    pub fn start_from_chromium(microseconds: i64, observed_ms: u64) -> u64 {
+        microseconds
+            .checked_sub(11_644_473_600_000_000)
+            .and_then(|time| u64::try_from(time / 1_000).ok())
+            .filter(|time| *time > 0)
+            .unwrap_or(observed_ms)
+    }
+
     pub fn repository_record(&self) -> crate::library::DownloadInfo {
         use crate::library::{DownloadInfo, DownloadState};
         DownloadInfo {
@@ -689,6 +705,9 @@ impl Data {
     }
 
     fn validate(&mut self) {
+        if !crate::tab_tools::shortcuts::valid_overrides(&self.settings.shortcut_overrides) {
+            self.settings.shortcut_overrides.clear();
+        }
         let mut seen_sites = std::collections::HashSet::new();
         self.settings
             .sidebar_sites

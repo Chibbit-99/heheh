@@ -301,7 +301,7 @@ pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> Str
         }
     );
     let mut output = format!(
-        r##"<div class="flex items-center justify-between gap-2"{poll}><span class="px-1 text-xs text-text-faint">{count}</span><span class="flex items-center gap-1"><a href="sc://settings/#browsing" class="{ghost}">Folders and rules</a><button type="button" data-href="sc://downloads/change?action=clear" class="{secondary}"{disabled}>Clear finished</button></span></div><ul aria-label="Downloads" class="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">"##,
+        r##"<div class="flex items-center justify-between gap-2"{poll}><span class="px-1 text-xs text-text-faint">{count}</span><span class="flex items-center gap-1"><a href="sc://settings/#browsing" class="{ghost}">Folders and rules</a><button type="button" data-href="sc://downloads/change?action=clear" accesskey="c" class="{secondary}"{disabled}>Clear finished</button></span></div><ul aria-label="Downloads" class="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">"##,
         poll = if running > 0 && renaming.is_none() {
             format!(r#" data-poll="{POLL_MS}""#)
         } else {

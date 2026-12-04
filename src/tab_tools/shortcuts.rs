@@ -702,3 +702,76 @@ mod tests {
         assert_eq!(combo_accelerator("Alt+T"), "Alt+T");
     }
 }
+
+/// Resolve the original keymap, including fixed positional keys and modified
+/// function-key fallback. Recording suppression applies before either route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutMatch {
+    Tab(usize),
+    Workspace(usize),
+    Action(&'static str),
+}
+
+pub fn resolve_shortcut(
+    combo: &str,
+    overrides: &ShortcutOverrides,
+    recording: bool,
+    installed_app: bool,
+) -> Option<ShortcutMatch> {
+    if recording {
+        return None;
+    }
+    if !installed_app && is_fixed_combo(combo) {
+        let place = usize::from(*combo.as_bytes().last()? - b'1');
+        return Some(if combo.starts_with("Ctrl+Alt+") {
+            ShortcutMatch::Workspace(place)
+        } else {
+            ShortcutMatch::Tab(place)
+        });
+    }
+    let map = build_keymap(overrides);
+    let id = map.get(combo).copied().or_else(|| {
+        let key = combo.rsplit('+').next()?;
+        function_key(key).then(|| map.get(key).copied()).flatten()
+    })?;
+    if installed_app
+        && !SHORTCUTS
+            .iter()
+            .any(|shortcut| shortcut.id == id && shortcut.installed_app)
+    {
+        return None;
+    }
+    Some(ShortcutMatch::Action(id))
+}
+
+/// Frozen most-recent order during a held Ctrl-Tab sequence; activations in
+/// the sequence must not reorder it. Release (or a non-cycle activation) ends it.
+#[derive(Default)]
+pub struct RecentCycle {
+    order: Vec<u64>,
+}
+
+impl RecentCycle {
+    pub fn step(&mut self, recent: &[u64], current: u64, step: i32) -> Option<u64> {
+        if self.order.is_empty() {
+            self.order = recent.to_vec();
+        }
+        self.order.retain(|id| recent.contains(id));
+        if self.order.is_empty() {
+            return None;
+        }
+        let index = self
+            .order
+            .iter()
+            .position(|id| *id == current)
+            .unwrap_or_default();
+        Some(
+            self.order
+                [(index as i64 + i64::from(step)).rem_euclid(self.order.len() as i64) as usize],
+        )
+    }
+
+    pub fn end(&mut self) {
+        self.order.clear();
+    }
+}

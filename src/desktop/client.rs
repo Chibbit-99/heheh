@@ -22,6 +22,9 @@ wrap_client! {
         fn permission_handler(&self) -> Option<PermissionHandler> {
             Some(super::permission_actions::PermissionEvents::new(self.window, self.tab))
         }
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(PageKeys::new(self.window))
+        }
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
         }
@@ -481,6 +484,16 @@ wrap_resource_request_handler! {
                 }
             }
             ReturnValue::CONTINUE
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct PageKeys { window: WindowId }
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if let Some(event) = event { super::shortcut_actions::released(self.window, event); }
+            0
         }
     }
 }
