@@ -133,3 +133,13 @@ pub fn notification_label(notification: &SiteNotification, now_ms: u64) -> Strin
     let held = if notification.held { ", held" } else { "" };
     format!("{} · {short} ({when}{held})", notification.site)
 }
+
+/// Match the original preload's deliberately narrow secure-origin gate.
+/// LAN/private HTTP addresses are not secure notification contexts.
+pub fn secure_notification_address(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+    })
+}

@@ -4,6 +4,9 @@ wrap_client! {
     pub struct PageClient { window: WindowId, tab: TabId, profile: SharedProfile }
 
     impl Client {
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
+            super::site_notifications::receive(self.window, self.tab, browser.as_deref(), frame.as_deref(), source, message.as_deref())
+        }
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(DisplayEvents::new(self.window, self.tab))
         }

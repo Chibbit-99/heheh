@@ -112,7 +112,19 @@ pub mod renderer {
     wrap_render_process_handler! {
         struct StoreBrands;
         impl RenderProcessHandler {
-            fn on_context_created(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+            fn on_browser_created(&self, browser: Option<&mut Browser>, extra: Option<&mut DictionaryValue>) {
+                if let Some(browser) = browser { crate::privacy::notification_renderer::created(browser, extra.as_deref()); }
+            }
+            fn on_browser_destroyed(&self, browser: Option<&mut Browser>) {
+                if let Some(browser) = browser { crate::privacy::notification_renderer::destroyed(browser); }
+            }
+            fn on_process_message_received(&self, browser: Option<&mut Browser>, _frame: Option<&mut Frame>, source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
+                match (browser, message) {
+                    (Some(browser), Some(message)) => crate::privacy::notification_renderer::update(browser, source, message),
+                    _ => 0,
+                }
+            }
+            fn on_context_created(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
                 let Some(context) = context else { return };
                 if context.enter() == 0 { return; }
                 let mut result = None;
@@ -120,6 +132,9 @@ pub mod renderer {
                 let version = format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH);
                 let script = STORE_BRANDS.replace("__SCTERRA_CHROMIUM_VERSION__", &version);
                 context.eval(Some(&CefString::from(script.as_str())), None, 0, Some(&mut result), Some(&mut exception));
+                if let (Some(browser), Some(frame)) = (browser, frame) {
+                    crate::privacy::notification_renderer::install(browser, frame, context);
+                }
                 context.exit();
             }
         }

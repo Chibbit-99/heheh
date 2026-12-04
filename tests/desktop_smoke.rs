@@ -259,6 +259,18 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
                 } catch (error) { document.title = 'Camera permission failed'; }
             })();
         </script>"#.into()),
+        "/notification" => ("Notification fixture", r#"<button accesskey="n" onclick="notify()">Notify</button>
+        <script>
+        async function notify() {
+            try {
+                const permission = await Notification.requestPermission();
+                if (permission !== 'granted') { document.title = 'Notification not granted'; return; }
+                const n = new Notification('Native notification', {body:'Fixture body'});
+                document.title = n instanceof Notification ? 'Notification shown' : 'Notification held';
+                n.close();
+            } catch (error) { document.title = 'Notification error ' + error.name; }
+        }
+        </script>"#.into()),
         "/find-one" => ("First find fixture", "<p>amber amber AMBER</p><p>buried phrase</p>".into()),
         "/find-two" => ("Second find fixture", "<p>Different haystack</p>".into()),
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
@@ -2348,4 +2360,53 @@ fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_rest
         read_profile(directory.path()).unwrap().library.bookmarks,
         expected
     );
+}
+
+#[test]
+#[ignore = "requires CEF and a private Xvfb display"]
+fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
+    let port = fixture_server();
+    let directory = tempfile::tempdir().unwrap();
+    let origin = format!("http://127.0.0.1:{port}");
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile.data.settings.hold_notifications = true;
+    profile
+        .data
+        .library
+        .permissions
+        .set(&origin, "notifications", true);
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let (mut browser, events) = launch_find(directory.path(), &format!("{origin}/notification"));
+    let window = wait_for("native notification page", || {
+        window_with_title("Notification fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    focus_document(&window);
+    xdotool(&["key", "alt+n"]);
+    expect_title(&window, "Notification held");
+    find_trace(&events, "SCB_NOTIFICATION received count=1 held=true");
+    xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
+    find_trace(&events, "SCB_NOTIFICATION menu count=1 unread=0 detached=0");
+    xdotool(&["key", "Escape", "ctrl+t"]);
+    enter("sc://settings/change?set=hold-notifications&value=0");
+    wait_for("Do not disturb disabled", || {
+        (!read_profile(directory.path())?.settings.hold_notifications).then_some(())
+    });
+    xdotool(&["key", "ctrl+1"]);
+    expect_title(&window, "Notification held");
+    focus_document(&window);
+    xdotool(&["key", "alt+n"]);
+    expect_title(&window, "Notification shown");
+    find_trace(&events, "SCB_NOTIFICATION received count=2 held=false");
+    xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Settings");
+    xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
+    find_trace(&events, "SCB_NOTIFICATION menu count=2 unread=0 detached=2");
+    xdotool(&["key", "Home", "Down", "Return"]);
+    xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
+    find_trace(&events, "SCB_NOTIFICATION menu count=0 unread=0 detached=0");
+    xdotool(&["key", "Escape", "ctrl+q"]);
+    assert!(wait_for("notification shutdown", || browser.0.try_wait().unwrap()).success());
 }

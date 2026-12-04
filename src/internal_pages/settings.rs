@@ -75,6 +75,15 @@ const ENGINES: &[(&str, &str)] = &[
 /// The settings the Rust browser has, in the original's words, page by page in its order.
 pub const SETTINGS: &[Setting] = &[
     Setting {
+        key: "hold-notifications",
+        group: "privacy",
+        section: "Notifications",
+        label: "Do not disturb",
+        hint: "Hold permitted sites’ notifications in the Notifications menu instead of displaying them.",
+        keywords: "notifications quiet do not disturb",
+        control: Control::Switch,
+    },
+    Setting {
         key: "startup",
         group: "browsing",
         section: "Startup",
@@ -247,6 +256,7 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
         "privacy-signal" => on_off(settings.global_privacy_control).into(),
         "crash-reports" => on_off(settings.crash_reports).into(),
         "usage-stats" => on_off(settings.usage_stats).into(),
+        "hold-notifications" => on_off(settings.hold_notifications).into(),
         _ => return None,
     })
 }
@@ -289,6 +299,7 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
         ("privacy-signal", _, Some(on)) => settings.global_privacy_control = on,
         ("crash-reports", _, Some(on)) => settings.crash_reports = on,
         ("usage-stats", _, Some(on)) => settings.usage_stats = on,
+        ("hold-notifications", _, Some(on)) => settings.hold_notifications = on,
         _ => return false,
     }
     true

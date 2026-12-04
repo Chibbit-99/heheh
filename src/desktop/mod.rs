@@ -19,6 +19,7 @@ mod shortcut_actions;
 mod sidebar_sites;
 mod site_appearance;
 mod site_icons;
+mod site_notifications;
 mod site_styles;
 mod tab_utility_actions;
 mod vertical_tabs;
@@ -82,6 +83,7 @@ enum Command {
     CloseTab(Option<TabId>),
     TabUtility(tab_utility_actions::Action),
     SidebarSites(sidebar_sites::Action),
+    Notifications(site_notifications::Action),
     Activate(TabId),
     Reopen,
     NextTab(i32),
@@ -187,6 +189,7 @@ struct WindowState {
     initial_maximized: bool,
     split_ratio: f64,
     permissions: permission_actions::Permissions,
+    notifications: scterra::privacy::site_notifications::SiteNotifications,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
@@ -460,6 +463,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         initial_maximized: session.maximized,
         split_ratio: session.split_ratio.unwrap_or(0.5),
         permissions: Default::default(),
+        notifications: Default::default(),
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
@@ -851,11 +855,12 @@ fn attach(window: &BrowserWindow, id: TabId) {
     };
     let mut client = client::PageClient::new(window_id, id, window.borrow().profile.clone());
     let settings = BrowserSettings::default();
+    let mut extra = site_notifications::extra(window);
     let Some(view) = browser_view_create(
         Some(&mut client),
         Some(&CefString::from(address.as_str())),
         Some(&settings),
-        None,
+        extra.as_mut(),
         Some(&mut context),
         Some(&mut ViewEvents::new(window_id, id)),
     ) else {
@@ -1188,6 +1193,7 @@ fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        state.notifications.forget_tab(id);
         state.find_bar.forget(id);
         state.text_search.hits.remove(&id);
         let tab = state.tabs.remove(index);
@@ -1633,6 +1639,7 @@ fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
 
 fn refresh_profile_chrome(profile: &SharedProfile) {
     for window in profile_windows(profile) {
+        site_notifications::sync(&window);
         shortcut_actions::install(&window);
         refresh_theme(&window);
         refresh(&window, false);
@@ -2348,6 +2355,7 @@ fn dispatch(id: WindowId, command: Command) {
                 persist_sessions();
             }
         }
+        Command::Notifications(action) => site_notifications::act(&window, action),
         Command::BookmarkAllTabs => bookmark_actions::bookmark_all_tabs(&window),
         Command::Bookmark => {
             let saved = active_saved(&window);
@@ -2492,6 +2500,10 @@ const MENU: &[(&str, Command)] = &[
     ("Split: more room on left", Command::SplitRatio(0.7)),
     ("Split: equal panes", Command::SplitRatio(0.5)),
     ("Split: more room on right", Command::SplitRatio(0.3)),
+    (
+        "Notifications",
+        Command::Notifications(site_notifications::Action::Show),
+    ),
     ("Site permissions", Command::Page("sc://permissions/")),
     ("Quit", Command::Quit),
 ];

@@ -157,3 +157,36 @@ fn partial_nested_preferences_keep_browser_defaults_and_valid_siblings() {
         expected
     );
 }
+
+#[test]
+fn do_not_disturb_control_persists_and_tracks_the_original_changed_key() {
+    use scterra::internal_pages::settings;
+    let directory = tempfile::tempdir().unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert!(!profile.data.settings.hold_notifications);
+    assert!(settings::set(
+        &mut profile.data.settings,
+        "hold-notifications",
+        "1"
+    ));
+    profile.record_settings_changes_at(42);
+    assert_eq!(
+        profile.settings_changed_at().get("notificationQuiet"),
+        Some(&42.0)
+    );
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert!(profile.data.settings.hold_notifications);
+    assert_eq!(
+        settings::value(&profile.data.settings, "hold-notifications").as_deref(),
+        Some("1")
+    );
+    assert!(!settings::set(
+        &mut profile.data.settings,
+        "hold-notifications",
+        "invalid"
+    ));
+    assert!(profile.data.settings.hold_notifications);
+}

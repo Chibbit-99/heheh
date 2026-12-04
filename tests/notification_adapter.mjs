@@ -1,0 +1,60 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import fs from 'node:fs';
+import vm from 'node:vm';
+const source = fs.readFileSync(new URL('../src/privacy/notification_adapter.js', import.meta.url), 'utf8');
+function setup({permission = 'granted', hold = true, fail = false} = {}) {
+  const calls = [], shown = [], workers = [];
+  class Notification {
+    static permission = permission;
+    static requestPermission() { return Promise.resolve(this.permission); }
+    constructor(title, options) { shown.push([title, options]); this.title = title; }
+  }
+  class ServiceWorkerRegistration {
+    showNotification(title, options) { workers.push([this, title, options]); return Promise.resolve('shown'); }
+  }
+  const context = vm.createContext({Notification, ServiceWorkerRegistration, EventTarget, report: (title, body) => {
+    calls.push([title, body]); if (fail) throw Error('bridge unavailable'); return hold;
+  }});
+  vm.runInContext(`${source}(report); delete globalThis.report;`, context);
+  return {context, calls, shown, workers, Notification};
+}
+test('held notification is synchronous, closed, and preserves original static API', async () => {
+  const {context, calls, shown, Notification} = setup();
+  const stand = vm.runInContext('new Notification("Hi", {body: "Body", tag: "tag", data: 42, icon: "icon"})', context);
+  assert.ok(stand instanceof EventTarget);
+  assert.equal(stand.title, 'Hi'); assert.equal(stand.body, 'Body'); assert.equal(stand.data, 42);
+  assert.equal(stand.close(), undefined); assert.equal(stand.onshow, null);
+  assert.deepEqual(calls, [['Hi', 'Body']]); assert.equal(shown.length, 0);
+  assert.equal(context.Notification.prototype, Notification.prototype);
+  assert.equal(await vm.runInContext('Notification.requestPermission()', context), 'granted');
+  assert.throws(() => vm.runInContext('Notification("bad")', context), /new.*operator/);
+  assert.equal(calls.length, 1);
+});
+test('permission denial never reports or bypasses the original constructor', () => {
+  const {context, calls, shown} = setup({permission: 'denied'});
+  vm.runInContext('new Notification("Denied")', context);
+  assert.equal(calls.length, 0); assert.equal(shown.length, 1);
+});
+test('normal and failed bridge paths delegate unchanged to Chromium', () => {
+  for (const config of [{hold: false}, {fail: true}]) {
+    const {context, calls, shown} = setup(config);
+    const value = vm.runInContext('new Notification(123, {body: 456})', context);
+    assert.equal(value.title, 123); assert.equal(shown[0][0], 123);
+    assert.deepEqual(calls, [['123', '456']]);
+  }
+});
+test('service worker page calls report/hold or preserve receiver and promise', async () => {
+  for (const hold of [true, false]) {
+    const {context, calls, workers} = setup({hold});
+    const result = await vm.runInContext('new ServiceWorkerRegistration().showNotification("Worker", {body: "Background"})', context);
+    assert.equal(result, hold ? undefined : 'shown');
+    assert.deepEqual(calls, [['Worker', 'Background']]); assert.equal(workers.length, hold ? 0 : 1);
+    if (!hold) assert.ok(workers[0][0] instanceof context.ServiceWorkerRegistration);
+  }
+});
+test('report payloads are strings bounded to 500 UTF-16 units', () => {
+  const {context, calls} = setup();
+  vm.runInContext('new Notification("x".repeat(800), {body: "😀".repeat(400)})', context);
+  assert.equal(calls[0][0].length, 500); assert.equal(calls[0][1].length, 500);
+});

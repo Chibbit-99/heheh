@@ -3,6 +3,8 @@ pub mod blocker;
 pub mod certificates;
 pub mod containers;
 pub mod cookie_banners;
+#[cfg(feature = "desktop")]
+pub mod notification_renderer;
 pub mod permissions;
 pub mod secrets;
 pub mod service;
