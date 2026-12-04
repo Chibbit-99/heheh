@@ -104,6 +104,8 @@ fn only_trusted_settings_recording_documents_suppress_native_accelerators() {
         "sc://settings/change#keyboard/record/new-tab",
         "sc://settings/#keyboard/record/unknown",
         "sc://settings/#keyboard",
+        "sc://settings:8080/#keyboard/record/new-tab",
+        "sc://user@settings/#keyboard/record/new-tab",
         "https://example.test/sc://settings/#keyboard/record/new-tab",
     ] {
         assert!(!recording_address(address), "{address}");

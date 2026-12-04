@@ -823,6 +823,9 @@ pub fn recording_address(address: &str) -> bool {
         url.scheme() == "sc"
             && url.host_str() == Some("settings")
             && url.path() == "/"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
             && url
                 .fragment()
                 .and_then(|fragment| fragment.strip_prefix("keyboard/record/"))

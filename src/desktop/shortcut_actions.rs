@@ -203,6 +203,14 @@ pub(super) fn released(id: WindowId, event: &KeyEvent) {
     }
 }
 
+pub(super) fn recording(window: &BrowserWindow) -> bool {
+    browser(window)
+        .and_then(|browser| browser.main_frame())
+        .is_some_and(|frame| {
+            shortcuts::recording_address(&CefString::from(&frame.url()).to_string())
+        })
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -221,12 +229,4 @@ mod tests {
         assert_eq!(native_combo("Ctrl+Plus"), Some((107, false, true, false)));
         assert!(matches!(command("screenshot"), Some(Command::Screenshot)));
     }
-}
-
-pub(super) fn recording(window: &BrowserWindow) -> bool {
-    browser(window)
-        .and_then(|browser| browser.main_frame())
-        .is_some_and(|frame| {
-            shortcuts::recording_address(&CefString::from(&frame.url()).to_string())
-        })
 }

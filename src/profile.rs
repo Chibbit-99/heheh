@@ -59,22 +59,71 @@ impl<'de> Deserialize<'de> for Settings {
             theme,
             vertical_tabs,
             sidebar_collapsed,
-            sidebar_sites,
             bookmarks_bar,
             restore_session,
             crash_reports,
             usage_stats,
             strip_tracking,
-            privacy,
             global_privacy_control,
             site_appearance,
             open_startup_pages,
-            startup_pages,
             home_page,
             shortcut_overrides,
             recent_tab_order
         );
+        if let Some(privacy) = raw.get("privacy").filter(|value| value.is_object()) {
+            // Nested defaults must come from Settings too: PrivacySettings's
+            // generic default has https_only=false, unlike the browser default.
+            read_preference(privacy, "https_only", &mut settings.privacy.https_only);
+            read_preference(
+                privacy,
+                "tracking_protection",
+                &mut settings.privacy.tracking_protection,
+            );
+            read_preference(privacy, "off_hosts", &mut settings.privacy.off_hosts);
+            read_preference(privacy, "site_content", &mut settings.privacy.site_content);
+            if let Some(blocker) = privacy.get("blocker").filter(|value| value.is_object()) {
+                let target = &mut settings.privacy.blocker;
+                read_preference(blocker, "enabled", &mut target.enabled);
+                read_preference(blocker, "rules", &mut target.rules);
+                read_preference(blocker, "messages", &mut target.messages);
+                read_preference(blocker, "categories", &mut target.categories);
+                read_preference(blocker, "categoryMode", &mut target.category_mode);
+                read_preference(blocker, "allowlist", &mut target.allowlist);
+            }
+        }
+        if let Some(pages) = raw
+            .get("startup_pages")
+            .and_then(serde_json::Value::as_array)
+        {
+            settings.startup_pages = pages
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect();
+        }
+        if let Some(sites) = raw
+            .get("sidebar_sites")
+            .and_then(serde_json::Value::as_array)
+        {
+            settings.sidebar_sites = sites
+                .iter()
+                .filter_map(|value| serde_json::from_value(value.clone()).ok())
+                .collect();
+        }
         Ok(settings)
+    }
+}
+
+fn read_preference<T: serde::de::DeserializeOwned>(
+    raw: &serde_json::Value,
+    key: &str,
+    target: &mut T,
+) {
+    if let Some(value) = raw.get(key)
+        && let Ok(value) = serde_json::from_value(value.clone())
+    {
+        *target = value;
     }
 }
 

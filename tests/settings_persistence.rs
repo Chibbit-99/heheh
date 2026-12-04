@@ -109,3 +109,51 @@ fn non_object_preferences_use_defaults_and_invalid_shortcut_definitions_are_igno
     assert!(profile.data.settings.shortcut_overrides.is_empty());
     assert_eq!(profile.data.settings.theme, Theme::Light);
 }
+
+#[test]
+fn partial_nested_preferences_keep_browser_defaults_and_valid_siblings() {
+    use scterra::privacy::{blocker::CategoryMode, service::Protection};
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("profile.json"), serde_json::json!({
+        "settings": {
+            "privacy": {
+                "tracking_protection": "strict", "off_hosts": 42,
+                "blocker": {"enabled": "bad", "categoryMode": "focus", "messages": ["A reminder"]}
+            },
+            "startup_pages": [42, "https://valid.test/", null, "javascript:alert(1)"],
+            "sidebar_sites": [{"url":"https://panel.test/", "title":"Kept panel"}, {"url":null, "title":42}]
+        }
+    }).to_string()).unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert!(
+        profile.data.settings.privacy.https_only,
+        "missing nested fields retain the browser default, not the DTO default"
+    );
+    assert_eq!(
+        profile.data.settings.privacy.tracking_protection,
+        Protection::Strict
+    );
+    assert!(profile.data.settings.privacy.off_hosts.is_empty());
+    assert!(profile.data.settings.privacy.blocker.enabled);
+    assert_eq!(
+        profile.data.settings.privacy.blocker.category_mode,
+        CategoryMode::Focus
+    );
+    assert_eq!(
+        profile.data.settings.privacy.blocker.messages,
+        ["A reminder"]
+    );
+    assert_eq!(profile.data.settings.startup_pages, ["https://valid.test/"]);
+    assert_eq!(profile.data.settings.sidebar_sites[0].title, "Kept panel");
+    let expected = profile.data.settings.clone();
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    assert_eq!(
+        Profile::open(directory.path().into())
+            .unwrap()
+            .data
+            .settings,
+        expected
+    );
+}
