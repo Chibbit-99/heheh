@@ -918,7 +918,7 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
     assert!(!data.settings.usage_stats);
     drop(browser);
 
-    let mut browser = launch(directory.path(), Some("sc://reports/"));
+    let (mut browser, events) = launch_find(directory.path(), "sc://reports/");
     let window = wait_for("clean restart window", || {
         window_with_title("Local crash log")
     });
@@ -931,11 +931,11 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
             .len(),
         1
     );
-    // An omnibox navigation is not a trusted same-origin page gesture.
-    // Use the log's access key to activate the actual clear link instead.
-    enter("sc://reports/");
-    expect_title(&window, "Local crash log");
-    xdotool(&["key", "alt+c"]);
+    // A title can arrive before the document finishes loading. Wait for the
+    // main-frame completion before activating the actual, trusted clear link.
+    // Re-entering the same URL here races the old title against the new load.
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "alt+c"]);
     wait_for("native log clear persisted", || {
         read_profile(directory.path())?
             .reporter
@@ -977,6 +977,7 @@ fn find_bar_matches_counts_case_focus_and_cross_tab_page_text() {
         window_with_title("First find fixture")
     });
     expect_title(&window, "First find fixture");
+    find_trace(&events, "SCB_FIND loaded");
     xdotool(&["windowfocus", &window, "key", "ctrl+f"]);
     find_trace(&events, "SCB_FIND open visible=true case=false");
     xdotool(&["type", "--clearmodifiers", "amber"]);

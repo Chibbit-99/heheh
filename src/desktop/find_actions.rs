@@ -141,6 +141,14 @@ pub(super) fn result(
 ) {
     let counts = {
         let mut state = window.borrow_mut();
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            eprintln!(
+                "SCB_FIND callback id={identifier} raw_ordinal={ordinal} raw_count={count} active={} open={} has_query={}",
+                state.find_bar.active() == Some(tab),
+                state.find_bar.open,
+                !state.find_bar.text.is_empty()
+            );
+        }
         if !state.find_bar.receive(tab, identifier, ordinal, count) {
             return;
         }
@@ -153,6 +161,9 @@ pub(super) fn result(
 }
 
 pub(super) fn loaded(window: &BrowserWindow, tab: TabId) {
+    if window.borrow().active == tab {
+        trace(window, "loaded");
+    }
     let query = {
         let state = window.borrow();
         (state.active == tab && state.find_bar.open).then(|| state.find_bar.text.clone())
