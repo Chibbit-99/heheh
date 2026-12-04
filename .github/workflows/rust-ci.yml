@@ -29,7 +29,7 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
           persist-credentials: true
 
-      - name: Test browser shortcut recorder
+      - name: Test browser JavaScript adapters
         run: node --test tests/shortcut_recorder.mjs tests/notification_adapter.mjs
 
       - name: Install stable Rust

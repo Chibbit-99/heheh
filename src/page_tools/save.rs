@@ -13,12 +13,17 @@ pub(super) fn clean_file_title(title: &str) -> String {
             }
         })
         .collect();
+    let mut utf16_units = 0;
     cleaned
-        .split_whitespace()
+        .split(|ch: char| ch.is_whitespace() || ch == '\u{feff}')
+        .filter(|part| !part.is_empty())
         .collect::<Vec<_>>()
         .join(" ")
         .chars()
-        .take(120)
+        .take_while(|ch| {
+            utf16_units += ch.len_utf16();
+            utf16_units <= 120
+        })
         .collect()
 }
 

@@ -50,3 +50,23 @@ fn save_formats_follow_only_the_final_extension_case_insensitively() {
         assert_eq!(save_type_for(Path::new(filename)), SaveType::HtmlComplete);
     }
 }
+
+#[test]
+fn save_title_bounds_count_utf16_and_treat_the_javascript_bom_as_whitespace() {
+    let name = page_file_name(&"😀".repeat(100), "https://example.test/");
+    assert_eq!(name.encode_utf16().count(), 120);
+    assert_eq!(name, "😀".repeat(60));
+    // Preserve complete Unicode characters rather than emitting an unpaired surrogate.
+    assert_eq!(
+        page_file_name(&format!("{}😀", "a".repeat(119)), "https://example.test/"),
+        "a".repeat(119)
+    );
+    assert_eq!(
+        page_file_name("\u{feff}A\u{feff}B\u{feff}", "https://example.test/"),
+        "A B"
+    );
+    assert_eq!(
+        page_file_name("\u{feff}", "https://example.test/"),
+        "example.test"
+    );
+}
