@@ -41,7 +41,8 @@ for i in $(seq 1 "$runs"); do
   took=$(awk "BEGIN { printf \"%.1f\", $(date +%s.%N) - $start }")
   if [ $status -eq 0 ]; then
     echo "$i ok ${took}s" >> "$results"
-    rm -rf "$watch"
+    # The first passing run's snapshots are kept, to compare with a failed one.
+    [ "$i" = 1 ] || rm -rf "$watch"
   else
     msg=$(grep -A1 panicked "$log" | tail -1)
     echo "$i FAIL ${took}s $msg" >> "$results"

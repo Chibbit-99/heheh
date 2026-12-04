@@ -34,8 +34,9 @@ threading.Thread(target=http.server.ThreadingHTTPServer(("127.0.0.1", PORT), Pag
 site = f"http://127.0.0.1:{PORT}"
 
 
-def visible(name):
-    found = subprocess.run(["xdotool", "search", "--onlyvisible", "--name", name], capture_output=True, text=True).stdout
+def visible(name=None, pid=None):
+    query = ["--pid", str(pid)] if pid else ["--name", name]
+    found = subprocess.run(["xdotool", "search", "--onlyvisible", *query], capture_output=True, text=True).stdout
     return bool(found.strip())
 
 
@@ -59,9 +60,10 @@ for sites in (False, True):
         requested.clear()
         env = dict(os.environ, SCTERRA_DATA_DIR=directory, XDG_CACHE_HOME=os.path.join(directory, "cache"))
         start = time.monotonic()
+        errors = open(os.path.join(os.path.dirname(out), f"startup-{label}-{'site' if sites else 'plain'}-{run}.log"), "w")
         browser = subprocess.Popen([binary, "--disable-gpu", "--disable-background-networking", "--disable-setuid-sandbox"],
-                                   env=env, stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
-        shown = poll(lambda: visible("scTerra"))
+                                   env=env, stdout=subprocess.DEVNULL, stderr=errors)
+        shown = poll(lambda: visible(pid=browser.pid))
         request = poll(lambda: "/page" in requested)
         titled = poll(lambda: visible("^Startup page"))
         ms = lambda moment: round((moment - start) * 1000) if moment else None
@@ -71,6 +73,9 @@ for sites in (False, True):
             browser.wait(10)
         except subprocess.TimeoutExpired:
             browser.kill()
+        errors.close()
+        if titled:
+            os.remove(errors.name)
         shutil.rmtree(directory, ignore_errors=True)
         time.sleep(0.5)
 

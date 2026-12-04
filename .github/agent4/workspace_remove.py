@@ -9,6 +9,9 @@ Variants separate timing from behaviour:
   test   - exactly the test's keys, sent straight after the right-click.
   settle - the same, but 1.5 s after the right-click, once the editor has certainly been drawn.
   idle   - 3 s of idling after the windows show before the right-click, then as `test`.
+  delay<N> - N seconds of idling (for example delay0.5), then as `test`: when the sidebar answers.
+  probe  - as `idle`, but records which window has the keyboard focus every 10 ms for 0.6 s after
+           the right-click and takes a screenshot at 0.3 s, before pressing Tab and Return.
 
 Usage: workspace_remove.py <out dir> <variant> <runs>
 """
@@ -108,8 +111,10 @@ for run in range(1, runs + 1):
         note = "windows did not show"
     else:
         shown = time.monotonic() - started
-        if variant == "idle":
+        if variant in ("idle", "probe"):
             time.sleep(3)
+        elif variant.startswith("delay"):
+            time.sleep(float(variant[5:]))
         data = profile(directory)
         size = data["windows"][0]["size"] if data else None
         height = size[1] if size else None
@@ -121,6 +126,19 @@ for run in range(1, runs + 1):
             clicked = time.monotonic()
             if variant == "settle":
                 time.sleep(1.5)
+            focus_note = ""
+            if variant == "probe":
+                names = {first: "first", second: "second"}
+                seen, shot = [], False
+                while time.monotonic() - clicked < 0.6:
+                    focused = names.get(xdotool("getwindowfocus"), "other")
+                    if not seen or seen[-1][1] != focused:
+                        seen.append((round((time.monotonic() - clicked) * 1000), focused))
+                    if not shot and time.monotonic() - clicked > 0.3:
+                        subprocess.run(["import", "-window", "root", "-resize", "50%", os.path.join(out, f"ws-probe-{run}-editor.png")])
+                        shot = True
+                    time.sleep(0.01)
+                focus_note = " focus(ms after right-click): " + ", ".join(f"{at}={name}" for at, name in seen)
             xdotool("key", "--delay", "160", "Tab", "Return")
             # Watch the profile change, without slowing the browser down.
             last = None
@@ -134,11 +152,11 @@ for run in range(1, runs + 1):
                 return removed(data)
             if wait(check, 10):
                 outcome = "ok"
-                note = f"removed {snapshots[-1][0]}s after the right-click; windows showed {shown:.2f}s after launch"
+                note = f"removed {snapshots[-1][0]}s after the right-click; windows showed {shown:.2f}s after launch{focus_note}"
             else:
                 data = profile(directory)
                 names = [w["name"] for w in data["workspaces"]] if data else None
-                note = f"after 10s workspaces={names} windows showed {shown:.2f}s after launch"
+                note = f"after 10s workspaces={names} windows showed {shown:.2f}s after launch{focus_note}"
                 subprocess.run(["import", "-window", "root", os.path.join(out, f"ws-{variant}-{run}-fail.png")])
                 with open(os.path.join(out, f"ws-{variant}-{run}-profiles.json"), "w") as file:
                     json.dump(snapshots, file, indent=1)
