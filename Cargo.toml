@@ -16,6 +16,9 @@ axum = "0.8"
 crc32fast = "1"
 flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
 futures-util = "0.3"
+html5ever = "0.26"
+markup5ever_rcdom = "0.2"
+cssparser = "0.38"
 rand = "0.9"
 qrcodegen = "1.8"
 readability = { version = "0.3", default-features = false, optional = true }

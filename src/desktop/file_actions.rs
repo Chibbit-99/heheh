@@ -90,7 +90,7 @@ wrap_run_file_dialog_callback! {
                 .find(|tab| tab.id == self.tab && tab.saved.url == self.address)
                 .and_then(|tab| tab.view.clone());
             if let Some(browser) = view.and_then(|view| view.browser()) {
-                capture(browser, self.address.clone(), path, true);
+                capture(browser, self.address.clone(), path, Capture::Png);
             }
         }
     }
@@ -111,20 +111,24 @@ fn choose_save(window: &BrowserWindow, mhtml: bool) {
     let filename = format!(
         "{}.{}",
         page_file_name(&page.title, &page.url),
-        if mhtml { "mhtml" } else { "htm" }
+        if mhtml { "mhtml" } else { "html" }
     );
+    let filename = directories::UserDirs::new()
+        .and_then(|dirs| dirs.download_dir().map(|path| path.join(&filename)))
+        .unwrap_or_else(|| PathBuf::from(filename));
     let mut filters = CefStringList::new();
     if mhtml {
         filters.append("Web archive, single file|.mhtml;.mht");
-        filters.append("Web page, HTML only|.htm;.html");
+        filters.append("Web page, complete|.html");
     } else {
-        filters.append("Web page, HTML only|.htm;.html");
+        filters.append("Web page, complete|.html");
         filters.append("Web archive, single file|.mhtml;.mht");
     }
+    filters.append("Web page, HTML only|.htm");
     host.run_file_dialog(
         FileDialogMode::SAVE,
         Some(&CefString::from("Save page")),
-        Some(&CefString::from(filename.as_str())),
+        Some(&CefString::from(filename.to_string_lossy().as_ref())),
         Some(&mut filters),
         Some(&mut SaveFile::new(id, tab, page.url)),
     );
@@ -146,6 +150,8 @@ wrap_run_file_dialog_callback! {
             if let Some(browser) = view.and_then(|view| view.browser()) {
                 if matches!(extension.as_str(), "mht" | "mhtml") {
                     capture_snapshot(browser, self.address.clone(), path);
+                } else if extension == "html" {
+                    capture(browser, self.address.clone(), path, Capture::HtmlComplete);
                 } else if let Some(frame) = browser.main_frame() {
                     frame.source(Some(&mut SaveSource::new(path)));
                 }
@@ -181,13 +187,20 @@ fn write_html(path: &Path, source: &str) -> io::Result<()> {
     Ok(())
 }
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Capture {
+    Png,
+    Mhtml,
+    HtmlComplete,
+}
+
 struct Snapshot {
     browser: Browser,
     address: String,
     path: PathBuf,
     message: i32,
     _registration: Option<Registration>,
-    png: bool,
+    kind: Capture,
 }
 type SnapshotOperation = Rc<RefCell<Snapshot>>;
 thread_local! {
@@ -195,9 +208,10 @@ thread_local! {
 }
 
 fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
-    capture(browser, address, path, false);
+    capture(browser, address, path, Capture::Mhtml);
 }
-fn capture(browser: Browser, address: String, path: PathBuf, png: bool) {
+fn capture(browser: Browser, address: String, path: PathBuf, kind: Capture) {
+    let png = kind == Capture::Png;
     let id = browser.identifier();
     if SNAPSHOTS.with(|operations| operations.borrow().contains_key(&id)) {
         return;
@@ -209,7 +223,7 @@ fn capture(browser: Browser, address: String, path: PathBuf, png: bool) {
         path,
         message: 0,
         _registration: None,
-        png,
+        kind,
     }));
     let Some(registration) = host.add_dev_tools_message_observer(Some(&mut SnapshotObserver::new(
         Rc::downgrade(&operation),
@@ -315,13 +329,17 @@ wrap_dev_tools_message_observer! {
             let Ok(value) = serde_json::from_slice::<serde_json::Value>(data) else { return };
             let Some(snapshot) = value.get("data").and_then(serde_json::Value::as_str).filter(|value| !value.is_empty()) else { return };
             let path = operation.path.clone();
-            let snapshot = if operation.png {
+            let complete = operation.kind == Capture::HtmlComplete;
+            let snapshot = if operation.kind == Capture::Png {
                 let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(snapshot) else { return };
                 if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return; }
                 bytes
             } else { snapshot.as_bytes().to_vec() };
             std::thread::spawn(move || {
                 let result = (|| -> io::Result<()> {
+                    if complete {
+                        return scterra::page_tools::complete_save::write_complete(&path, std::str::from_utf8(&snapshot).map_err(|_| io::ErrorKind::InvalidData)?).map(|_| ());
+                    }
                     let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
                     let mut output = tempfile::NamedTempFile::new_in(directory)?;
                     output.write_all(&snapshot)?;

@@ -1351,6 +1351,62 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
     assert!(wait_for("archive fixture shutdown", || browser.0.try_wait().unwrap()).success());
 }
 
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_complete_html_save_writes_captured_stylesheet_beside_rendered_html() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("complete.html");
+    let port = fixture_server();
+    let (mut browser, events) = launch_find(
+        directory.path(),
+        &format!("http://127.0.0.1:{port}/save-archive"),
+    );
+    let window = wait_for("complete HTML source page", || {
+        window_with_title("Archive snapshot fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+s"]);
+    let dialog = wait_for("complete HTML chooser", || window_with_title("Save page"));
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l", "ctrl+a"]);
+    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
+    xdotool(&["key", "Return", "alt+s"]);
+    find_trace(&events, "SCB_SAVE chosen format=html");
+    find_trace(&events, "SCB_SAVE write success=true");
+    let html = std::fs::read_to_string(&output).unwrap();
+    assert!(html.contains("A rendered archive with a subresource"));
+    let assets = std::fs::read_dir(directory.path())
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| {
+            entry
+                .file_name()
+                .to_string_lossy()
+                .starts_with("page_files-")
+        })
+        .expect("local resources directory")
+        .path();
+    let css = std::fs::read_dir(&assets)
+        .unwrap()
+        .filter_map(Result::ok)
+        .find(|entry| entry.path().extension().is_some_and(|ext| ext == "css"))
+        .expect("captured stylesheet")
+        .path();
+    assert!(
+        std::fs::read_to_string(&css)
+            .unwrap()
+            .contains("rgb(12, 34, 56)")
+    );
+    let relative = format!(
+        "{}/{}",
+        assets.file_name().unwrap().to_str().unwrap(),
+        css.file_name().unwrap().to_str().unwrap()
+    );
+    assert!(html.contains(&relative), "rewritten HTML: {html}");
+    assert!(!html.contains(&format!("http://127.0.0.1:{port}/saved.css")));
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("complete HTML shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
 // Chromium may encode stylesheet parts as base64 and HTML as quoted-printable.
 // Inspect decoded MIME payloads rather than searching the transfer encoding.
 fn mhtml_text_parts(archive: &str) -> Vec<(String, String)> {

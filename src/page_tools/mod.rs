@@ -9,3 +9,5 @@ pub mod print;
 pub mod qr;
 pub mod reader;
 pub mod save;
+
+pub mod complete_save;
