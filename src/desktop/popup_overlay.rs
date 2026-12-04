@@ -321,13 +321,6 @@ fn toggle_site_controls(window: &BrowserWindow) {
         .popup
         .as_ref()
         .is_some_and(|popup| matches!(popup.kind, ActiveKind::SiteControls { .. }));
-    if std::env::var_os("SCTERRA_SMOKE_TRACE").is_some() {
-        let anchor = active_chrome(window).map(|c| c.site_controls_anchor());
-        eprintln!(
-            "[trace] toggle_site_controls already={already_site_controls} url={} anchor={anchor:?}",
-            active_saved(window).url
-        );
-    }
     if already_site_controls {
         close(window);
         return;
@@ -359,9 +352,6 @@ pub(super) fn handle_key_code(window_id: WindowId, key: i32) -> bool {
         };
         matches!(popup.kind, ActiveKind::SiteControls { .. })
     };
-    if std::env::var_os("SCTERRA_SMOKE_TRACE").is_some() {
-        eprintln!("[trace] handle_key_code key={key} is_site_controls={is_site_controls}");
-    }
     if key == 27 {
         enqueue(window_id, Command::Popup(Action::CloseCurrent));
         return true;
@@ -754,9 +744,6 @@ fn handle_route(window: &BrowserWindow, session: u64, route: &Url) {
         return;
     }
     let path = route.path().trim_start_matches('/');
-    if std::env::var_os("SCTERRA_SMOKE_TRACE").is_some() {
-        eprintln!("[trace] handle_route path={path} route={route}");
-    }
     match path {
         "close" => close(window),
         "tab-search/query" => {
