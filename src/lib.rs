@@ -36,6 +36,7 @@ pub mod reports;
 pub mod resize_handle;
 pub mod search_suggestions;
 pub mod session_cookies;
+pub mod settings;
 pub mod sidebar_sites;
 pub mod site_font;
 pub mod site_tweaks;

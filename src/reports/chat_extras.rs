@@ -12,7 +12,7 @@ Keep: what the person wants and why, facts and decisions they gave, what the ass
 
 use regex::Regex;
 use serde::{Deserialize, Serialize};
-use std::sync::LazyLock;
+use std::{collections::BTreeMap, sync::LazyLock};
 
 pub const REMEMBER_FENCE: &str = "scterra-remember";
 
@@ -49,6 +49,9 @@ pub struct Turn {
     pub content: String,
     #[serde(rename = "pageTitle", skip_serializing_if = "Option::is_none", default)]
     pub page_title: Option<String>,
+    /// Preserve message metadata such as sources when continuing or repairing.
+    #[serde(flatten)]
+    pub extra: BTreeMap<String, serde_json::Value>,
 }
 
 pub fn with_summary(turns: &[Turn], summary: Option<(&str, usize)>) -> Vec<Turn> {
@@ -60,11 +63,13 @@ pub fn with_summary(turns: &[Turn], summary: Option<(&str, usize)>) -> Vec<Turn>
             role: "user".into(),
             content: format!("(Earlier in this chat, summed up to make room:)\n{summary}"),
             page_title: None,
+            extra: BTreeMap::new(),
         },
         Turn {
             role: "assistant".into(),
             content: "Understood. I’ll carry on from there.".into(),
             page_title: None,
+            extra: BTreeMap::new(),
         },
     ];
     result.extend_from_slice(&turns[up_to.min(turns.len())..]);
