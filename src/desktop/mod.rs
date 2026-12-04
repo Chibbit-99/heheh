@@ -27,7 +27,6 @@ use std::{
 use cef::*;
 use directories::ProjectDirs;
 use scterra::{
-    native_theme::Theme,
     navigation::{
         NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
         is_new_tab, is_web, openable, resolve,
@@ -1610,10 +1609,25 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         return;
     }
     if section == "downloads" {
-        if let Ok(id) = pages::parameter(route, "id").parse() {
-            downloads::action(window, id, &pages::parameter(route, "action"));
+        let action = pages::parameter(route, "action");
+        let mut back = "sc://downloads/".to_owned();
+        if action == "clear" {
+            downloads::clear_finished(window);
+        } else if let Ok(download) = pages::parameter(route, "id").parse() {
+            if action == "rename" {
+                if let Err(problem) =
+                    downloads::rename(window, download, &pages::parameter(route, "name"))
+                {
+                    back = pages::make_url(
+                        "sc://downloads/",
+                        &[("rename", &download.to_string()), ("error", &problem)],
+                    );
+                }
+            } else {
+                downloads::action(window, download, &action);
+            }
         }
-        load_tab(window, id, "sc://downloads/");
+        load_tab(window, id, &back);
         return;
     }
     if section == "qr" {
@@ -1634,41 +1648,64 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
             }
             return;
         }
-        let toggle = pages::parameter(route, "toggle");
-        if !toggle.is_empty() {
-            toggle_setting(window, &toggle);
-        }
+        settings_change(window, id, route);
+        return;
+    }
+    if section != "history" {
+        return;
     }
     if let Ok(mut profile) = profile.lock() {
-        match section {
-            "settings" => {
-                match pages::parameter(route, "theme").as_str() {
-                    "system" => profile.data.settings.theme = Theme::System,
-                    "light" => profile.data.settings.theme = Theme::Light,
-                    "dark" => profile.data.settings.theme = Theme::Dark,
-                    _ => {}
-                }
-                let engine = pages::parameter(route, "search");
-                if let Some((_, template)) = SEARCH_ENGINES.iter().find(|(name, _)| *name == engine)
-                {
-                    profile.data.settings.search_template = (*template).into();
-                }
-            }
-            "history" => {
-                let address = pages::parameter(route, "remove");
-                if pages::parameter(route, "clear") == "1" {
-                    profile.data.history.clear();
-                } else {
-                    profile.data.history.retain(|visit| visit.url != address);
-                }
-            }
-            _ => return,
+        let address = pages::parameter(route, "remove");
+        if pages::parameter(route, "clear") == "1" {
+            profile.data.history.clear();
+        } else {
+            profile.data.history.retain(|visit| visit.url != address);
         }
         profile.changed();
         flush(&mut profile);
     }
     refresh_profile_chrome(&profile);
-    load_tab(window, id, &format!("sc://{section}/"));
+    // History goes back to the search the action was taken from.
+    let back = scterra::internal_pages::history::page_url(&pages::parameter(route, "q"));
+    load_tab(window, id, &back);
+}
+
+/// A change from sc://settings: one setting set or put back, or a whole page of them put back,
+/// then the page again where it was.
+fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
+    use scterra::internal_pages::{SETTINGS_GROUPS, settings};
+    let profile = window.borrow().profile.clone();
+    let key = pages::parameter(route, "set");
+    let reset = pages::parameter(route, "reset");
+    let group = pages::parameter(route, "reset-group");
+    let Ok(mut locked) = profile.lock() else {
+        return;
+    };
+    let values = &mut locked.data.settings;
+    let (changed, back) = if !key.is_empty() {
+        (
+            settings::set(values, &key, &pages::parameter(route, "value")),
+            settings::page_for(&key),
+        )
+    } else if !reset.is_empty() {
+        (settings::reset(values, &reset), settings::page_for(&reset))
+    } else if SETTINGS_GROUPS.iter().any(|known| known.0 == group) {
+        (
+            settings::reset_group(values, &group) > 0,
+            format!("{}#{group}", settings::PAGE),
+        )
+    } else {
+        (false, settings::PAGE.to_owned())
+    };
+    if changed {
+        locked.changed();
+        flush(&mut locked);
+    }
+    drop(locked);
+    if changed {
+        refresh_profile_chrome(&profile);
+    }
+    load_tab(window, id, &back);
 }
 
 fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {

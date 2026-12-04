@@ -1,0 +1,199 @@
+/*
+ * Tailwind input for the browser's own sc:// pages. Ported from the original renderer's
+ * internal.css; class names are read from the Rust sources. Regenerate internal.generated.css
+ * with assets/ui/build.sh after changing classes in src/.
+ */
+@import 'tailwindcss' source(none);
+@import '../tokens.css';
+@import './theme.css';
+@import './content.css';
+@import './kit.css';
+
+@source '../../src/web_ui';
+@source './internal.js';
+@source '../../src/internal_pages';
+@source '../../src/desktop';
+@layer base {
+  html,
+  body,
+  #root {
+    height: 100%;
+  }
+
+  body {
+    background: var(--sc-wash), var(--sc-surface);
+    color: var(--sc-text);
+    font-family: var(--sc-font-sans);
+    /* 14px for pages read at length, as in scSpace; the browser's own toolbar keeps 13px. */
+    font-size: 14px;
+    font-weight: var(--sc-weight-regular);
+    -webkit-font-smoothing: antialiased;
+  }
+}
+
+.sc-newtab input[type='range'],
+.sc-newtab input[type='color'] {
+  accent-color: var(--sc-accent);
+}
+
+/* Text set directly on the new tab background, rather than on a card. */
+.sc-newtab[data-tone='light'] {
+  --sc-newtab-text: var(--sc-on-image);
+  --sc-newtab-shadow: 0 1px 8px oklch(0 0 0 / 0.45);
+}
+
+.sc-newtab[data-tone='dark'] {
+  --sc-newtab-text: var(--sc-on-image-dark);
+  --sc-newtab-shadow: none;
+}
+
+.sc-newtab-text {
+  color: var(--sc-newtab-text, var(--sc-text));
+  text-shadow: var(--sc-newtab-shadow, none);
+}
+
+/* Paper only, when printing a PDF. */
+@media print {
+  .sc-pdf-chrome {
+    display: none;
+  }
+
+  html,
+  body,
+  #root,
+  .sc-pdf-scroll {
+    height: auto;
+    overflow: visible;
+    padding: 0;
+    background: none;
+  }
+
+  .sc-pdf-page {
+    margin: 0 !important;
+    box-shadow: none;
+    break-after: page;
+  }
+}
+
+/* Settings search: sections and pages with no matching setting left in them step aside. */
+[data-settings-searching] [data-settings-section]:not(:has([data-setting]:not([hidden]))),
+[data-settings-searching] div[data-settings-group]:not(:has([data-setting]:not([hidden]))) {
+  display: none;
+}
+/* The last row still showing in a box ends it, as when React leaves the others out. */
+[data-settings-searching] [data-setting]:not([hidden]):not(:has(~ [data-setting]:not([hidden]))) {
+  border-bottom-width: 0;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
+
+/* A setting just jumped to from search: a brief tint so the eye lands on it. */
+.sc-flash {
+  animation: sc-flash 1.8s ease-out;
+}
+
+@keyframes sc-flash {
+  0%,
+  35% {
+    background: var(--sc-accent-soft);
+    box-shadow: inset 2px 0 0 var(--sc-accent);
+  }
+}
+
+/* A key to press, in running text. */
+.sc-kbd {
+  display: inline-block;
+  min-width: 1.5em;
+  padding: 0 0.35em;
+  border: 1px solid var(--sc-border-strong);
+  border-bottom-width: 2px;
+  border-radius: var(--sc-radius-sm, 4px);
+  font: inherit;
+  /* One size wherever a key is shown, whatever the text around it. */
+  font-size: 11px;
+  line-height: 1.6;
+  text-align: center;
+  color: var(--sc-text-muted);
+}
+/* A lone mark such as ` or \ is hard to see at 11 px, so it's drawn a little bigger in mono. */
+.sc-kbd[data-mark] {
+  font-family: var(--sc-font-mono);
+  font-size: 13px;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+/* Study calendar: five steps from nothing to the day's goal. */
+.sc-heat {
+  background: var(--sc-surface-active);
+}
+.sc-heat[data-level='1'] {
+  background: color-mix(in oklab, var(--sc-accent) 28%, var(--sc-surface-active));
+}
+.sc-heat[data-level='2'] {
+  background: color-mix(in oklab, var(--sc-accent) 52%, var(--sc-surface-active));
+}
+.sc-heat[data-level='3'] {
+  background: color-mix(in oklab, var(--sc-accent) 76%, var(--sc-surface-active));
+}
+.sc-heat[data-level='4'] {
+  background: var(--sc-accent);
+}
+
+/* The timer's card: a plain surface, as scSpace's cards are. */
+.sc-focus-hero {
+  background: var(--sc-surface);
+}
+
+/* AI Briefs: briefs set larger and looser than chat replies, for reading rather than skimming. */
+.sc-brief-prose .sc-prose {
+  gap: calc(var(--sc-space) * 3);
+  font-size: var(--sc-text-md);
+  line-height: 1.7;
+  color: var(--sc-text);
+}
+
+.sc-brief-prose .sc-prose h1,
+.sc-brief-prose .sc-prose h2,
+.sc-brief-prose .sc-prose h3 {
+  margin-top: calc(var(--sc-space) * 3);
+  letter-spacing: -0.015em;
+}
+
+.sc-brief-prose .sc-prose h1,
+.sc-brief-prose .sc-prose h2 {
+  font-size: 17px;
+}
+
+.sc-brief-prose .sc-prose h3 {
+  font-size: var(--sc-text-md);
+}
+
+.sc-brief-prose .sc-prose ul,
+.sc-brief-prose .sc-prose ol {
+  gap: calc(var(--sc-space) * 2);
+}
+
+.sc-brief-prose .sc-prose li::marker {
+  color: var(--sc-accent);
+}
+
+.sc-brief-prose .sc-prose strong {
+  color: var(--sc-text);
+}
+
+/* Words a search found, marked for a moment where it lands (shared/markFound.ts). */
+::highlight(sc-found) {
+  background-color: color-mix(in oklch, var(--sc-group-yellow) 40%, transparent);
+  color: inherit;
+}
+
+/* Inside a changed line on sc://watching: new words tinted, old ones struck through. */
+.sc-diff-add {
+  background-color: color-mix(in oklch, var(--sc-success) 18%, transparent);
+  border-radius: 2px;
+}
+.sc-diff-del {
+  color: var(--sc-text-faint);
+  text-decoration: line-through;
+}

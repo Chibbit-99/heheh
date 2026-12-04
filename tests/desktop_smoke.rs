@@ -820,8 +820,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
     assert_open_appearance_tabs();
 
+    // Ctrl Shift Delete opens Clear browsing data in Settings, as the original.
     xdotool(&["key", "ctrl+shift+Delete"]);
-    expect_title(&window, "Clear browsing data");
+    expect_title(&window, "Settings");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("restored browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")
