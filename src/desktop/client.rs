@@ -491,7 +491,7 @@ wrap_resource_request_handler! {
 wrap_keyboard_handler! {
     struct PageKeys { window: WindowId }
     impl KeyboardHandler {
-        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut cef::sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
             if let Some(event) = event { super::shortcut_actions::released(self.window, event); }
             0
         }

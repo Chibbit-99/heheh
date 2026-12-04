@@ -158,6 +158,7 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
             if line.starts_with("SCB_FIND ")
                 || line.starts_with("SCB_TAB_TEXT ")
                 || line.starts_with("SCB_SAVE ")
+                || line.starts_with("SCB_PERMISSION ")
             {
                 let _ = send.send(line);
             } else {
@@ -1540,4 +1541,93 @@ fn native_shortcut_overrides_disable_old_bindings_and_cycle_in_frozen_recent_ord
     find_trace(&events, "ordinal=1 total=3 move=true label=1 of 3");
     xdotool(&["key", "Escape", "ctrl+q"]);
     assert!(wait_for("custom shortcut shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_permission_prompts_can_be_answered_revoked_live_and_cancelled_on_close() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let origin = format!("http://127.0.0.1:{port}");
+    // Use fake devices, never Chromium's fake permission-UI flag.
+    let mut child = browser_command(directory.path(), Some(&format!("{origin}/permissions")))
+        .env("SCB_E2E_FIND", "1")
+        .arg("--use-fake-device-for-media-stream")
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let stderr = child.stderr.take().unwrap();
+    let (send, events) = mpsc::channel();
+    thread::spawn(move || {
+        for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.starts_with("SCB_PERMISSION ") {
+                let _ = send.send(line);
+            } else {
+                eprintln!("{line}");
+            }
+        }
+    });
+    let mut browser = Browser(child);
+    let window = wait_for("permission prompt fixture", || {
+        window_with_title("Checking native permissions")
+    });
+    find_trace(&events, "SCB_PERMISSION prompt camera");
+    xdotool(&["windowfocus", &window, "key", "alt+a"]);
+    find_trace(&events, "SCB_PERMISSION prompt microphone");
+    xdotool(&["key", "alt+b"]);
+    expect_title(&window, "Native permissions verified");
+    let saved = read_profile(directory.path()).unwrap();
+    assert_eq!(saved.library.permissions.get(&origin, "camera"), Some(true));
+    assert_eq!(
+        saved.library.permissions.get(&origin, "microphone"),
+        Some(false)
+    );
+    enter("sc://permissions/");
+    expect_title(&window, "Site permissions");
+    xdotool(&["key", "alt+r"]);
+    wait_for("live revoke persisted", || {
+        let data = read_profile(directory.path())?;
+        data.library
+            .permissions
+            .get(&origin, "camera")
+            .is_none()
+            .then_some(())
+    });
+    for _ in events.try_iter() {}
+    enter(&format!("{origin}/permissions"));
+    find_trace(&events, "SCB_PERMISSION prompt camera");
+    // Leave this request pending and close its tab: it must not persist an
+    // answer or leave a prompt that can be granted to a replacement document.
+    xdotool(&["key", "ctrl+t"]);
+    expect_title(&window, "New tab");
+    xdotool(&["key", "ctrl+1", "ctrl+w"]);
+    expect_title(&window, "New tab");
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .library
+            .permissions
+            .get(&origin, "camera"),
+        None
+    );
+    enter(&format!("{origin}/permissions"));
+    find_trace(&events, "SCB_PERMISSION prompt camera");
+    xdotool(&["key", "alt+b"]);
+    expect_title(&window, "Camera permission failed");
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .library
+            .permissions
+            .get(&origin, "camera"),
+        Some(false)
+    );
+    xdotool(&["key", "ctrl+q"]);
+    assert!(
+        wait_for("permission prompt fixture shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
 }

@@ -69,6 +69,17 @@ pub(super) fn install(window: &BrowserWindow) {
             bindings.push((key, shift, ctrl, alt, command));
         }
     }
+    if let Some(id) = permission_actions::current_id(window) {
+        // Only while the prompt is visible. No hidden/background request can
+        // consume a page key or receive an answer from a stale accelerator.
+        for (combo, allow) in [("Alt+A", true), ("Alt+B", false)] {
+            if shortcuts::resolve_shortcut(combo, &overrides, false, false).is_none()
+                && let Some((key, shift, ctrl, alt)) = native_combo(combo)
+            {
+                bindings.push((key, shift, ctrl, alt, Command::PermissionAnswer(id, allow)));
+            }
+        }
+    }
     native.remove_all_accelerators();
     let actions = bindings
         .iter()

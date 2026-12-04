@@ -48,6 +48,16 @@ pub(super) fn refresh(window: &BrowserWindow) {
     if let Some(chrome) = active_chrome(window) {
         chrome.permission_prompt(window.borrow().id, prompt.as_ref());
     }
+    super::shortcut_actions::install(window);
+}
+
+pub(super) fn current_id(window: &BrowserWindow) -> Option<u64> {
+    let state = window.borrow();
+    state
+        .permissions
+        .queue
+        .for_active_tab(Some(state.active))
+        .map(|prompt| prompt.id)
 }
 
 fn request(
@@ -58,6 +68,11 @@ fn request(
     reply: Reply,
     engine_id: Option<u64>,
 ) {
+    let description = wanted
+        .iter()
+        .map(|permission| permission.as_str())
+        .collect::<Vec<_>>()
+        .join(",");
     let Some(origin) = web_origin(origin) else {
         reply.finish(false);
         return;
@@ -87,6 +102,9 @@ fn request(
         PermissionResult::Allow => reply.finish(true),
         PermissionResult::Deny => reply.finish(false),
         PermissionResult::Prompt(id) => {
+            if std::env::var_os("SCB_E2E_FIND").is_some() {
+                eprintln!("SCB_PERMISSION prompt {description}");
+            }
             window.borrow_mut().permissions.pending.insert(
                 id,
                 Pending {
@@ -235,7 +253,7 @@ pub(super) fn render(data: &scterra::profile::Data) -> String {
     let mut body = String::from(
         "<p>Saved decisions for this profile. Revoking a decision makes the site ask again.</p><ul>",
     );
-    for decision in data.library.permissions.list() {
+    for (index, decision) in data.library.permissions.list().into_iter().enumerate() {
         let change = super::pages::make_url(
             "sc://permissions/change",
             &[
@@ -245,7 +263,7 @@ pub(super) fn render(data: &scterra::profile::Data) -> String {
         );
         let _ = write!(
             body,
-            "<li><strong>{}</strong> · {} · {} <a href=\"{}\">Revoke</a></li>",
+            "<li><strong>{}</strong> · {} · {} <a href=\"{}\"{}>Revoke</a></li>",
             super::pages::escape(&decision.origin),
             super::pages::escape(&decision.permission),
             if decision.allowed {
@@ -253,7 +271,8 @@ pub(super) fn render(data: &scterra::profile::Data) -> String {
             } else {
                 "Blocked"
             },
-            super::pages::escape(&change)
+            super::pages::escape(&change),
+            if index == 0 { " accesskey=\"r\"" } else { "" }
         );
     }
     body.push_str("</ul>");
