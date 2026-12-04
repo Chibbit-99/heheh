@@ -96,3 +96,168 @@ pub const SIDEBAR_COLORS: [(&str, &str); 8] = [
 pub fn sidebar_background(color: &str) -> Option<String> {
     (color != "default").then(|| format!("color-mix(in oklab, {color} 18%, var(--color-bg))"))
 }
+
+/// Retain validated browser fields from a JSON settings patch. This is a
+/// deliberately incomplete subset of the original settings schema; it is not
+/// a migration or a replacement for the browser's persisted Settings type.
+/// Nested fields are accepted or rejected as a whole, never partially applied.
+pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::Value {
+    use crate::{
+        privacy::site_content::{
+            SiteContentRules, SiteDark, valid_site_choices, valid_site_content,
+        },
+        site_tweaks::is_site_host,
+        tab_tools::shortcuts::{ShortcutOverrides, valid_overrides},
+    };
+    use serde_json::{Map, Value};
+    use std::collections::BTreeMap;
+
+    let mut clean = Map::new();
+    let Some(input) = input.as_object() else {
+        return Value::Object(clean);
+    };
+    let one_of = |v: &Value, choices: &[&str]| v.as_str().is_some_and(|s| choices.contains(&s));
+    let integer_in = |v: &Value, min: f64, max: f64| {
+        v.as_f64()
+            .is_some_and(|n| n.is_finite() && n.fract() == 0.0 && n >= min && n <= max)
+    };
+    let hosts = |v: &Value, max: usize| {
+        v.as_array().is_some_and(|items| {
+            items.len() <= max
+                && items
+                    .iter()
+                    .all(|item| item.as_str().is_some_and(is_site_host))
+        })
+    };
+    for (key, value) in input {
+        let valid = match key.as_str() {
+            "searchSuggestions"
+            | "verticalTabsCollapsed"
+            | "sidebarAutoHide"
+            | "toolbarAutoHide"
+            | "addressAutofill"
+            | "addressCalculator"
+            | "homeButton"
+            | "globalPrivacyControl"
+            | "blockAutoplay"
+            | "protectedContent"
+            | "littleWindow"
+            | "undoCloseToast"
+            | "fullAddresses"
+            | "jsonViewer"
+            | "tabPreviews"
+            | "middleClickScroll"
+            | "mouseGestures"
+            | "performanceMode"
+            | "askWhereToSave"
+            | "saveChats"
+            | "httpsOnly"
+            | "cleanLinks"
+            | "linkPreview"
+            | "rejectCookieBanners"
+            | "accentTint"
+            | "tabSleepButton"
+            | "tabTree"
+            | "sidebarTimer"
+            | "mediaControls"
+            | "autoPictureInPicture"
+            | "splitPairs"
+            | "spellCheck"
+            | "aiMemory"
+            | "assistantStatusLine"
+            | "memorySuggestions"
+            | "assistantHistory"
+            | "voiceInput"
+            | "agentPlanFirst"
+            | "passwordOfferSave"
+            | "passwordOfferLocked"
+            | "passwordSuggest"
+            | "passwordAutoFill"
+            | "keepSignIns"
+            | "memorySaver"
+            | "focusMode"
+            | "syncHistory"
+            | "crashReports"
+            | "usageStats"
+            | "profilesButton"
+            | "autoUpdate"
+            | "updateOnQuit" => value.is_boolean(),
+            "theme" => one_of(value, &["system", "light", "dark"]),
+            "tabLayout" | "bookmarksLayout" => one_of(value, &["horizontal", "vertical"]),
+            "bookmarksBar" => one_of(value, &["always", "new-tab", "bookmarks-page"]),
+            "startup" => one_of(value, &["restore", "new-tab", "pages"]),
+            "tabCycleOrder" => one_of(value, &["strip", "recent"]),
+            "notificationQuiet" => one_of(value, &["never", "focus", "always"]),
+            "trackingProtection" => one_of(value, &["off", "standard", "strict"]),
+            "quietNotificationRequests" => one_of(value, &["auto", "always", "never"]),
+            "translateEngine" => one_of(value, &["google", "ai"]),
+            "extensionDisplay" => one_of(value, &["panel", "window"]),
+            "extensionSidePanels" => one_of(value, &["beside", "popover"]),
+            "replyStyle" => value
+                .as_str()
+                .is_some_and(|s| REPLY_STYLES.iter().any(|style| style.0 == s)),
+            "sidebarColor" => value.as_str().is_some_and(|s| {
+                s == "default"
+                    || (s.len() == 7
+                        && s.starts_with('#')
+                        && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit))
+            }),
+            "homePage" => value
+                .as_str()
+                .is_some_and(|s| s.is_empty() || is_web_address(s)),
+            "startupPages" => value.as_array().is_some_and(|pages| {
+                pages.len() <= MAX_STARTUP_PAGES
+                    && pages
+                        .iter()
+                        .all(|page| page.as_str().is_some_and(is_web_address))
+            }),
+            "defaultZoom" => value
+                .as_f64()
+                .is_some_and(|n| ZOOM_CHOICES.iter().any(|choice| f64::from(*choice) == n)),
+            "fontSize" => integer_in(value, 9.0, 32.0),
+            "minimumFontSize" => integer_in(value, 0.0, 24.0),
+            "sleepAfterMinutes" => integer_in(value, 0.0, 1440.0),
+            "assistantWidth"
+            | "extensionPanelWidth"
+            | "reportWidth"
+            | "sidebarWidth"
+            | "devToolsWidth"
+            | "sidebarSiteWidth" => integer_in(value, 160.0, 2000.0),
+            "focusUntil" | "focusBreakUntil" => integer_in(value, 0.0, 9_007_199_254_740_991.0),
+            "studyRound" => integer_in(value, 0.0, 12.0),
+            "studyRounds" => integer_in(value, 1.0, 12.0),
+            "archiveAfterDays" => value
+                .as_f64()
+                .is_some_and(|n| [0.0, 1.0, 3.0, 7.0, 14.0, 30.0].contains(&n)),
+            "passwordLockMinutes" => value
+                .as_f64()
+                .is_some_and(|n| [0.0, 5.0, 15.0, 60.0].contains(&n)),
+            "popupsAllowed" | "mutedSites" | "awakeSites" => hosts(value, 500),
+            "forgetOnClose" | "forgetOnTabsClose" => hosts(value, 200),
+            "siteAutoplay" => sanitize_site_autoplay(value).is_some(),
+            "siteContent" => {
+                value.is_object()
+                    && serde_json::from_value::<SiteContentRules>(value.clone())
+                        .is_ok_and(|rules| valid_site_content(&rules))
+            }
+            "siteDark" => {
+                value.is_object()
+                    && serde_json::from_value::<BTreeMap<String, SiteDark>>(value.clone())
+                        .is_ok_and(|rules| valid_site_choices(&rules))
+            }
+            "shortcuts" => {
+                value.is_object()
+                    && serde_json::from_value::<ShortcutOverrides>(value.clone())
+                        .is_ok_and(|overrides| valid_overrides(&overrides))
+            }
+            "downloadDir" | "notesFolder" => value
+                .as_str()
+                .is_some_and(|s| s.encode_utf16().count() <= 4096),
+            _ => false,
+        };
+        if valid {
+            clean.insert(key.clone(), value.clone());
+        }
+    }
+    Value::Object(clean)
+}

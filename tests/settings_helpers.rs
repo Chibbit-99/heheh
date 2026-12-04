@@ -50,3 +50,66 @@ fn original_shared_settings_helpers() {
         Some("color-mix(in oklab, #c9a27a 18%, var(--color-bg))")
     );
 }
+
+#[test]
+fn ported_settings_patch_filters_known_browser_fields_independently() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({
+        "protectedContent": false,
+        "notificationQuiet": "always",
+        "littleWindow": true,
+        "voiceInput": false,
+        "assistantHistory": false,
+        "agentPlanFirst": true,
+        "siteAutoplay": {"example.com":"allow", "news.test":"block"},
+        "siteContent": {"example.com":["scripts", "popups"]},
+        "shortcuts": {"bookmark":["Ctrl+Shift+D"]},
+        "homePage":"https://example.com/",
+        "startupPages":["https://example.com/"],
+        "fontSize":16.0
+    });
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({
+            "notificationQuiet":"sometimes", "siteAutoplay":{"example.com":"sometimes"},
+            "siteContent":{"example.com":["scripts","scripts"]},
+            "shortcuts":{"bookmark":["A"]}, "homePage":"javascript:alert(1)",
+            "fontSize":8, "theme":"neon", "unknown":true,
+            "protectedContent":false
+        })),
+        json!({"protectedContent":false})
+    );
+    for non_object in [json!(null), json!([]), json!("settings")] {
+        assert_eq!(sanitize_ported_settings_patch(&non_object), json!({}));
+    }
+}
+
+#[test]
+fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({
+        "sidebarColor":"#ABC123", "defaultZoom":200,
+        "fontSize":9, "minimumFontSize":24, "sleepAfterMinutes":1440,
+        "sidebarWidth":160, "studyRound":12, "studyRounds":1,
+        "siteDark":{"example.com":"own"}, "awakeSites":["example.com"]
+    });
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({
+            "sidebarColor":"#xyz123", "defaultZoom":101,
+            "fontSize":32.1, "minimumFontSize":25, "sleepAfterMinutes":1441,
+            "sidebarWidth":159, "studyRound":13, "studyRounds":0,
+            "siteDark":{"example.com":"dark"}, "awakeSites":["not a host"]
+        })),
+        json!({})
+    );
+    let pages = vec!["https://example.com/"; 21];
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({"startupPages": pages})),
+        json!({})
+    );
+}
