@@ -1,6 +1,10 @@
 pub const HINT_LETTERS: &str = "sadfjklewcmpgh";
 pub const MAX_HINTS: usize = 600;
 
+/// Isolated-world probe returning only ordered viewport coordinates, not elements, text or URLs.
+/// It inspects light DOM and open shadows without changing selection or activating a target.
+pub const LINK_HINT_TARGETS_SCRIPT: &str = include_str!("link_hints_dom.js");
+
 pub fn hint_labels(count: usize, letters: &str) -> Vec<String> {
     let letters: Vec<_> = letters.chars().collect();
     let base = letters.len();
@@ -166,5 +170,11 @@ mod tests {
             hints.key(HintKey::Letter('z'), false),
             HintUpdate::Ignore
         ));
+    }
+
+    #[test]
+    fn viewport_probe_keeps_the_same_600_target_contract_as_rust_labels() {
+        assert!(LINK_HINT_TARGETS_SCRIPT.contains(&format!("const MAX_HINTS = {MAX_HINTS};")));
+        assert_eq!(LinkHints::new(MAX_HINTS + 1).labels().len(), MAX_HINTS);
     }
 }
