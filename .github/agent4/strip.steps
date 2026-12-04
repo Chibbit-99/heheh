@@ -3,12 +3,16 @@ sh STRIP=1 python3 .github/agent4/seed-chrome.py
 launch
 sleep 4
 shot strip
+move 300 20
+shot strip-hover
 wheel 600 20 5 6
 shot strip-wheel
-rclick 40 20
+drag 200 20 420 20
+shot strip-dragged
+sh cp "$PROFILE/profile.json" "$out/strip-after-drag.json"
+rclick 30 20
 sleep 1
-shot strip-editor
+shot strip-workspace-menu
 key Escape
 sleep 1
-shot strip-after
 quit

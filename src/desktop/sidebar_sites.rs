@@ -20,8 +20,7 @@ use super::{
     BrowserWindow, Command, SharedProfile, WindowId, active_chrome, active_saved, chrome, client,
     enqueue, flush, focus_page, pages, profile_windows, state,
     vertical_tabs::{
-        ACTION_HOST, ARROW_LEFT, CLOSE, EXTERNAL_LINK, PLUS, ROTATE_CW, SidebarView, ViewKind,
-        icon,
+        ACTION_HOST, ARROW_LEFT, CLOSE, EXTERNAL_LINK, PLUS, ROTATE_CW, SidebarView, ViewKind, icon,
     },
 };
 
@@ -337,7 +336,11 @@ impl SidebarSites {
 fn host_of(address: &str) -> String {
     Url::parse(address).map_or_else(
         |_| address.to_owned(),
-        |url| url[Position::BeforeHost..Position::AfterPort].trim_start_matches("www.").to_owned(),
+        |url| {
+            url[Position::BeforeHost..Position::AfterPort]
+                .trim_start_matches("www.")
+                .to_owned()
+        },
     )
 }
 
@@ -364,9 +367,8 @@ fn rail_markup(
     dark: bool,
 ) -> String {
     let theme = if dark { "dark" } else { "light" };
-    let mut result = format!(
-        r#"<nav class="site-rail" data-theme="{theme}" aria-label="Sidebar sites">"#
-    );
+    let mut result =
+        format!(r#"<nav class="site-rail" data-theme="{theme}" aria-label="Sidebar sites">"#);
     for site in sites {
         let host = host_of(&site.url);
         let label = pages::escape(if site.title.is_empty() {
@@ -384,9 +386,17 @@ fn rail_markup(
         let icon = icons.get(&host).map_or_else(
             || {
                 let letter = host.chars().next().map(String::from).unwrap_or_default();
-                format!(r#"<span class="site-letter">{}</span>"#, pages::escape(&letter))
+                format!(
+                    r#"<span class="site-letter">{}</span>"#,
+                    pages::escape(&letter)
+                )
             },
-            |icon| format!(r#"<img src="{}" alt="" class="site-icon">"#, pages::escape(icon)),
+            |icon| {
+                format!(
+                    r#"<img src="{}" alt="" class="site-icon">"#,
+                    pages::escape(icon)
+                )
+            },
         );
         let address = pages::escape(
             &url::form_urlencoded::Serializer::new(String::new())
@@ -457,7 +467,10 @@ pub(super) fn rail_menu(window: WindowId, address: &str, model: &mut MenuModel) 
     let profile = window.borrow().profile.clone();
     let Some((index, count)) = profile.lock().ok().and_then(|profile| {
         let sites = &profile.data.settings.sidebar_sites;
-        Some((sites.iter().position(|site| site.url == address)?, sites.len()))
+        Some((
+            sites.iter().position(|site| site.url == address)?,
+            sites.len(),
+        ))
     }) else {
         return;
     };
@@ -739,7 +752,8 @@ wrap_panel_delegate! {
     struct Height { height: i32 }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 0, height: self.height }
+            // CEF takes a size with no width as none, and would size the panel by its page.
+            Size { width: 1, height: self.height }
         }
     }
     impl PanelDelegate {}

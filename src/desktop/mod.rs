@@ -871,22 +871,24 @@ fn refresh(window: &BrowserWindow, location: bool) {
             state.private,
         )
     };
-    let Some((vertical, collapsed, bookmarked, workspaces, widths)) = profile.lock().ok().map(|profile| {
-        (
-            profile.data.settings.vertical_tabs,
-            profile.data.settings.sidebar_collapsed,
-            profile
-                .data
-                .bookmarks
-                .iter()
-                .any(|bookmark| bookmark.url == url),
-            profile.data.workspaces.clone(),
+    let Some((vertical, collapsed, bookmarked, workspaces, widths)) =
+        profile.lock().ok().map(|profile| {
             (
-                profile.data.settings.sidebar_width,
-                profile.data.settings.sidebar_site_width,
-            ),
-        )
-    }) else {
+                profile.data.settings.vertical_tabs,
+                profile.data.settings.sidebar_collapsed,
+                profile
+                    .data
+                    .bookmarks
+                    .iter()
+                    .any(|bookmark| bookmark.url == url),
+                profile.data.workspaces.clone(),
+                (
+                    profile.data.settings.sidebar_width,
+                    profile.data.settings.sidebar_site_width,
+                ),
+            )
+        })
+    else {
         return;
     };
     chrome.saved_widths(widths.0, widths.1);

@@ -10,6 +10,8 @@ A shared-scope row covers the browser behavior in a file that also references an
 Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
 
 > **Waiting on the AI assistant.** These pages match the original apart from their AI features, and stay **In progress** until the assistant is ported and those features are wired: History (Ask AI, day recaps), Reading list (Summarise, Summarise unread, digest) and Downloads (name suggestion). Each row's Notes name what is missing.
+>
+> **Assistant dependency (arena.ai agent #4).** Nine of agent #4's rows wait on the assistant port, which Codex is working on now: History, ReadingPage, DownloadsPage, Omnibox, Toolbar, Tab, NewTabPage, SettingsPage and InternalApp. Their non-AI parts are ported; each stays **In progress** until the assistant lands and its features (Ask AI, summaries, name suggestions, the assistant button and panel, AI settings) are wired. ColorPicker is only opened from the new tab page, and Site appearance's “Kept from the assistant” list needs the assistant's mini apps.
 
 ## Desktop process
 

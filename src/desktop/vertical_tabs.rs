@@ -59,11 +59,15 @@ pub struct SidebarView {
 }
 
 impl SidebarView {
-    pub(super) fn create(window: WindowId, context: &mut RequestContext, kind: ViewKind) -> Option<Self> {
+    pub(super) fn create(
+        window: WindowId,
+        context: &mut RequestContext,
+        kind: ViewKind,
+    ) -> Option<Self> {
         let css = pages::styles();
         let sidebar = include_str!("vertical_tabs.css");
         let html = format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action https://sc-sidebar.invalid\"><style>{css}{sidebar}</style></head><body></body></html>"
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action https://sc-sidebar.invalid\"><style>{css}{sidebar}</style></head><body></body></html>"
         );
         let encoded = base64::engine::general_purpose::STANDARD.encode(html);
         let url = CefString::from(format!("data:text/html;base64,{encoded}").as_str());
@@ -314,7 +318,8 @@ const HOUSE: &str =
 pub(super) const CLOSE: &str = r#"<path d="m18 6-12 12M6 6l12 12"/>"#;
 pub(super) const PLUS: &str = r#"<path d="M12 5v14M5 12h14"/>"#;
 pub(super) const ARROW_LEFT: &str = r#"<path d="m12 19-7-7 7-7"/><path d="M19 12H5"/>"#;
-pub(super) const ROTATE_CW: &str = r#"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#;
+pub(super) const ROTATE_CW: &str =
+    r#"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#;
 pub(super) const EXTERNAL_LINK: &str = r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
 const SEARCH: &str = r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#;
 const COLLAPSE: &str =
@@ -449,9 +454,8 @@ fn markup(model: &SidebarModel, editing: Option<WorkspaceEditor>, invalid_name: 
     let collapsed = model.collapsed;
     let theme = if model.dark { "dark" } else { "light" };
     let state = if collapsed { " collapsed" } else { "" };
-    let mut result = format!(
-        r#"<aside class="sidebar{state}" data-theme="{theme}" aria-label="Sidebar">"#
-    );
+    let mut result =
+        format!(r#"<aside class="sidebar{state}" data-theme="{theme}" aria-label="Sidebar">"#);
     if !collapsed {
         let width = model.width;
         let _ = write!(
@@ -507,7 +511,12 @@ fn markup(model: &SidebarModel, editing: Option<WorkspaceEditor>, invalid_name: 
             icon(PLUS)
         );
     }
-    result.push_str(&workspace_editor(model.workspaces, editing, invalid_name, ""));
+    result.push_str(&workspace_editor(
+        model.workspaces,
+        editing,
+        invalid_name,
+        "",
+    ));
     let search = format!(
         r#"<a href="https://{ACTION_HOST}/search" aria-label="Search tabs" title="Search tabs (Ctrl Shift E)">{}</a>"#,
         icon(SEARCH)
@@ -531,7 +540,11 @@ fn markup(model: &SidebarModel, editing: Option<WorkspaceEditor>, invalid_name: 
 }
 
 /// The original's `TabStrip`: the workspaces, the tabs, New tab and Search tabs, then room to spare.
-fn strip_markup(model: &SidebarModel, editing: Option<WorkspaceEditor>, invalid_name: bool) -> String {
+fn strip_markup(
+    model: &SidebarModel,
+    editing: Option<WorkspaceEditor>,
+    invalid_name: bool,
+) -> String {
     let theme = if model.dark { "dark" } else { "light" };
     let mut result = format!(
         r#"<div class="strip-shell" data-theme="{theme}"><div class="strip"><div class="strip-workspaces">{}</div><div class="tab-list" role="tablist" aria-label="Tabs" data-flow="row">"#,

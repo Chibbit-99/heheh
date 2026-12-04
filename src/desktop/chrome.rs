@@ -79,7 +79,8 @@ impl Chrome {
     pub fn new(id: WindowId) -> Self {
         let (root, layout) = panel(false, 0, 0);
         let strip_height = Arc::new(AtomicI32::new(STRIP_HEIGHT));
-        let top = panel_create(Some(&mut StripSize::new(strip_height.clone()))).expect("CEF tab strip");
+        let top =
+            panel_create(Some(&mut StripSize::new(strip_height.clone()))).expect("CEF tab strip");
         top.set_to_fill_layout();
         top.set_background_color(SURFACE);
         let toolbar = panel_create(Some(&mut PanelSize::new(Size {
@@ -701,7 +702,8 @@ wrap_panel_delegate! {
     struct StripSize { height: Arc<AtomicI32> }
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
-            Size { width: 0, height: self.height.load(Ordering::Relaxed) }
+            // CEF takes a size with no width as none, and would size the panel by its page.
+            Size { width: 1, height: self.height.load(Ordering::Relaxed) }
         }
     }
     impl PanelDelegate {}
