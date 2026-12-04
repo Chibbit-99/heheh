@@ -255,9 +255,7 @@ pub fn describe_load_error(reason: &str) -> (&str, Option<&str>) {
         "ERR_NETWORK_CHANGED" => Some("Your network changed while the page was loading."),
         "ERR_CONNECTION_REFUSED" => Some("The site refused to connect. It may be down for now."),
         "ERR_CONNECTION_RESET" => Some("The connection to the site was cut off."),
-        "ERR_CONNECTION_CLOSED" => {
-            Some("The site closed the connection without sending the page.")
-        }
+        "ERR_CONNECTION_CLOSED" => Some("The site closed the connection without sending the page."),
         "ERR_EMPTY_RESPONSE" => Some("The site sent nothing back."),
         "ERR_CONNECTION_TIMED_OUT" | "ERR_TIMED_OUT" => Some("The site took too long to answer."),
         "ERR_ADDRESS_UNREACHABLE" => Some("The site can't be reached from this network."),

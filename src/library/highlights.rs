@@ -105,7 +105,12 @@ mod tests {
 
         // Duplicate selection on another anchor of the same page returns the existing highlight.
         let duplicate = store
-            .add("https://example.com/post#outro", "Ignored", "first quote", 20)
+            .add(
+                "https://example.com/post#outro",
+                "Ignored",
+                "first quote",
+                20,
+            )
             .unwrap()
             .id
             .clone();
