@@ -319,6 +319,10 @@ pub fn menu_label(text: &str) -> String {
     )
 }
 
+/// Put on a page whose content changes in the background, it is drawn again whenever its tab comes
+/// back into view, as the original pages that listen for `visibilitychange`. internal.js runs it.
+pub const REFRESH_ON_SHOW: &str = r#"<span hidden data-refresh-on-show></span>"#;
+
 pub const MENU_SEPARATOR: &str =
     r#"<div role="separator" class="mx-1 my-1 h-px shrink-0 bg-border"></div>"#;
 

@@ -83,6 +83,11 @@ pub struct Settings {
     pub new_tab: crate::page_tools::newtab::NewTabConfig,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub flags: Vec<String>,
+    /// "Open these pages" when scTerra starts, as the original's `startup: 'pages'`.
+    pub open_startup_pages: bool,
+    pub startup_pages: Vec<String>,
+    /// Where Home and Alt Home go; empty for the new tab page.
+    pub home_page: String,
 }
 
 impl Default for Settings {
@@ -107,6 +112,9 @@ impl Default for Settings {
             site_appearance: Default::default(),
             new_tab: Default::default(),
             flags: Vec::new(),
+            open_startup_pages: false,
+            startup_pages: Vec::new(),
+            home_page: String::new(),
         }
     }
 }
@@ -563,6 +571,19 @@ impl Data {
                 .any(|known| known.id == flag)
                 && seen_flags.insert(flag.clone())
         });
+        // As the original's checks: web addresses only, at most MAX_STARTUP_PAGES, no repeats.
+        let mut seen_pages = std::collections::HashSet::new();
+        self.settings.startup_pages.retain(|page| {
+            crate::settings::is_web_address(page) && seen_pages.insert(page.clone())
+        });
+        self.settings
+            .startup_pages
+            .truncate(crate::settings::MAX_STARTUP_PAGES);
+        if !self.settings.home_page.is_empty()
+            && !crate::settings::is_web_address(&self.settings.home_page)
+        {
+            self.settings.home_page.clear();
+        }
         self.bookmarks.retain(|bookmark| is_web(&bookmark.url));
         self.hydrate_bookmarks();
         self.sync_bookmarks();

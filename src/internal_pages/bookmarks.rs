@@ -226,7 +226,15 @@ fn bookmark_row(
             r#"<img src="{}" alt="" class="size-4 shrink-0 rounded-sm object-contain">"#,
             escape(src)
         ),
-        None => icon("globe", 15, 1.5, "shrink-0 text-text-faint"),
+        // Marked with its site, so an icon found while the page is open replaces it in place.
+        None => icon("globe", 15, 1.5, "shrink-0 text-text-faint").replacen(
+            "<svg ",
+            &format!(
+                r#"<svg data-icon-host="{}" "#,
+                escape(&site_of(&bookmark.url))
+            ),
+            1,
+        ),
     };
     let path = path
         .map(|path| format!("<span> · {}</span>", escape(path)))
@@ -806,6 +814,13 @@ pub fn render(view: &BookmarksView<'_>) -> String {
     out
 }
 
+/// A bookmark's site as icons are kept by: its host and any port.
+fn site_of(address: &str) -> String {
+    Url::parse(address)
+        .map(|url| url[url::Position::BeforeHost..url::Position::AfterPort].to_owned())
+        .unwrap_or_default()
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -847,6 +862,20 @@ mod tests {
             note: None,
             private: false,
         }
+    }
+
+    #[test]
+    fn a_site_icon_replaces_the_globe() {
+        let mut with_icon = bookmark(2, "https://b.example/", "B", None);
+        with_icon.icon = Some("data:image/png;base64,AAAA".into());
+        let bookmarks = [
+            bookmark(1, "http://127.0.0.1:8765/a.html", "A", None),
+            with_icon,
+        ];
+        let html = render(&view(&bookmarks, &[]));
+        assert!(html.contains(r#"<svg data-icon-host="127.0.0.1:8765" "#));
+        assert!(html.contains(r#"<img src="data:image/png;base64,AAAA""#));
+        assert!(!html.contains(r#"data-icon-host="b.example""#));
     }
 
     #[test]

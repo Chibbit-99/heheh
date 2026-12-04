@@ -36,7 +36,7 @@ fn checks() -> &'static Mutex<CheckCache> {
 }
 
 /// The bookmarks, with any still in the flat list of earlier profiles.
-fn library_bookmarks(data: &Data) -> library::Bookmarks {
+pub(super) fn library_bookmarks(data: &Data) -> library::Bookmarks {
     let mut bookmarks = data.library.bookmarks.clone();
     bookmarks.import_many(
         data.bookmarks

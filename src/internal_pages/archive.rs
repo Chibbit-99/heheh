@@ -11,8 +11,8 @@ use crate::{
     snooze::SnoozedTab,
     tab_tools::schedule::Routine,
     web_ui::{
-        Size, Variant, button_class, confirm_button, cx, empty_state, escape, icon, icon_button,
-        input_class, no_matches, select_class,
+        REFRESH_ON_SHOW, Size, Variant, button_class, confirm_button, cx, empty_state, escape,
+        icon, icon_button, input_class, no_matches, select_class,
     },
 };
 
@@ -422,7 +422,8 @@ fn closed_groups_section(output: &mut String, groups: &[ClosedGroup], zone: &Tim
 
 /// The page under its heading.
 pub fn render(view: &ArchiveView, zone: &TimeZone) -> String {
-    let mut output = String::new();
+    // Tabs are archived in the background, so it looks again when the page comes back into view.
+    let mut output = String::from(REFRESH_ON_SHOW);
     saved_tab_sets(&mut output, view);
     archive_options(&mut output, view.archive_after_days);
     snoozed_section(&mut output, view.snoozed, zone);
@@ -508,11 +509,17 @@ pub struct IdleCandidate<'a> {
     pub pinned: bool,
     pub active: bool,
     pub in_split: bool,
+    /// Playing sound now.
+    pub audible: bool,
+    /// Has the developer tools open.
+    pub dev_tools: bool,
     pub last_active_at: i64,
 }
 
 /// Which tabs go to the archive after `days` unused, as the original's `archiveIdle`: never the
-/// shown or split tabs, pinned ones, or anything but web and file pages, and never the last tab.
+/// shown or split tabs, pinned ones, ones playing sound or with the developer tools open, or
+/// anything but web and file pages, and never the last tab. The original also spares a popup and
+/// the tab that opened it; the Rust browser opens popups as tabs of their own, so there are none.
 pub fn idle_tabs(tabs: &[IdleCandidate], days: u8, now: i64) -> Vec<usize> {
     if days == 0 {
         return Vec::new();
@@ -526,7 +533,13 @@ pub fn idle_tabs(tabs: &[IdleCandidate], days: u8, now: i64) -> Vec<usize> {
         }
         let page =
             Url::parse(tab.url).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "file"));
-        if tab.active || tab.in_split || tab.pinned || now - tab.last_active_at < max_idle || !page
+        if tab.active
+            || tab.in_split
+            || tab.pinned
+            || tab.audible
+            || now - tab.last_active_at < max_idle
+            || !page
+            || tab.dev_tools
         {
             continue;
         }
@@ -698,6 +711,8 @@ mod tests {
             pinned: false,
             active: false,
             in_split: false,
+            audible: false,
+            dev_tools: false,
             last_active_at,
         };
         let tabs = [
@@ -713,6 +728,14 @@ mod tests {
             tab("sc://settings/", old),
             tab("https://d.test/", EVENING - DAY / 2),
             tab("file:///tmp/e.html", old),
+            IdleCandidate {
+                audible: true,
+                ..tab("https://f.test/", old)
+            },
+            IdleCandidate {
+                dev_tools: true,
+                ..tab("https://g.test/", old)
+            },
         ];
         assert_eq!(idle_tabs(&tabs, 1, EVENING), [0, 5]);
         assert!(idle_tabs(&tabs, 0, EVENING).is_empty());

@@ -90,3 +90,70 @@ pub fn dark_update(
         _ => DarkUpdate::Keep,
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn already_dark_covers_declared_canvas_opacity_and_bright_text_fallbacks() {
+        assert_eq!(SAMPLE_POINTS.len(), 9);
+        let transparent_black = Color {
+            red: 0.0,
+            green: 0.0,
+            blue: 0.0,
+            opacity: 0.49,
+        };
+        assert_eq!(transparent_black.luminance(), None);
+
+        // Declares dark without light -> dark canvas fallback (0.1) even with empty sample points.
+        let declared_dark = PaintSample {
+            declares_dark: true,
+            declares_light: false,
+            ..PaintSample::default()
+        };
+        assert!(declared_dark.already_dark());
+
+        // Declares both light and dark without prefers_dark -> light canvas (1.0).
+        let dual_light = PaintSample {
+            declares_dark: true,
+            declares_light: true,
+            prefers_dark: false,
+            ..PaintSample::default()
+        };
+        assert!(!dual_light.already_dark());
+
+        // Single dark sample point + bright body text (> 0.75) counts as already dark.
+        let dark_point = Color {
+            red: 20.0,
+            green: 20.0,
+            blue: 20.0,
+            opacity: 1.0,
+        };
+        let white = Color {
+            red: 250.0,
+            green: 250.0,
+            blue: 250.0,
+            opacity: 1.0,
+        };
+        let mut points = vec![Some(white); 9];
+        points[0] = Some(dark_point);
+        let hero_dark = PaintSample {
+            text: Some(white),
+            points,
+            ..PaintSample::default()
+        };
+        assert!(hero_dark.already_dark());
+
+        // Internal sc:// pages are never force-darkened, and applied styles are removed.
+        let internal = url::Url::parse("sc://settings/").unwrap();
+        assert_eq!(
+            dark_update(&internal, true, Some(&dual_light), true),
+            DarkUpdate::Remove
+        );
+        assert_eq!(
+            dark_update(&internal, true, Some(&dual_light), false),
+            DarkUpdate::Keep
+        );
+    }
+}
