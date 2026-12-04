@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **105 done**, **171 in progress**, and **236 pending**. **20.5% verified**.
+This checklist tracks 512 files. **127 done**, **149 in progress**, and **236 pending**. **24.8% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -16,7 +16,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/actions.ts` | **In progress** | arena.ai agent #1 | [`src/desktop/mod.rs`](src/desktop/mod.rs) | Shared scope · Native navigation, tabs, find, zoom, fullscreen, bookmarking and print commands. |
 | `apps/desktop/src/main/ai/agent.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/chatTools.ts` | **Pending** |  |  | Shared scope |
-| `apps/desktop/src/main/ai/googleTranslate.ts` | **In progress** | Codex (browser services) | [`src/assistant/google_translate.rs`](src/assistant/google_translate.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Form requests, endpoint selection and response parsing are tested, including CEF requests through the browser proxy. Desktop translation actions remain unconnected. |
+| `apps/desktop/src/main/ai/googleTranslate.ts` | **Done** | Codex (browser services) | [`src/assistant/google_translate.rs`](src/assistant/google_translate.rs) · [`src/desktop/assistant_actions.rs`](src/desktop/assistant_actions.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Verified form requests, endpoint selection and response handling through CEF; the desktop menu translates and restores a page in an isolated world. Language preference and status presentation remain tracked by their own files. |
 | `apps/desktop/src/main/ai/pageText.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/pageTools.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/pageView.ts` | **Done** |  | [`src/page_tools/page_view.rs`](src/page_tools/page_view.rs) | Compared with the original snapshot; preserves article threshold, UTF-16 length semantics, fallback, and output ordering. |
@@ -29,7 +29,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ai/store.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/voice.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/webSearch.test.ts` | **Done** |  | [`tests/web_search.rs`](tests/web_search.rs) · [`src/assistant/web_search.rs`](src/assistant/web_search.rs) | Verified all six original redirect, result parsing, page extraction and entity cases; local fixtures also cover request and context behavior. |
-| `apps/desktop/src/main/ai/webSearch.ts` | **In progress** | Codex (web search) | [`src/assistant/web_search.rs`](src/assistant/web_search.rs) · [`tests/web_search.rs`](tests/web_search.rs) | Ports result and page parsing, search fallback, recency, pinned sites and context construction. Browser-session networking and assistant action wiring remain; bounded page reads and Unicode edge cases need parity review. |
+| `apps/desktop/src/main/ai/webSearch.ts` | **In progress** | Codex (web search) | [`src/assistant/web_search.rs`](src/assistant/web_search.rs) · [`tests/web_search.rs`](tests/web_search.rs) | Result and page parsing, search fallback, recency, pinned sites and context construction have a CEF request-context transport verified through a local proxy. Assistant action wiring and exact UTF-16 truncation parity remain. |
 | `apps/desktop/src/main/appLinks.ts` | **In progress** | arena.ai agent #1 | [`src/privacy/app_links.rs`](src/privacy/app_links.rs) | Ported per-origin app-link decisions and active-tab prompt dismissal, with platform app discovery, opening and chrome pending. |
 | `apps/desktop/src/main/blocker.ts` | **In progress** | arena.ai agent #1 | [`src/privacy/blocker.rs`](src/privacy/blocker.rs) | Ported temporary per-tab passes, countdown and category-cache state, with model classification and end-to-end integration pending. |
 | `apps/desktop/src/main/briefs.test.ts` | **Pending** |  |  |  |
@@ -55,7 +55,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/focusTimer.ts` | **In progress** | arena.ai agent #1 | [`src/tab_tools/focus_timer.rs`](src/tab_tools/focus_timer.rs) | Timer and study transitions with persisted state types. Desktop settings/event-loop integration pending. |
 | `apps/desktop/src/main/forceDark.ts` | **In progress** | arena.ai agent #1 | [`src/page_tools/force_dark.rs`](src/page_tools/force_dark.rs) | Ports darkening CSS, paint-sampling decisions and apply/remove state. Renderer sampling and lifecycle hooks remain open. |
 | `apps/desktop/src/main/googleSignIn.test.ts` | **Done** |  | [`tests/browser_services.rs`](tests/browser_services.rs) | Verified original sign-in host and case-insensitive Chrome Web Store brand cases; CEF integration is tracked separately. |
-| `apps/desktop/src/main/googleSignIn.ts` | **In progress** | Codex (browser services) | [`src/google_sign_in.rs`](src/google_sign_in.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Host matching, privacy signal and Web Store request-header policy are ported; a live CEF request verified the store brand. Native CEF uses its real user agent. The matching early page-script hook remains. |
+| `apps/desktop/src/main/googleSignIn.ts` | **Done** | Codex (browser services) | [`src/google_sign_in.rs`](src/google_sign_in.rs) · [`src/desktop/client.rs`](src/desktop/client.rs) · [`tests/browser_services.rs`](tests/browser_services.rs) | Verified host matching, privacy signal and scoped Web Store request and early page-script brands; native CEF reports the same real user agent to requests and scripts. |
 | `apps/desktop/src/main/hiddenPage.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/highlights.ts` | **In progress** | arena.ai agent #1 | [`src/library/highlights.rs`](src/library/highlights.rs) | Portable storage, note changes, and reporting text are ported. Chromium selection painting and desktop action wiring remain. |
 | `apps/desktop/src/main/httpAuth.ts` | **In progress** | Dot (rust-feature-integration) | [`src/http_auth.rs`](src/http_auth.rs) · [`tests/http_auth.rs`](tests/http_auth.rs) | Non-secret active-tab challenge queue only; no credentials, network, or CEF hooks. Bounded per-tab metadata queue tested; native credential response UI not in this port. |

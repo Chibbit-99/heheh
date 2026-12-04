@@ -58,6 +58,8 @@ fn reads_page_text_and_removes_furniture() {
     );
     assert!(story.contains("The headline"));
     assert!(!story.contains("Site"));
+    let (_, unicode) = html_to_text("<body><p>\u{feff}hello\u{feff}</p></body>");
+    assert_eq!(unicode, "hello");
 }
 
 #[test]
@@ -160,9 +162,9 @@ async fn searches_reads_and_filters_with_local_fixtures() {
     assert_eq!(pages[1].url, "https://duckduckgo.com/?q=test%20question");
     assert!(pages[1].text.contains("Pinned"));
     assert!(!pages[1].text.contains("Disabled"));
-    let queries = queries.lock().unwrap().clone();
+    let recorded = queries.lock().unwrap().clone();
     assert_eq!(
-        queries,
+        recorded,
         vec![
             ("test question site:pinned.test".into(), Some("w".into())),
             ("test question".into(), Some("w".into())),
@@ -177,6 +179,19 @@ async fn searches_reads_and_filters_with_local_fixtures() {
     assert_eq!(
         punctuated[0].url,
         "https://duckduckgo.com/?q=a%20!~*'()%20%2B"
+    );
+    search
+        .search("\u{feff}a\u{feff}b\u{85}c", None)
+        .await
+        .unwrap();
+    assert_eq!(queries.lock().unwrap().last().unwrap().0, "a b\u{85}c");
+    search
+        .search(&format!("{}🦀", "a".repeat(299)), None)
+        .await
+        .unwrap();
+    assert_eq!(
+        queries.lock().unwrap().last().unwrap().0,
+        format!("{}\u{fffd}", "a".repeat(299))
     );
     server.abort();
 }
