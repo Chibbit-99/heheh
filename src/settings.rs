@@ -234,6 +234,41 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
                 .is_some_and(|n| [0.0, 5.0, 15.0, 60.0].contains(&n)),
             "popupsAllowed" | "mutedSites" | "awakeSites" => hosts(value, 500),
             "forgetOnClose" | "forgetOnTabsClose" => hosts(value, 200),
+            "collapsedTabGroups" => value.as_array().is_some_and(|items| {
+                items.len() <= 200
+                    && items.iter().all(|item| {
+                        item.as_str()
+                            .is_some_and(|s| s.encode_utf16().count() <= 60)
+                    })
+            }),
+            "tabGroupColours" => value.as_object().is_some_and(|groups| {
+                groups.len() <= 200
+                    && groups.iter().all(|(name, colour)| {
+                        let length = name.encode_utf16().count();
+                        (1..=60).contains(&length)
+                            && one_of(
+                                colour,
+                                &["blue", "green", "yellow", "red", "purple", "grey"],
+                            )
+                    })
+            }),
+            "spellLanguage" => value.as_str().is_some_and(|s| {
+                s.is_empty()
+                    || ((2..=16).contains(&s.len())
+                        && s.bytes().all(|c| c.is_ascii_alphabetic() || c == b'-'))
+            }),
+            "siteWorkspaces" => value.as_object().is_some_and(|sites| {
+                sites.len() <= 500
+                    && sites.iter().all(|(site, id)| {
+                        site.encode_utf16().count() <= 255
+                            && id.as_str().is_some_and(|id| {
+                                (1..=64).contains(&id.len())
+                                    && id.bytes().all(|c| {
+                                        c.is_ascii_alphanumeric() || c == b'_' || c == b'-'
+                                    })
+                            })
+                    })
+            }),
             "siteAutoplay" => sanitize_site_autoplay(value).is_some(),
             "siteContent" => {
                 value.is_object()

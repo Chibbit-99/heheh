@@ -95,7 +95,9 @@ fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
         "sidebarColor":"#ABC123", "defaultZoom":200,
         "fontSize":9, "minimumFontSize":24, "sleepAfterMinutes":1440,
         "sidebarWidth":160, "studyRound":12, "studyRounds":1,
-        "siteDark":{"example.com":"own"}, "awakeSites":["example.com"]
+        "siteDark":{"example.com":"own"}, "awakeSites":["example.com"],
+        "tabGroupColours":{"Work":"blue"}, "collapsedTabGroups":["Work"],
+        "spellLanguage":"en-AU", "siteWorkspaces":{"example.com":"work-1"}
     });
     assert_eq!(sanitize_ported_settings_patch(&valid), valid);
     assert_eq!(
@@ -103,7 +105,9 @@ fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
             "sidebarColor":"#xyz123", "defaultZoom":101,
             "fontSize":32.1, "minimumFontSize":25, "sleepAfterMinutes":1441,
             "sidebarWidth":159, "studyRound":13, "studyRounds":0,
-            "siteDark":{"example.com":"dark"}, "awakeSites":["not a host"]
+            "siteDark":{"example.com":"dark"}, "awakeSites":["not a host"],
+            "tabGroupColours":{"":"blue"}, "collapsedTabGroups":["🚀".repeat(31)],
+            "spellLanguage":"e", "siteWorkspaces":{"example.com":"bad id"}
         })),
         json!({})
     );
