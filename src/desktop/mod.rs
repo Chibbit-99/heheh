@@ -147,7 +147,8 @@ enum Command {
     SaveMhtml,
     Screenshot,
     PickElement,
-    PickedElement(TabId, u64, String, String),
+    WatchElement,
+    PickedElement(element_picker::Purpose, TabId, u64, String, String),
     ShareQr,
     ViewSource,
     ToggleReader,
@@ -728,15 +729,17 @@ wrap_task! {
 }
 
 fn flush_sessions() {
-    let (profile, windows, quitting) = APP.with(|state| {
+    let Some((profile, windows, quitting)) = APP.with(|state| {
         let state = state.borrow();
-        let app = state.as_ref().expect("application");
-        (
+        let app = state.as_ref()?;
+        Some((
             app.profile.clone(),
             app.windows.values().cloned().collect::<Vec<_>>(),
             app.quitting,
-        )
-    });
+        ))
+    }) else {
+        return;
+    };
     if quitting {
         return;
     }
@@ -2435,10 +2438,16 @@ fn dispatch(id: WindowId, command: Command) {
         Command::SaveHtml => file_actions::save_html(&window),
         Command::SaveMhtml => file_actions::save_mhtml(&window),
         Command::Screenshot => file_actions::screenshot(&window),
-        Command::PickElement => element_picker::start(&window),
-        Command::PickedElement(tab, epoch, address, selector) => {
-            site_appearance::picked(&window, tab, epoch, &address, &selector)
-        }
+        Command::PickElement => element_picker::start(&window, element_picker::Purpose::Hide),
+        Command::WatchElement => element_picker::start(&window, element_picker::Purpose::Watch),
+        Command::PickedElement(purpose, tab, epoch, address, selector) => match purpose {
+            element_picker::Purpose::Hide => {
+                site_appearance::picked(&window, tab, epoch, &address, &selector)
+            }
+            element_picker::Purpose::Watch => {
+                element_picker::picked_watch(&window, tab, epoch, &address, &selector)
+            }
+        },
         Command::ToggleReader => reader_actions::toggle(&window),
         Command::TranslateMenu => {}
         Command::Translate(language) => assistant_actions::translate(&window, language),
@@ -2494,6 +2503,10 @@ const MENU: &[(&str, Command)] = &[
     ("Screenshot", Command::Screenshot),
     ("Save page as web archive (MHTML)", Command::SaveMhtml),
     ("Hide part of this page", Command::PickElement),
+    (
+        "Watch part of this page (Ctrl+Alt+J)",
+        Command::WatchElement,
+    ),
     ("Reader view", Command::ToggleReader),
     ("Translate page", Command::TranslateMenu),
     ("Print", Command::Print),

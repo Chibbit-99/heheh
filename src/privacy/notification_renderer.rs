@@ -12,8 +12,16 @@ pub fn created(browser: &Browser, extra: Option<&DictionaryValue>) {
     let hold = extra.is_some_and(|extra| extra.bool(Some(&CefString::from(POLICY))) != 0);
     HOLD.with(|map| {
         map.borrow_mut()
-            .insert(browser.identifier(), Rc::new(Cell::new(hold)));
+            .entry(browser.identifier())
+            .or_default()
+            .set(hold);
     });
+    if std::env::var_os("SCB_E2E_FIND").is_some() {
+        eprintln!(
+            "SCB_NOTIFICATION browser created extra={} held={hold}",
+            extra.is_some()
+        );
+    }
 }
 
 pub fn destroyed(browser: &Browser) {
@@ -27,11 +35,16 @@ pub fn update(browser: &Browser, source: ProcessId, message: &ProcessMessage) ->
         return 0;
     }
     if let Some(args) = message.argument_list().filter(|args| args.size() == 1) {
+        let held = args.bool(0) != 0;
         HOLD.with(|map| {
-            if let Some(hold) = map.borrow().get(&browser.identifier()) {
-                hold.set(args.bool(0) != 0);
-            }
+            map.borrow_mut()
+                .entry(browser.identifier())
+                .or_default()
+                .set(held);
         });
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            eprintln!("SCB_NOTIFICATION policy applied held={held}");
+        }
     }
     1
 }

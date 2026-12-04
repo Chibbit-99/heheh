@@ -9,7 +9,7 @@ new Promise((resolve) => {
     '.box { position: fixed; pointer-events: none; border: 2px solid ' + ACCENT + '; background: oklch(0.65 0.105 200 / 0.14); border-radius: 4px; display: none; }' +
     '.tag { position: fixed; pointer-events: none; font: 500 11px/16px ui-monospace, SFMono-Regular, Menlo, monospace; color: #fff; background: ' + ACCENT + '; padding: 0 6px; border-radius: 4px; max-width: 60vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; display: none; }' +
     '.tip { position: fixed; left: 50%; top: 12px; transform: translateX(-50%); font: 12px/18px system-ui, sans-serif; color: #f4f4f5; background: rgb(24 24 27 / 0.94); border: 1px solid rgb(255 255 255 / 0.12); padding: 6px 10px; border-radius: 6px; pointer-events: none; white-space: nowrap; }' +
-    '</style><div class="box"></div><div class="tag"></div><div class="tip">' + "Click the part to hide. Scroll or use the arrow keys for a bigger or smaller part. Esc cancels." + '</div>'
+    '</style><div class="box"></div><div class="tag"></div><div class="tip">' + __SCTERRA_PICKER_TIP__ + '</div>'
   // Constructed styles also work on sites with a strict inline-style policy.
   const style = root.querySelector('style')
   const sheet = new CSSStyleSheet()

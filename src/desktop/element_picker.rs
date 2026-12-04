@@ -10,6 +10,27 @@ use std::{
 };
 
 const SCRIPT: &str = include_str!("element_picker.js");
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum Purpose {
+    Hide,
+    Watch,
+}
+impl Purpose {
+    fn script(self) -> String {
+        let tip = match self {
+            Self::Hide => {
+                "Click the part to hide. Scroll or use the arrow keys for a bigger or smaller part. Esc cancels."
+            }
+            Self::Watch => {
+                "Click the part to watch for changes. Scroll or use the arrow keys for a bigger or smaller part. Esc cancels."
+            }
+        };
+        SCRIPT.replace(
+            "__SCTERRA_PICKER_TIP__",
+            &serde_json::to_string(tip).expect("static picker tip"),
+        )
+    }
+}
 #[derive(Clone, Copy)]
 enum Stage {
     Frame,
@@ -26,11 +47,12 @@ struct Picker {
     message: i32,
     stage: Stage,
     world: i32,
+    purpose: Purpose,
 }
 type Operation = Rc<RefCell<Picker>>;
 thread_local! { static PICKERS: RefCell<BTreeMap<i32, Operation>> = const { RefCell::new(BTreeMap::new()) }; }
 
-pub(super) fn start(window: &BrowserWindow) {
+pub(super) fn start(window: &BrowserWindow, purpose: Purpose) {
     let Some(browser) = browser(window) else {
         return;
     };
@@ -40,6 +62,9 @@ pub(super) fn start(window: &BrowserWindow) {
     }
     let (window_id, tab_id, epoch, address) = {
         let state = window.borrow();
+        if purpose == Purpose::Watch && state.private {
+            return;
+        }
         let Some(tab) = state
             .tabs
             .iter()
@@ -60,6 +85,7 @@ pub(super) fn start(window: &BrowserWindow) {
         message: 0,
         stage: Stage::Frame,
         world: 0,
+        purpose,
     }));
     let Some(registration) = host
         .add_dev_tools_message_observer(Some(&mut PickerEvents::new(Rc::downgrade(&operation))))
@@ -179,7 +205,7 @@ wrap_dev_tools_message_observer! {
                     operation.borrow_mut().world = world;
                     let Some(mut params) = dictionary_value_create() else { finish(&operation); return };
                     params.set_int(Some(&CefString::from("contextId")), world);
-                    params.set_string(Some(&CefString::from("expression")), Some(&CefString::from(SCRIPT)));
+                    params.set_string(Some(&CefString::from("expression")), Some(&CefString::from(operation.borrow().purpose.script().as_str())));
                     params.set_bool(Some(&CefString::from("returnByValue")), 1);
                     params.set_bool(Some(&CefString::from("awaitPromise")), 1);
                     params.set_bool(Some(&CefString::from("userGesture")), 1);
@@ -189,7 +215,7 @@ wrap_dev_tools_message_observer! {
                 Stage::Pick => {
                     if let Some(selector) = value.pointer("/result/value").and_then(Value::as_str).filter(|selector| scterra::site_tweaks::is_safe_selector(selector)) {
                         let picker = operation.borrow();
-                        enqueue(picker.window, Command::PickedElement(picker.tab, picker.epoch, picker.address.clone(), selector.into()));
+                        enqueue(picker.window, Command::PickedElement(picker.purpose, picker.tab, picker.epoch, picker.address.clone(), selector.into()));
                     }
                     finish(&operation);
                 }
@@ -205,4 +231,54 @@ pub(super) fn shutdown() {
         let retired = std::mem::take(&mut *operations.borrow_mut());
         drop(retired);
     });
+}
+
+pub(super) fn picked_watch(
+    window: &BrowserWindow,
+    tab: TabId,
+    epoch: u64,
+    address: &str,
+    selector: &str,
+) {
+    let (profile, title) = {
+        let state = window.borrow();
+        if state.private || !scterra::site_tweaks::is_safe_selector(selector) {
+            return;
+        }
+        let Some(tab) = state.tabs.iter().find(|item| {
+            item.id == tab && item.document_epoch == epoch && item.saved.url == address
+        }) else {
+            return;
+        };
+        (state.profile.clone(), tab.saved.title.clone())
+    };
+    if let Ok(mut profile) = profile.lock() {
+        let result = scterra::watch::service::WatchService::new(&mut profile)
+            .and_then(|mut service| service.add(address, &title, Some(selector)));
+        match result {
+            Ok(_) => {
+                if std::env::var_os("SCB_E2E_FIND").is_some() {
+                    eprintln!("SCB_PICK watch saved");
+                }
+            }
+            Err(error) => eprintln!("Could not watch the selected part: {error}"),
+        }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn purposes_only_change_the_instruction_not_the_selector_or_isolation_logic() {
+        let hide = Purpose::Hide.script();
+        let watch = Purpose::Watch.script();
+        assert!(hide.contains("Click the part to hide."));
+        assert!(watch.contains("Click the part to watch for changes."));
+        for script in [&hide, &watch] {
+            assert!(!script.contains("__SCTERRA_PICKER_TIP__"));
+            assert!(script.contains("mode: 'closed'"));
+            assert!(script.contains("selectorFor(chain[depth])"));
+        }
+    }
 }

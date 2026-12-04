@@ -30,6 +30,20 @@ pub(super) fn extra(window: &BrowserWindow) -> Option<DictionaryValue> {
     Some(extra)
 }
 
+pub(super) fn sync_frame(window: &BrowserWindow, frame: &Frame) {
+    let held = window
+        .borrow()
+        .profile
+        .lock()
+        .is_ok_and(|profile| profile.data.settings.hold_notifications);
+    if let Some(mut message) = process_message_create(Some(&CefString::from(POLICY)))
+        && let Some(args) = message.argument_list()
+    {
+        args.set_bool(0, i32::from(held));
+        frame.send_process_message(ProcessId::RENDERER, Some(&mut message));
+    }
+}
+
 pub(super) fn sync(window: &BrowserWindow) {
     let hold = window
         .borrow()

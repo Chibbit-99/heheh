@@ -67,6 +67,7 @@ pub(super) fn install(window: &BrowserWindow) {
         ("Ctrl+Shift+W", Command::CloseWindow),
         ("Ctrl+Alt+S", Command::SaveMhtml),
         ("Ctrl+Alt+H", Command::PickElement),
+        ("Ctrl+Alt+J", Command::WatchElement),
     ] {
         if shortcuts::resolve_shortcut(combo, &overrides, false, false).is_none()
             && let Some((key, shift, ctrl, alt)) = native_combo(combo)

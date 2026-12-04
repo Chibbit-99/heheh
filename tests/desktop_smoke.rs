@@ -2390,6 +2390,7 @@ fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
         window_with_title("Notification fixture")
     });
     find_trace(&events, "SCB_FIND loaded");
+    find_trace(&events, "SCB_NOTIFICATION policy applied held=true");
     focus_document(&window);
     xdotool(&["key", "alt+n"]);
     expect_title_with_diagnostics(&window, "Notification held", |actual| {
@@ -2518,4 +2519,116 @@ fn native_sidebar_blocked_navigation_retires_the_panel_and_opens_an_explanation_
     expect_title(&window, "Rust browser smoke");
     xdotool(&["key", "ctrl+q"]);
     assert!(wait_for("sidebar blocker shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+#[test]
+#[ignore = "requires CEF and a private Xvfb display"]
+fn native_watch_picker_cancels_and_persists_a_selection_without_hiding_it() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let address = format!("http://127.0.0.1:{port}/picker");
+    let (mut browser, events) = launch_find(directory.path(), &address);
+    let window = wait_for("watch picker fixture", || {
+        window_with_title("Picker fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+alt+j"]);
+    find_trace(&events, "SCB_PICK ready");
+    expect_title(&window, "Picker isolated");
+    xdotool(&["key", "Escape"]);
+    expect_title(&window, "Picker fixture");
+    assert!(
+        read_profile(directory.path())
+            .unwrap()
+            .library
+            .values
+            .get("watch:pages")
+            .is_none()
+    );
+    xdotool(&["key", "ctrl+alt+j"]);
+    find_trace(&events, "SCB_PICK ready");
+    expect_title(&window, "Picker isolated");
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "500",
+        "400",
+        "key",
+        "Up",
+        "Return",
+    ]);
+    find_trace(&events, "SCB_PICK watch saved");
+    expect_title(&window, "Picker fixture");
+    let watch = wait_for("selected watch persisted", || {
+        let data = read_profile(directory.path())?;
+        let value = data
+            .library
+            .values
+            .get("watch:pages")?
+            .as_array()?
+            .first()?
+            .clone();
+        (value["selector"] == "#picker-target").then_some(value)
+    });
+    assert_eq!(watch["url"], address);
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .settings
+            .site_appearance
+            .hidden_count("127.0.0.1"),
+        0
+    );
+    // Selecting the same part again deduplicates instead of creating a new watch.
+    xdotool(&["key", "ctrl+alt+j"]);
+    find_trace(&events, "SCB_PICK ready");
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "500",
+        "400",
+        "key",
+        "Up",
+        "Return",
+    ]);
+    find_trace(&events, "SCB_PICK watch saved");
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .library
+            .values
+            .get("watch:pages")
+            .unwrap()
+            .as_array()
+            .unwrap()
+            .len(),
+        1
+    );
+    xdotool(&["key", "ctrl+q"]);
+    assert!(wait_for("watch picker shutdown", || browser.0.try_wait().unwrap()).success());
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("watch picker restart", || {
+        window_with_title("Picker fixture")
+    });
+    assert_eq!(
+        &read_profile(directory.path())
+            .unwrap()
+            .library
+            .values
+            .get("watch:pages")
+            .unwrap()
+            .as_array()
+            .unwrap()[0],
+        &watch
+    );
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("watch picker restart shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
 }

@@ -371,6 +371,7 @@ wrap_load_handler! {
 
             let url = CefString::from(&frame.url()).to_string();
             if is_web(&url) {
+                super::site_notifications::sync_frame(&window, frame);
                 // Every frame, as sound often plays in an embedded player.
                 frame.execute_java_script(Some(&CefString::from(super::audible::SCRIPT)), None, 0);
             }
