@@ -1,3 +1,4 @@
+mod assistant_actions;
 mod bookmark_actions;
 mod chrome;
 mod clear_data;
@@ -124,6 +125,8 @@ enum Command {
     ShareQr,
     ViewSource,
     ToggleReader,
+    TranslateMenu,
+    Translate(&'static str),
     ReaderArticle(TabId, scterra::page_tools::reader::ReaderArticle),
 }
 
@@ -250,6 +253,10 @@ wrap_app! {
     struct BrowserApp;
 
     impl App {
+        fn render_process_handler(&self) -> Option<RenderProcessHandler> {
+            Some(scterra::google_sign_in::renderer::handler())
+        }
+
         fn on_register_custom_schemes(&self, registrar: Option<&mut SchemeRegistrar>) {
             if let Some(registrar) = registrar {
                 use sys::cef_scheme_options_t::*;
@@ -2170,6 +2177,8 @@ fn dispatch(id: WindowId, command: Command) {
         Command::OpenFile => file_actions::open(&window),
         Command::SaveHtml => file_actions::save_html(&window),
         Command::ToggleReader => reader_actions::toggle(&window),
+        Command::TranslateMenu => {}
+        Command::Translate(language) => assistant_actions::translate(&window, language),
         Command::ReaderArticle(tab, article) => reader_actions::show(&window, tab, article),
         Command::ShareQr => qr_actions::open(&window),
         Command::PrintDialog(action) => print_dialog::run(&window, action),
@@ -2220,6 +2229,7 @@ const MENU: &[(&str, Command)] = &[
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
     ("Reader view", Command::ToggleReader),
+    ("Translate page", Command::TranslateMenu),
     ("Print", Command::Print),
     (
         "Print preview",
@@ -2240,8 +2250,21 @@ fn show_menu(window: &BrowserWindow) {
         return;
     };
     if let Some(mut menu) = menu_model_create(Some(&mut MenuEvents::new(id))) {
-        for (index, (label, _)) in MENU.iter().enumerate() {
-            menu.add_item(index as i32 + 1, Some(&CefString::from(*label)));
+        for (index, (label, command)) in MENU.iter().enumerate() {
+            if matches!(command, Command::TranslateMenu) {
+                if let Some(submenu) =
+                    menu.add_sub_menu(index as i32 + 1, Some(&CefString::from(*label)))
+                {
+                    for (index, (language, _)) in scterra::assistant::shared::TRANSLATE_LANGUAGES
+                        .iter()
+                        .enumerate()
+                    {
+                        submenu.add_item(1000 + index as i32, Some(&CefString::from(*language)));
+                    }
+                }
+            } else {
+                menu.add_item(index as i32 + 1, Some(&CefString::from(*label)));
+            }
         }
         let anchor = chrome.address.bounds_in_screen();
         native.show_menu(
@@ -2260,6 +2283,12 @@ wrap_menu_model_delegate! {
 
     impl MenuModelDelegate {
         fn execute_command(&self, _model: Option<&mut MenuModel>, command: i32, _flags: EventFlags) {
+            if command >= 1000 {
+                if let Some((language, _)) = scterra::assistant::shared::TRANSLATE_LANGUAGES.get((command - 1000) as usize) {
+                    enqueue(self.id, Command::Translate(language));
+                }
+                return;
+            }
             if let Some((_, action)) = MENU.get(command.saturating_sub(1) as usize) {
                 enqueue(self.id, action.clone());
             }

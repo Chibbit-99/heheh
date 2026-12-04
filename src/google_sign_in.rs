@@ -80,3 +80,48 @@ pub fn request_headers(
     }
     headers
 }
+
+/// CEF's renderer callback installs the store's client-hint view before page scripts run.
+#[cfg(feature = "desktop")]
+pub mod renderer {
+    use cef::*;
+
+    const STORE_BRANDS: &str = r#"(() => {
+        if (location.hostname !== 'chromewebstore.google.com') return;
+        const full = '__SCTERRA_CHROMIUM_VERSION__';
+        const major = full.split('.')[0];
+        const brands = [
+            {brand: 'Chromium', version: major},
+            {brand: 'Google Chrome', version: major},
+            {brand: 'Not_A Brand', version: '24'}
+        ];
+        const fullVersionList = brands.map(({brand}) => ({brand, version: brand === 'Not_A Brand' ? '24.0.0.0' : full}));
+        const real = navigator.userAgentData;
+        const data = {
+            brands, mobile: false, platform: real?.platform ?? '',
+            getHighEntropyValues: async hints => ({...(real ? await real.getHighEntropyValues(hints) : {}), brands, mobile: false, fullVersionList, uaFullVersion: full}),
+            toJSON: () => ({brands, mobile: false, platform: real?.platform ?? ''})
+        };
+        Object.defineProperty(Navigator.prototype, 'userAgentData', {get: () => data, configurable: true});
+    })();"#;
+
+    pub fn handler() -> RenderProcessHandler {
+        StoreBrands::new()
+    }
+
+    wrap_render_process_handler! {
+        struct StoreBrands;
+        impl RenderProcessHandler {
+            fn on_context_created(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, context: Option<&mut V8Context>) {
+                let Some(context) = context else { return };
+                if context.enter() == 0 { return; }
+                let mut result = None;
+                let mut exception = None;
+                let version = format!("{}.{}.{}.{}", sys::CHROME_VERSION_MAJOR, sys::CHROME_VERSION_MINOR, sys::CHROME_VERSION_BUILD, sys::CHROME_VERSION_PATCH);
+                let script = STORE_BRANDS.replace("__SCTERRA_CHROMIUM_VERSION__", &version);
+                context.eval(Some(&CefString::from(script.as_str())), None, 0, Some(&mut result), Some(&mut exception));
+                context.exit();
+            }
+        }
+    }
+}
