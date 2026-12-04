@@ -982,16 +982,24 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     });
     xdotool(&["windowfocus", &window]);
     wait_for("sc-preview CLI arg falls back to sc://newtab/", || {
-        read_profile(profile.path())
-            .filter(|saved| saved.tabs.first().is_some_and(|tab| tab.url == "sc://newtab/"))
+        read_profile(profile.path()).filter(|saved| {
+            saved
+                .tabs
+                .first()
+                .is_some_and(|tab| tab.url == "sc://newtab/")
+        })
     });
 
     let preview_probe_url = format!("http://127.0.0.1:{port}/preview-probe");
     enter(&preview_probe_url);
     expect_title(&window, "Preview probe settled");
     wait_for("preview probe tab persisted", || {
-        read_profile(profile.path())
-            .filter(|saved| saved.tabs.first().is_some_and(|tab| tab.url == preview_probe_url))
+        read_profile(profile.path()).filter(|saved| {
+            saved
+                .tabs
+                .first()
+                .is_some_and(|tab| tab.url == preview_probe_url)
+        })
     });
     enter(preview_url.as_str());
     thread::sleep(Duration::from_millis(350));
@@ -1008,12 +1016,17 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     enter(&js_article_url);
     expect_title(&window, "Client article ready");
     wait_for("client-rendered article URL persisted", || {
-        read_profile(profile.path())
-            .filter(|saved| saved.tabs.first().is_some_and(|tab| tab.url == js_article_url))
+        read_profile(profile.path()).filter(|saved| {
+            saved
+                .tabs
+                .first()
+                .is_some_and(|tab| tab.url == js_article_url)
+        })
     });
     xdotool(&["key", "F9"]);
     thread::sleep(Duration::from_millis(400));
-    let after_js_f9 = read_profile(profile.path()).expect("profile after F9 on client-rendered article");
+    let after_js_f9 =
+        read_profile(profile.path()).expect("profile after F9 on client-rendered article");
     assert_eq!(
         after_js_f9.tabs[0].url, js_article_url,
         "known parity gap: frame.source() reads raw network HTML rather than live rendered DOM"
