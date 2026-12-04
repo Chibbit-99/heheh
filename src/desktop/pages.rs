@@ -428,9 +428,8 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             let changed = parameter(url, "changed") == "1";
             let view = scterra::flags_page_view::flags_page_view(&enabled_refs, changed);
             let mut body = format!(
-                "<div class=\"flags-banner\"><p>{}</p><div class=\"shortcuts\">{}",
+                "<div class=\"flags-banner\"><p>{}</p><div class=\"shortcuts\"><a href=\"sc://flags/change?reset=1\">Reset all</a>",
                 escape(view.notice),
-                link("sc://flags/change?reset=1", "Reset all"),
             );
             if let Some(restart) = view.restart_label {
                 let _ = write!(body, "<span>{}</span>", escape(restart));
@@ -447,12 +446,12 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     let toggle_label = if row.checked { "Turn off" } else { "Turn on" };
                     let _ = write!(
                         body,
-                        "<li data-search-item data-flag-row=\"{}\"><div><strong>{}</strong><small>{}</small><small>#{}</small></div><span><small>{state}</small>{}</span></li>",
+                        "<li data-search-item data-flag-row=\"{}\"><div><strong>{}</strong><small>{}</small><small>#{}</small></div><span><small>{state}</small><a href=\"{}\">{toggle_label}</a></span></li>",
                         escape(row.id),
                         escape(row.name),
                         escape(row.description),
                         escape(row.id),
-                        link(&action_url, toggle_label),
+                        escape(&action_url),
                     );
                 }
                 body.push_str("</ul>");
