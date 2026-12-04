@@ -27,6 +27,7 @@ while read -r task args; do
     loop) . .github/agent4/cef-env.sh; run_task "loop-${args// /-}" bash .github/agent4/loop.sh "$out/loop" $args ;;
     ws) . .github/agent4/cef-env.sh; run_task "ws-${args// /-}" xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' python3 .github/agent4/workspace_remove.py "$out/ws" $args ;;
     startup) . .github/agent4/cef-env.sh; run_task "startup-${args%% *}" xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' python3 .github/agent4/startup.py "$out/startup.txt" $args ;;
+    wstrace) . .github/agent4/cef-env.sh; run_task "wstrace-${args// /-}" env SCTERRA_BIN=target/debug/scterra-trace xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' python3 .github/agent4/workspace_remove.py "$out/wstrace" $args ;;
     variant) run_task "variant-$args" bash .github/agent4/variant.sh "$args" ;;
     shots) run_task shots xvfb-run -a -s '-screen 0 1280x860x24 -nolisten tcp' bash .github/agent4/shots.sh "$out/shots" .github/agent4/$args ;;
     *) echo "unknown task $task" >> "$summary" ;;

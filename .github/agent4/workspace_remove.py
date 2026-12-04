@@ -20,7 +20,7 @@ import hashlib, http.server, json, os, shutil, subprocess, sys, tempfile, thread
 
 out, variant, runs = sys.argv[1], sys.argv[2], int(sys.argv[3])
 os.makedirs(out, exist_ok=True)
-binary = os.path.abspath("target/debug/scterra")
+binary = os.path.abspath(os.environ.get("SCTERRA_BIN", "target/debug/scterra"))
 PORT = 8766
 PAGES = {"/home": "Second smoke page", "/study": "Study smoke page", "/other-study": "Other study smoke page"}
 
@@ -125,6 +125,8 @@ for run in range(1, runs + 1):
             footer = str(height - 22)
             xdotool("windowfocus", first, "mousemove", "--window", first, "44", footer, "click", "3")
             clicked = time.monotonic()
+            with open(log.name.replace(".browser.log", ".clicks"), "a") as clicks:
+                clicks.write(f"right-click at {int(time.time() * 1000)}\n")
             if variant == "settle":
                 time.sleep(1.5)
             focus_note = ""
@@ -146,7 +148,8 @@ for run in range(1, runs + 1):
                 results.append("shot")
                 with open(os.path.join(out, f"ws-{variant}.txt"), "a") as file:
                     file.write(f"{run} shot windows showed {shown:.2f}s after launch\n")
-                os.remove(log.name)
+                if "SCTERRA_BIN" not in os.environ:
+                    os.remove(log.name)
                 browser.terminate()
                 browser.wait(10)
                 log.close()
@@ -179,7 +182,7 @@ for run in range(1, runs + 1):
     except subprocess.TimeoutExpired:
         browser.kill()
     log.close()
-    if outcome == "ok":
+    if outcome == "ok" and "SCTERRA_BIN" not in os.environ:
         os.remove(os.path.join(out, f"ws-{variant}-{run}.browser.log"))
     shutil.rmtree(directory, ignore_errors=True)
     results.append(outcome)

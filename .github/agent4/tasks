@@ -1,7 +1,3 @@
-ws early0.5 6
-ws early1.5 4
-ws delay0.6 10
-ws delay0.7 10
-ws delay0.8 10
-ws delay0.9 10
-loop load 20
+variant trace
+wstrace delay0.3 8
+wstrace delay1.5 3
