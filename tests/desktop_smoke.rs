@@ -92,6 +92,7 @@ fn launch(directory: &Path, address: Option<&str>) -> Browser {
     let mut command = Command::new(env!("CARGO_BIN_EXE_scterra"));
     command
         .env("SCTERRA_DATA_DIR", directory)
+        .env("SCTERRA_AI_URL", "off")
         .env("XDG_CACHE_HOME", directory.join("cache"))
         .arg("--disable-gpu")
         .arg("--disable-background-networking")
@@ -827,4 +828,77 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         restored.0.try_wait().expect("wait for browser")
     });
     assert!(exit.success());
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut browser = launch(directory.path(), Some("sc://reports/"));
+    let window = wait_for("local crash log window", || {
+        window_with_title("Local crash log")
+    });
+    expect_title(&window, "Local crash log");
+    wait_for("durable native running marker", || {
+        let data = read_profile(directory.path())?;
+        let reporter = serde_json::to_value(data.reporter).ok()?;
+        (reporter["running"] == true).then_some(())
+    });
+    browser.0.kill().unwrap();
+    browser.0.wait().unwrap();
+    drop(browser);
+
+    let mut browser = launch(directory.path(), Some("sc://reports/"));
+    let window = wait_for("restarted crash log window", || {
+        window_with_title("Local crash log")
+    });
+    expect_title(&window, "Local crash log");
+    wait_for("native restart recorded as unclean", || {
+        let data = read_profile(directory.path())?;
+        (data.reporter.list().len() == 1 && data.reporter.list()[0].reason == "unclean-exit")
+            .then_some(())
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("clean native diagnostic shutdown", || {
+        browser.0.try_wait().unwrap()
+    });
+    assert!(exit.success());
+    let data = read_profile(directory.path()).unwrap();
+    assert_eq!(
+        serde_json::to_value(&data.reporter).unwrap()["running"],
+        false
+    );
+    assert!(!data.settings.crash_reports);
+    assert!(!data.settings.usage_stats);
+    drop(browser);
+
+    let mut browser = launch(directory.path(), Some("sc://reports/"));
+    let window = wait_for("clean restart window", || {
+        window_with_title("Local crash log")
+    });
+    expect_title(&window, "Local crash log");
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .reporter
+            .list()
+            .len(),
+        1
+    );
+    enter("sc://reports/change?clear=1");
+    wait_for("native log clear persisted", || {
+        read_profile(directory.path())?
+            .reporter
+            .list()
+            .is_empty()
+            .then_some(())
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("final diagnostic shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
 }

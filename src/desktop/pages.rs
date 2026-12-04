@@ -445,6 +445,16 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     data.settings.restore_session,
                 ),
                 (
+                    "Share scrubbed crash reports (off by default)",
+                    "crash-reports",
+                    data.settings.crash_reports,
+                ),
+                (
+                    "Share daily usage statistics (off by default)",
+                    "usage-stats",
+                    data.settings.usage_stats,
+                ),
+                (
                     "Remove tracking parameters when entering an address",
                     "strip-tracking",
                     data.settings.strip_tracking,
@@ -465,12 +475,36 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 format!(
                     "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}{}</div>{}",
                     link(super::clear_data::PAGE, "Clear browsing data"),
-                    link(super::site_appearance::PAGE, "Site appearance"),
+                    link(super::site_appearance::PAGE, "Site appearance")
+                        + &link("sc://reports/", "Local crash log"),
                     if private {
                         String::new()
                     } else {
                         super::bookmark_actions::render_import(url)
                     }
+                ),
+            )
+        }
+        "reports" => {
+            let entries = data
+                .reporter
+                .list()
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "<li><strong>{:?}</strong> · {}<p>{}</p><pre>{}</pre></li>",
+                        entry.kind,
+                        entry.at,
+                        escape(&entry.reason),
+                        escape(entry.stack.as_deref().unwrap_or(""))
+                    )
+                })
+                .collect::<String>();
+            (
+                "Local crash log",
+                format!(
+                    "<p>Stored on this device. Nothing is sent unless the matching sharing setting is enabled.</p><ul>{entries}</ul>{}",
+                    link("sc://reports/change?clear=1", "Clear crash log")
                 ),
             )
         }
