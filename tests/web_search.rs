@@ -193,5 +193,11 @@ async fn searches_reads_and_filters_with_local_fixtures() {
         queries.lock().unwrap().last().unwrap().0,
         format!("{}\u{fffd}", "a".repeat(299))
     );
+    let split = format!("{}🦀", "a".repeat(299));
+    let error = search
+        .web_context(&split, |_| false, None, 0, &[])
+        .await
+        .unwrap_err();
+    assert_eq!(error.to_string(), "URI malformed");
     server.abort();
 }

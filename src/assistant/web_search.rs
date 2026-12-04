@@ -47,6 +47,21 @@ fn form_query_prefix(text: &str, units: usize) -> String {
     }
 }
 
+// encodeURIComponent throws URIError if JS slice leaves a lone surrogate.
+fn uri_query_prefix(text: &str, units: usize) -> Result<&str, &'static str> {
+    let prefix = prefix_units(text, units);
+    let used = prefix.encode_utf16().count();
+    if text[prefix.len()..]
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.len_utf16() == 2 && used + 1 == units)
+    {
+        Err("URI malformed")
+    } else {
+        Ok(prefix)
+    }
+}
+
 fn configured_test_endpoint() -> Option<String> {
     let test_mode = std::env::var("SCB_E2E").is_ok_and(|value| !value.is_empty());
     std::env::var("SCB_SEARCH_URL")
@@ -414,7 +429,7 @@ impl WebSearch {
         recency: Option<Recency>,
         read: usize,
         sites: &[String],
-    ) -> Result<Vec<PageContext>, reqwest::Error> {
+    ) -> Result<Vec<PageContext>, Box<dyn std::error::Error + Send + Sync>> {
         let mut results = self
             .search_context_results(query, &is_site_off, recency, read, sites)
             .await?;
@@ -452,7 +467,7 @@ impl WebSearch {
             .join("\n\n");
         let query_url = format!(
             "https://duckduckgo.com/?q={}",
-            utf8_percent_encode(prefix_units(query, 300), URI_COMPONENT)
+            utf8_percent_encode(uri_query_prefix(query, 300)?, URI_COMPONENT)
         );
         pages.push(PageContext {
             title: format!("Web search: {}", prefix_units(query, 80)),
@@ -672,7 +687,7 @@ pub mod cef_web_context {
         PageContext, Recency, SearchResult, URI_COMPONENT,
         cef_transport::{self, FetchOptions, SharedTransport},
         compact_whitespace, configured_test_endpoint, form_query_prefix, html_to_text,
-        parse_results, prefix_units,
+        parse_results, prefix_units, uri_query_prefix,
     };
     use percent_encoding::utf8_percent_encode;
 
@@ -1004,6 +1019,17 @@ pub mod cef_web_context {
     }
 
     fn finish(operation: SharedOperation) {
+        let invalid_query = {
+            let operation = operation.borrow();
+            !operation.results.is_empty() && uri_query_prefix(&operation.query, 300).is_err()
+        };
+        if invalid_query {
+            let completion = operation.borrow_mut().completion.take();
+            if let Some(completion) = completion {
+                completion(Err("URI malformed".into()));
+            }
+            return;
+        }
         let (completion, pages) = {
             let mut operation = operation.borrow_mut();
             let mut pages: Vec<_> = std::mem::take(&mut operation.pages)
@@ -1030,7 +1056,10 @@ pub mod cef_web_context {
                     title: format!("Web search: {}", prefix_units(&operation.query, 80)),
                     url: format!(
                         "https://duckduckgo.com/?q={}",
-                        utf8_percent_encode(prefix_units(&operation.query, 300), URI_COMPONENT)
+                        utf8_percent_encode(
+                            uri_query_prefix(&operation.query, 300).expect("query was checked"),
+                            URI_COMPONENT
+                        )
                     ),
                     text,
                     id: None,
