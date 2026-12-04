@@ -1,0 +1,17 @@
+launch
+go sc://settings/#browsing
+sleep 1
+shot settings-startup
+go sc://settings/change?set=startup&value=pages
+sleep 1
+go sc://settings/change?startup-add=example.com
+sleep 1
+go sc://settings/change?startup-add=news.example.org/today
+sleep 1
+go sc://settings/change?startup-add=example.com
+sleep 1
+shot settings-startup-pages
+go sc://settings/change?set=home-page&value=not+here
+sleep 1
+shot settings-home-problem
+quit
