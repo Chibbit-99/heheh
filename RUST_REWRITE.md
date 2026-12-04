@@ -442,7 +442,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/omnibox.ts` | **Done** |  | [`src/omnibox.rs`](src/omnibox.rs) | Suggestion order, scopes, autofill, keywords and action types. Search provider calls and browser UI wiring have their own rows. |
 | `packages/shared/src/onboarding.ts` | **Done** |  | [`src/onboarding.rs`](src/onboarding.rs) | Keeps the upstream Rust onboarding checklist, item validation, and state model with persisted transitions. |
 | `packages/shared/src/overlay.test.ts` | **Done** |  | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original tooltip, overlay priority / empty, download panel, and link-preview dimensions and footprint cases. |
-| `packages/shared/src/overlay.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/overlay.rs`](src/tab_tools/overlay.rs) | Shared scope · Tooltip, popup, link preview, z-order footprint, hit-test geometry and site/download action validation. Renderer-specific data and native overlay wiring remain; integer rectangles also lose original half-pixel positions. |
+| `packages/shared/src/overlay.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/overlay.rs`](src/tab_tools/overlay.rs) · [`tests/overlay_fractional.rs`](tests/overlay_fractional.rs) | Shared scope · Tooltip, popup, link preview, z-order footprint, hit-test geometry and site/download action validation. A fractional-coordinate API preserves JavaScript tooltip placement and overlay bounds; the legacy integer API still rounds, and renderer-specific data and native overlay wiring remain. |
 | `packages/shared/src/passwords.ts` | **Pending** |  |  |  |
 | `packages/shared/src/paste.test.ts` | **Done** |  | [`tests/paste.rs`](tests/paste.rs) | Keeps the upstream Rust paste tests for prose, code, whitespace, and entities. |
 | `packages/shared/src/paste.ts` | **Done** |  | [`src/paste.rs`](src/paste.rs) | Keeps the upstream Rust paste cleanup and entity decoding, including preservation of code-like pasted content. |
@@ -565,7 +565,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 | Original file | Status | Claimed by | Rust destination | Notes |
 | --- | --- | --- | --- | --- |
-| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) · [`.github/workflows/desktop-ci.yml`](.github/workflows/desktop-ci.yml) · [`.github/workflows/no-desktop-ci.yml`](.github/workflows/no-desktop-ci.yml) | Rust formatting, Clippy, Linux CEF smoke and desktop/shared tests exist; Windows shared tests are being added. Windows browser smoke, installers and Cloudflare Worker coverage are not yet equivalent. |
+| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) · [`.github/workflows/desktop-ci.yml`](.github/workflows/desktop-ci.yml) · [`.github/workflows/no-desktop-ci.yml`](.github/workflows/no-desktop-ci.yml) | Rust formatting, Clippy, Linux CEF smoke and desktop/shared tests, and Windows shared tests exist. Windows browser smoke, installers and Cloudflare Worker coverage are not yet equivalent. |
 | `.github/workflows/macos.yml` | **Pending** |  |  |  |
 | `.github/workflows/release.yml` | **Pending** |  |  | Shared scope |
 | `.gitignore` | **Done** |  | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
