@@ -2,12 +2,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::BTreeMap;
 
-use super::{Bookmarks, Downloads, HighlightStore, ReadingLibrary};
+use super::{Bookmarks, Chats, Downloads, HighlightStore, ReadingLibrary};
 
 #[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct LibraryData {
     pub bookmarks: Bookmarks,
+    pub chats: Chats,
     pub downloads: Downloads,
     pub reading: ReadingLibrary,
     pub highlights: HighlightStore,
