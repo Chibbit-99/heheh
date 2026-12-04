@@ -2389,18 +2389,19 @@ fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
     find_trace(&events, "SCB_NOTIFICATION received count=1 held=true");
     xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
     find_trace(&events, "SCB_NOTIFICATION menu count=1 unread=0 detached=0");
-    xdotool(&["key", "Escape", "ctrl+t"]);
-    enter("sc://settings/change?set=hold-notifications&value=0");
+    xdotool(&["key", "Home", "Return"]);
     wait_for("Do not disturb disabled", || {
         (!read_profile(directory.path())?.settings.hold_notifications).then_some(())
     });
-    xdotool(&["key", "ctrl+1"]);
     expect_title(&window, "Notification held");
     focus_document(&window);
     xdotool(&["key", "alt+n"]);
     expect_title(&window, "Notification shown");
     find_trace(&events, "SCB_NOTIFICATION received count=2 held=false");
-    xdotool(&["key", "ctrl+w"]);
+    xdotool(&["key", "ctrl+t"]);
+    enter("sc://settings/");
+    expect_title(&window, "Settings");
+    xdotool(&["key", "ctrl+1", "ctrl+w"]);
     expect_title(&window, "Settings");
     xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
     find_trace(&events, "SCB_NOTIFICATION menu count=2 unread=0 detached=2");
