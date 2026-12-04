@@ -1,0 +1,13 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+launch
+go http://127.0.0.1:8765/long.html
+sleep 1
+key ctrl+k
+sleep 1
+key Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down
+shot print-menu
+key Return
+sleep 6
+shot print-dialog
+key Escape
+sleep 1

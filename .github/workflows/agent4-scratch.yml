@@ -4,7 +4,7 @@ name: Agent 4 scratch
 on:
   push:
     branches:
-      - arena/731087da-scbrowser-in-rust
+      - arena/31a7d72c-scbrowser-in-rust
 
 permissions:
   contents: write
