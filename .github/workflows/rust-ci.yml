@@ -61,4 +61,20 @@ jobs:
       # Clippy checks all targets. The dedicated desktop and non-desktop
       # workflows run the matching test suites independently.
       - name: Run Clippy
-        run: cargo clippy --locked --all-targets -- -D warnings
+        shell: bash
+        run: cargo clippy --locked --all-targets -- -D warnings 2>&1 | tee "$RUNNER_TEMP/clippy.log"
+
+      - name: Annotate lint failures
+        if: failure()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "clippy.log"
+          if path.exists():
+              text = path.read_text(errors="replace")
+              lines = text.splitlines()
+              excerpts = ["\n".join(lines[max(0, index - 1):index + 18]) for index, line in enumerate(lines) if line.startswith("error:") or line.startswith("error[")]
+              for excerpt in excerpts[:12]:
+                  message = excerpt[:5000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title=clippy::{message}")

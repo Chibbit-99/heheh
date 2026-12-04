@@ -219,21 +219,6 @@ wrap_permission_handler! {
     }
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn permission_masks_reject_unknown_and_empty_bits() {
-        let choices = [(1, SitePermission::Camera), (2, SitePermission::Microphone)];
-        assert_eq!(
-            decode(3, &choices),
-            Some(vec![SitePermission::Camera, SitePermission::Microphone])
-        );
-        assert_eq!(decode(5, &choices), None);
-        assert_eq!(decode(0, &choices), None);
-    }
-}
-
 pub(super) fn render(data: &scterra::profile::Data) -> String {
     use std::fmt::Write;
     let mut body = String::from(
@@ -278,4 +263,19 @@ pub(super) fn revoke(window: &BrowserWindow, tab: TabId, route: &url::Url) {
         flush(&mut profile);
     }
     super::load_tab(window, tab, "sc://permissions/");
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    #[test]
+    fn permission_masks_reject_unknown_and_empty_bits() {
+        let choices = [(1, SitePermission::Camera), (2, SitePermission::Microphone)];
+        assert_eq!(
+            decode(3, &choices),
+            Some(vec![SitePermission::Camera, SitePermission::Microphone])
+        );
+        assert_eq!(decode(5, &choices), None);
+        assert_eq!(decode(0, &choices), None);
+    }
 }
