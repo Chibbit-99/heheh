@@ -997,9 +997,9 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
         );
     });
 
-    // 6. SiteControls overlay (Ctrl+Alt+I): toggle AI on this site and persist.
+    // 6. SiteControls overlay (Alt+I / Ctrl+Alt+I): toggle AI on this site and persist.
     thread::sleep(Duration::from_millis(250));
-    xdotool(&["key", "ctrl+alt+i"]);
+    xdotool(&["windowfocus", &window, "key", "alt+i"]);
     thread::sleep(Duration::from_millis(280));
     xdotool(&["key", "--delay", "100", "Down", "Down", "Down", "Return"]);
     wait_for("SiteControls persisted per-site AI toggle", || {

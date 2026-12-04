@@ -455,6 +455,13 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
         true,
         Command::Popup(popup_overlay::Action::ToggleSiteControls),
     ),
+    (
+        b'I' as i32,
+        false,
+        false,
+        true,
+        Command::Popup(popup_overlay::Action::ToggleSiteControls),
+    ),
     (b'1' as i32, false, true, true, Command::WorkspaceByIndex(0)),
     (b'2' as i32, false, true, true, Command::WorkspaceByIndex(1)),
     (b'3' as i32, false, true, true, Command::WorkspaceByIndex(2)),

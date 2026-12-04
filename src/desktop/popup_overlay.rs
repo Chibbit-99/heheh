@@ -49,6 +49,8 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub(super) enum Action {
     OpenTabSearch,
     ToggleSiteControls,
+    StepSiteControls(isize),
+    ConfirmSiteControls,
     CloseCurrent,
     RestoreFocus,
     RouteCurrent(Url),
@@ -62,6 +64,7 @@ pub(super) enum ActiveKind {
         page_texts: HashMap<TabId, String>,
     },
     SiteControls {
+        selected: usize,
         qr_open: bool,
         qr_copied: bool,
         content_open: bool,
@@ -114,6 +117,8 @@ pub(super) fn run(window: &BrowserWindow, action: Action) {
     match action {
         Action::OpenTabSearch => open_tab_search(window),
         Action::ToggleSiteControls => toggle_site_controls(window),
+        Action::StepSiteControls(delta) => step_site_controls(window, delta),
+        Action::ConfirmSiteControls => confirm_site_controls(window),
         Action::CloseCurrent => {
             if window.borrow().popup.is_some() {
                 close(window);
@@ -327,12 +332,162 @@ fn toggle_site_controls(window: &BrowserWindow) {
     activate_popup(
         window,
         ActiveKind::SiteControls {
+            selected: 0,
             qr_open: false,
             qr_copied: false,
             content_open: false,
             blocked_open: false,
         },
     );
+}
+
+pub(super) fn handle_key_code(window_id: WindowId, key: i32) -> bool {
+    let Some(window) = state(window_id) else {
+        return false;
+    };
+    let is_site_controls = {
+        let state = window.borrow();
+        let Some(popup) = state.popup.as_ref() else {
+            return false;
+        };
+        matches!(popup.kind, ActiveKind::SiteControls { .. })
+    };
+    if key == 27 {
+        enqueue(window_id, Command::Popup(Action::CloseCurrent));
+        return true;
+    }
+    if is_site_controls {
+        match key {
+            40 => {
+                enqueue(window_id, Command::Popup(Action::StepSiteControls(1)));
+                return true;
+            }
+            38 => {
+                enqueue(window_id, Command::Popup(Action::StepSiteControls(-1)));
+                return true;
+            }
+            13 => {
+                enqueue(window_id, Command::Popup(Action::ConfirmSiteControls));
+                return true;
+            }
+            _ => {}
+        }
+    }
+    false
+}
+
+fn site_control_routes(window: &BrowserWindow) -> Vec<String> {
+    let (saved, qr_open, content_open, profile) = {
+        let state = window.borrow();
+        let Some(popup) = state.popup.as_ref() else {
+            return Vec::new();
+        };
+        let ActiveKind::SiteControls {
+            qr_open,
+            content_open,
+            ..
+        } = popup.kind
+        else {
+            return Vec::new();
+        };
+        let Some(tab) = state.tabs.iter().find(|t| t.id == state.active) else {
+            return Vec::new();
+        };
+        (
+            tab.saved.clone(),
+            qr_open,
+            content_open,
+            state.profile.clone(),
+        )
+    };
+    let mut routes = vec![
+        format!("https://{ACTION_HOST}/site/qr-toggle"),
+        format!("https://{ACTION_HOST}/close"),
+    ];
+    if qr_open {
+        routes.push(format!("https://{ACTION_HOST}/site/copy-link"));
+    } else {
+        let origin = Url::parse(&saved.url)
+            .ok()
+            .map(|u| u.origin().ascii_serialization())
+            .unwrap_or_default();
+        if let Ok(profile) = profile.lock() {
+            if profile.data.settings.privacy.tracking_protection != Protection::Off {
+                routes.push(format!("https://{ACTION_HOST}/site/tracking"));
+            }
+            routes.push(format!("https://{ACTION_HOST}/site/ai"));
+            routes.push(format!("https://{ACTION_HOST}/site/zoom-out"));
+            routes.push(format!("https://{ACTION_HOST}/site/zoom-reset"));
+            routes.push(format!("https://{ACTION_HOST}/site/zoom-in"));
+            for font in ["default", "serif", "sans", "mono"] {
+                routes.push(format!("https://{ACTION_HOST}/site/font?value={font}"));
+            }
+            routes.push(format!("https://{ACTION_HOST}/site/content-toggle"));
+            if content_open {
+                for (kind, ..) in SITE_CONTENT_BLOCKS {
+                    routes.push(format!(
+                        "https://{ACTION_HOST}/site/content?kind={}",
+                        content_block_id(*kind)
+                    ));
+                }
+            }
+            for entry in profile.data.library.permissions.list() {
+                if entry.origin == origin {
+                    routes.push(pages::make_url(
+                        &format!("https://{ACTION_HOST}/site/permission"),
+                        &[("name", &entry.permission)],
+                    ));
+                }
+            }
+        }
+    }
+    routes.push(format!("https://{ACTION_HOST}/site/forget-now"));
+    routes.push(format!("https://{ACTION_HOST}/site/settings"));
+    routes
+}
+
+fn step_site_controls(window: &BrowserWindow, delta: isize) {
+    let total = site_control_routes(window).len();
+    if total == 0 {
+        return;
+    }
+    let changed = {
+        let mut state = window.borrow_mut();
+        if let Some(popup) = state.popup.as_mut()
+            && let ActiveKind::SiteControls { selected, .. } = &mut popup.kind
+        {
+            let next = ((*selected as isize) + delta).rem_euclid(total as isize) as usize;
+            let updated = next != *selected;
+            *selected = next;
+            updated
+        } else {
+            false
+        }
+    };
+    if changed {
+        paint_current(window);
+    }
+}
+
+fn confirm_site_controls(window: &BrowserWindow) {
+    let routes = site_control_routes(window);
+    if routes.is_empty() {
+        return;
+    }
+    let target = {
+        let state = window.borrow();
+        let Some(popup) = state.popup.as_ref() else {
+            return;
+        };
+        let ActiveKind::SiteControls { selected, .. } = popup.kind else {
+            return;
+        };
+        let idx = selected.min(routes.len() - 1);
+        (popup.session, routes[idx].clone())
+    };
+    if let Ok(route) = Url::parse(&target.1) {
+        handle_route(window, target.0, &route);
+    }
 }
 
 struct TabSearchData {
@@ -1224,6 +1379,7 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
             qr_copied,
             content_open,
             blocked_open,
+            ..
         } = popup.kind
         else {
             return None;
@@ -1712,10 +1868,9 @@ wrap_keyboard_handler! {
 
     impl KeyboardHandler {
         fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
-            if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27)
-                && state(self.window).is_some_and(|window| window.borrow().popup.is_some())
+            if let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN)
+                && handle_key_code(self.window, event.windows_key_code)
             {
-                enqueue(self.window, Command::Popup(Action::CloseCurrent));
                 return 1;
             }
             0

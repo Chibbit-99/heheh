@@ -763,6 +763,9 @@ wrap_textfield_delegate! {
             if !matches!(event.type_, KeyEventType::KEYDOWN | KeyEventType::RAWKEYDOWN) {
                 return 0;
             }
+            if super::popup_overlay::handle_key_code(self.id, event.windows_key_code) {
+                return 1;
+            }
             let key = event.windows_key_code;
             let plain = event.modifiers & (4 | 8 | 128) == 0;
             let typed = plain && matches!(key, 48..=90 | 186..=192 | 219..=222);

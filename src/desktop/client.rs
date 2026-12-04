@@ -22,6 +22,24 @@ wrap_client! {
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
         }
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(PageKeys::new(self.window))
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct PageKeys { window: WindowId }
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN)
+                && popup_overlay::handle_key_code(self.window, event.windows_key_code)
+            {
+                return 1;
+            }
+            0
+        }
     }
 }
 
