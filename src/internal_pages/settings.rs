@@ -212,8 +212,7 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
             settings.vertical_tabs = value == "vertical";
         }
         ("search-engine", _, _) => {
-            let Some((_, template)) = SEARCH_ENGINES.iter().find(|(name, _)| *name == value)
-            else {
+            let Some((_, template)) = SEARCH_ENGINES.iter().find(|(name, _)| *name == value) else {
                 return false;
             };
             settings.search_template = (*template).into();
@@ -309,7 +308,10 @@ fn row(
     let hint = if hint.is_empty() {
         String::new()
     } else {
-        format!(r#"<div class="text-xs text-text-faint">{}</div>"#, escape(hint))
+        format!(
+            r#"<div class="text-xs text-text-faint">{}</div>"#,
+            escape(hint)
+        )
     };
     let (marker, control) = match changed {
         Some(key) => (
@@ -342,10 +344,9 @@ fn setting_row(around: &str, view: &SettingsView, setting: &Setting) -> String {
                 on,
                 &format!(
                     r#" data-href="{}""#,
-                    escape(&change_url(&[
-                        ("set", setting.key),
-                        ("value", on_off(!on)),
-                    ]))
+                    escape(&change_url(
+                        &[("set", setting.key), ("value", on_off(!on)),]
+                    ))
                 ),
             )
         }
@@ -729,7 +730,10 @@ mod tests {
             };
             let mut settings = Settings::default();
             assert!(set(&mut settings, setting.key, &other), "{}", setting.key);
-            assert_eq!(value(&settings, setting.key).as_deref(), Some(other.as_str()));
+            assert_eq!(
+                value(&settings, setting.key).as_deref(),
+                Some(other.as_str())
+            );
             assert!(is_changed(&settings, setting.key));
             assert!(reset(&mut settings, setting.key));
             assert_eq!(settings, defaults, "{}", setting.key);
@@ -766,7 +770,10 @@ mod tests {
         settings.theme = Theme::Dark;
         let html = render(&view(&settings));
         for id in SETTINGS_GROUPS.iter().map(|group| group.0) {
-            assert!(html.contains(&format!(r#"data-settings-group="{id}""#)), "{id}");
+            assert!(
+                html.contains(&format!(r#"data-settings-group="{id}""#)),
+                "{id}"
+            );
         }
         assert!(html.contains(r#"aria-label="Search settings""#));
         assert!(html.contains(">Changed only</button>"));
@@ -788,7 +795,9 @@ mod tests {
     fn rows_are_found_by_their_page_section_and_words() {
         let settings = Settings::default();
         let html = render(&view(&settings));
-        let start = html.find(r#"data-setting-label="Global Privacy Control""#).unwrap();
+        let start = html
+            .find(r#"data-setting-label="Global Privacy Control""#)
+            .unwrap();
         let row = &html[start..html[start..].find('>').unwrap() + start];
         for word in ["privacy and security", "protection", "gpc", "california"] {
             assert!(row.contains(word), "{word}");
