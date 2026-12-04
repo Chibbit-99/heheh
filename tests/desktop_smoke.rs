@@ -445,6 +445,24 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .iter()
             .any(|tab| tab.workspace == study && tab.url == study_address)
     );
+    // The release 1.0.2 shortcut collects this window's web tabs, without
+    // moving the second page that was already bookmarked.
+    xdotool(&["key", "ctrl+shift+d"]);
+    wait_for("bookmark all tabs saved its new folder", || {
+        let data = read_profile(profile.path())?;
+        let items = data.library.bookmarks.list();
+        let new = items.iter().find(|item| item.url == study_address)?;
+        let existing = items.iter().find(|item| item.url == second)?;
+        let group = new.group_id?;
+        (existing.group_id.is_none()
+            && data
+                .library
+                .bookmarks
+                .groups()
+                .iter()
+                .any(|folder| folder.id == group && folder.name.starts_with("Tabs, ")))
+        .then_some(())
+    });
     xdotool(&["key", "ctrl+alt+1"]);
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+alt+2"]);
