@@ -229,7 +229,10 @@ fn bookmark_row(
         // Marked with its site, so an icon found while the page is open replaces it in place.
         None => icon("globe", 15, 1.5, "shrink-0 text-text-faint").replacen(
             "<svg ",
-            &format!(r#"<svg data-icon-host="{}" "#, escape(&site_of(&bookmark.url))),
+            &format!(
+                r#"<svg data-icon-host="{}" "#,
+                escape(&site_of(&bookmark.url))
+            ),
             1,
         ),
     };
@@ -865,7 +868,10 @@ mod tests {
     fn a_site_icon_replaces_the_globe() {
         let mut with_icon = bookmark(2, "https://b.example/", "B", None);
         with_icon.icon = Some("data:image/png;base64,AAAA".into());
-        let bookmarks = [bookmark(1, "http://127.0.0.1:8765/a.html", "A", None), with_icon];
+        let bookmarks = [
+            bookmark(1, "http://127.0.0.1:8765/a.html", "A", None),
+            with_icon,
+        ];
         let html = render(&view(&bookmarks, &[]));
         assert!(html.contains(r#"<svg data-icon-host="127.0.0.1:8765" "#));
         assert!(html.contains(r#"<img src="data:image/png;base64,AAAA""#));

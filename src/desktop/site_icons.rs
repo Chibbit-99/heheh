@@ -3,7 +3,11 @@
 //! none, and a bookmark never visited asks its site for `/favicon.ico` once. Only bookmarked sites
 //! are kept, so this keeps no record of browsing, and nothing is kept in a private window.
 
-use std::{cell::RefCell, collections::{BTreeMap, BTreeSet}, rc::Rc};
+use std::{
+    cell::RefCell,
+    collections::{BTreeMap, BTreeSet},
+    rc::Rc,
+};
 
 use base64::Engine;
 use cef::*;
@@ -91,14 +95,20 @@ pub(super) fn fill_missing(window: &BrowserWindow) {
 }
 
 fn fetch(context: &mut RequestContext, profile: SharedProfile, host: String, address: &str) {
-    let Some(mut request) = request_create() else { return };
+    let Some(mut request) = request_create() else {
+        return;
+    };
     request.set_url(Some(&CefString::from(address)));
     request.set_method(Some(&CefString::from("GET")));
     // Omitting ALLOW_STORED_CREDENTIALS sends and keeps no cookies.
     request.set_flags(sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX.0 as i32);
     let mut client = IconRequest::new(profile, host, Rc::new(RefCell::new(Some(Vec::new()))));
     if let Some(started) = urlrequest_create(Some(&mut request), Some(&mut client), Some(context)) {
-        post_delayed_task(ThreadId::UI, Some(&mut IconTimeout::new(started)), ICON_TIMEOUT_MS);
+        post_delayed_task(
+            ThreadId::UI,
+            Some(&mut IconTimeout::new(started)),
+            ICON_TIMEOUT_MS,
+        );
     }
 }
 
@@ -155,7 +165,9 @@ fn data_url(bytes: &[u8]) -> Option<String> {
 
 /// Keeps the icon for the site and shows it on any bookmarks page open now, in place.
 fn store(profile: &SharedProfile, host: &str, icon: &str) {
-    let Ok(mut profile) = profile.lock() else { return };
+    let Ok(mut profile) = profile.lock() else {
+        return;
+    };
     if profile.is_private() {
         return;
     }

@@ -12,8 +12,8 @@ mod qr_actions;
 mod reader_actions;
 mod reading_page;
 mod sidebar_sites;
-mod site_icons;
 mod site_appearance;
+mod site_icons;
 mod tab_utility_actions;
 mod vertical_tabs;
 
