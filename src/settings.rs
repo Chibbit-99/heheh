@@ -107,7 +107,10 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
             SiteContentRules, SiteDark, valid_site_choices, valid_site_content,
         },
         site_tweaks::is_site_host,
-        tab_tools::shortcuts::{ShortcutOverrides, valid_overrides},
+        tab_tools::{
+            schedule::{MAX_ROUTINES, is_routine_input},
+            shortcuts::{ShortcutOverrides, valid_overrides},
+        },
     };
     use serde_json::{Map, Value};
     use std::collections::BTreeMap;
@@ -268,6 +271,9 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
                                     })
                             })
                     })
+            }),
+            "routines" => value.as_array().is_some_and(|items| {
+                items.len() <= MAX_ROUTINES && items.iter().all(is_routine_input)
             }),
             "siteAutoplay" => sanitize_site_autoplay(value).is_some(),
             "siteContent" => {

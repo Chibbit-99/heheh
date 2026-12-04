@@ -117,3 +117,34 @@ fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
         json!({})
     );
 }
+
+#[test]
+fn routine_settings_follow_original_shape_and_allow_js_integer_numbers() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use scterra::tab_tools::schedule::is_routine_input;
+    use serde_json::json;
+
+    let routine = json!({"setId":"work", "days":[1.0, 2, 2], "time":"09:30", "workspace":null, "lastRun":"2026-99-99"});
+    assert!(is_routine_input(&routine));
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({"routines":[routine.clone()]})),
+        json!({"routines":[routine]})
+    );
+    for invalid in [
+        json!({"setId":"work", "days":[1], "time":"09:30", "lastRun":null}),
+        json!({"setId":"work", "days":[1], "time":"09:30", "workspace":null}),
+        json!({"setId":"", "days":[1], "time":"09:30", "workspace":null, "lastRun":null}),
+        json!({"setId":"work", "days":[], "time":"09:30", "workspace":null, "lastRun":null}),
+        json!({"setId":"work", "days":[1.5], "time":"09:30", "workspace":null, "lastRun":null}),
+        json!({"setId":"work", "days":[7], "time":"09:30", "workspace":null, "lastRun":null}),
+        json!({"setId":"work", "days":[1], "time":"24:00", "workspace":null, "lastRun":null}),
+        json!({"setId":"work", "days":[1], "time":"09:30", "workspace":true, "lastRun":null}),
+        json!({"setId":"work", "days":[1], "time":"09:30", "workspace":null, "lastRun":"2026-1-01"}),
+    ] {
+        assert!(!is_routine_input(&invalid), "{invalid}");
+        assert_eq!(
+            sanitize_ported_settings_patch(&json!({"routines":[invalid]})),
+            json!({})
+        );
+    }
+}

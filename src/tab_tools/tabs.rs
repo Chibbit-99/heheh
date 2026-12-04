@@ -305,15 +305,25 @@ pub struct PutAwayTab {
 }
 pub const PUT_AWAY_LIMIT: usize = 6;
 
+// ECMAScript's /\s/ includes BOM but excludes U+0085, unlike Rust's
+// split_whitespace. Use the original set for searches and Markdown titles.
+fn js_whitespace(c: char) -> bool {
+    matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
 pub fn match_put_away<'a>(query: &str, rows: &'a [PutAwayTab]) -> Vec<&'a PutAwayTab> {
     let query = query.to_lowercase();
-    if query.trim().is_empty() {
+    let words = query
+        .split(js_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    if words.is_empty() {
         return Vec::new();
     }
     rows.iter()
         .filter(|row| {
             let text = format!("{} {}", row.title, row.url).to_lowercase();
-            query.split_whitespace().all(|word| text.contains(word))
+            words.iter().all(|word| text.contains(*word))
         })
         .take(PUT_AWAY_LIMIT)
         .collect()
@@ -321,6 +331,10 @@ pub fn match_put_away<'a>(query: &str, rows: &'a [PutAwayTab]) -> Vec<&'a PutAwa
 
 pub fn match_tabs<'a>(query: &str, rows: &'a [TabSearchRow]) -> Vec<&'a TabSearchRow> {
     let query = query.to_lowercase();
+    let words = query
+        .split(js_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
     let mut found = rows
         .iter()
         .filter(|row| {
@@ -331,7 +345,7 @@ pub fn match_tabs<'a>(query: &str, rows: &'a [TabSearchRow]) -> Vec<&'a TabSearc
                 row.workspace_name.as_deref().unwrap_or_default()
             )
             .to_lowercase();
-            query.split_whitespace().all(|word| text.contains(word))
+            words.iter().all(|word| text.contains(*word))
         })
         .collect::<Vec<_>>();
     found.sort_by_key(|row| Reverse(row.last_active_at));
@@ -424,7 +438,11 @@ pub fn links_markdown(links: &[(&str, &str)]) -> String {
     links
         .iter()
         .map(|(title, url)| {
-            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            let title = title
+                .split(js_whitespace)
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
             let title = title
                 .replace('\\', "\\\\")
                 .replace('[', "\\[")
