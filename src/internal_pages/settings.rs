@@ -16,6 +16,7 @@ use crate::{
     native_theme::Theme,
     navigation::SEARCH_ENGINES,
     profile::Settings,
+    settings::{MAX_STARTUP_PAGES, is_web_address},
     web_ui::{
         Size, Variant, button_class, confirm_button_as, escape, icon, icon_button_class,
         input_class, select_class, switch,
@@ -29,11 +30,12 @@ pub const CHANGE: &str = "sc://settings/change";
 /// Where Clear browsing data sits, as the original's `#privacy/clear-data`.
 pub const CLEAR_DATA: &str = "sc://settings/#privacy/clear-data";
 
-/// How a setting is changed: a switch, or a list to pick from.
+/// How a setting is changed: a switch, a list to pick from, or an address typed in.
 #[derive(Clone, Copy, Debug)]
 pub enum Control {
     Switch,
     Select(&'static [(&'static str, &'static str)]),
+    Address { placeholder: &'static str },
 }
 
 /// One setting's row: where it sits, what it says, and how it's changed.
@@ -60,6 +62,7 @@ const TAB_LAYOUTS: &[(&str, &str)] = &[
 const STARTUP: &[(&str, &str)] = &[
     ("restore", "Reopen previous tabs"),
     ("new-tab", "Open a new tab"),
+    ("pages", "Open these pages"),
 ];
 const ENGINES: &[(&str, &str)] = &[
     ("Google", "Google"),
@@ -79,6 +82,17 @@ pub const SETTINGS: &[Setting] = &[
         hint: "",
         keywords: "restore session open",
         control: Control::Select(STARTUP),
+    },
+    Setting {
+        key: "home-page",
+        group: "browsing",
+        section: "Startup",
+        label: "Home page",
+        hint: "Where Home and Alt Home go. Leave it empty for the new tab page.",
+        keywords: "home button start",
+        control: Control::Address {
+            placeholder: "New tab page",
+        },
     },
     Setting {
         key: "theme",
@@ -185,10 +199,13 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
     Some(match key {
         "startup" => (if settings.restore_session {
             "restore"
+        } else if settings.open_startup_pages {
+            "pages"
         } else {
             "new-tab"
         })
         .into(),
+        "home-page" => settings.home_page.clone(),
         "theme" => match settings.theme {
             Theme::System => "system",
             Theme::Light => "light",
@@ -224,7 +241,16 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
         _ => None,
     };
     match (key, value, flag) {
-        ("startup", "restore" | "new-tab", _) => settings.restore_session = value == "restore",
+        ("startup", "restore" | "new-tab" | "pages", _) => {
+            settings.restore_session = value == "restore";
+            settings.open_startup_pages = value == "pages";
+        }
+        // Empty for the new tab page; anything else has to be a web address.
+        ("home-page", _, _) if value.trim().is_empty() => settings.home_page.clear(),
+        ("home-page", _, _) => match typed_address(value) {
+            Some(address) => settings.home_page = address,
+            None => return false,
+        },
         ("theme", "system", _) => settings.theme = Theme::System,
         ("theme", "light", _) => settings.theme = Theme::Light,
         ("theme", "dark", _) => settings.theme = Theme::Dark,
@@ -247,6 +273,62 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
         _ => return false,
     }
     true
+}
+
+/// The original's `typedAddress`: what was typed, with https:// when it names no scheme, if that
+/// makes a web address.
+pub fn typed_address(text: &str) -> Option<String> {
+    let trimmed = text.trim();
+    let mut chars = trimmed.chars();
+    let has_scheme = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
+        && trimmed.split_once(':').is_some_and(|(scheme, _)| {
+            scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        });
+    let address = if has_scheme {
+        trimmed.to_owned()
+    } else {
+        format!("https://{trimmed}")
+    };
+    (!trimmed.is_empty() && is_web_address(&address)).then_some(address)
+}
+
+/// Why a page couldn't join the startup pages, in the original's words.
+pub const NOT_AN_ADDRESS: &str = "That isn’t a web address.";
+pub const ALREADY_LISTED: &str = "That page is already in the list.";
+
+/// Adds a typed page to the startup pages, as the original's StartupPages Add.
+pub fn add_startup_page(settings: &mut Settings, text: &str) -> Result<(), &'static str> {
+    let address = typed_address(text).ok_or(NOT_AN_ADDRESS)?;
+    if settings.startup_pages.contains(&address) {
+        return Err(ALREADY_LISTED);
+    }
+    if settings.startup_pages.len() < MAX_STARTUP_PAGES {
+        settings.startup_pages.push(address);
+    }
+    Ok(())
+}
+
+/// Takes a page off the startup pages. False when it wasn't there.
+pub fn remove_startup_page(settings: &mut Settings, page: &str) -> bool {
+    let before = settings.startup_pages.len();
+    settings.startup_pages.retain(|other| other != page);
+    settings.startup_pages.len() != before
+}
+
+/// "Use open tabs": the web pages open now join the list, each once. False when none did.
+pub fn add_open_tabs(settings: &mut Settings, addresses: &[String]) -> bool {
+    let before = settings.startup_pages.len();
+    for address in addresses {
+        if settings.startup_pages.len() >= MAX_STARTUP_PAGES {
+            break;
+        }
+        if is_web_address(address) && !settings.startup_pages.contains(address) {
+            settings.startup_pages.push(address.clone());
+        }
+    }
+    settings.startup_pages.len() != before
 }
 
 /// Whether a setting differs from how scTerra comes.
@@ -304,6 +386,10 @@ pub struct SettingsView<'a> {
     pub cleared: bool,
     pub version: &'a str,
     pub engine: &'a str,
+    /// A home page typed that isn't a web address, shown back with the original's warning.
+    pub home_draft: Option<&'a str>,
+    /// Why a startup page wasn't added, with what was typed.
+    pub startup_problem: Option<(&'a str, &'a str)>,
 }
 
 const ROW: &str = "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2 first:rounded-t-[inherit] last:rounded-b-[inherit] [&>*:last-child:not(:first-child)]:shrink-0";
@@ -326,9 +412,27 @@ fn row(
     changed: Option<&str>,
     control: &str,
 ) -> String {
+    row_toned(around, label, hint, keywords, changed, control, false)
+}
+
+/// [`row`], with its hint as a warning when `danger`, as the kit's `tone="danger"`.
+fn row_toned(
+    around: &str,
+    label: &str,
+    hint: &str,
+    keywords: &str,
+    changed: Option<&str>,
+    control: &str,
+    danger: bool,
+) -> String {
     let found_by = words(&[around, label, hint, keywords]);
     let hint = if hint.is_empty() {
         String::new()
+    } else if danger {
+        format!(
+            r#"<div class="text-xs text-danger" role="alert">{}</div>"#,
+            escape(hint)
+        )
     } else {
         format!(
             r#"<div class="text-xs text-text-faint">{}</div>"#,
@@ -390,16 +494,94 @@ fn setting_row(around: &str, view: &SettingsView, setting: &Setting) -> String {
                 class = select_class("w-60 max-w-full shrink-0"),
             )
         }
+        Control::Address { placeholder } => {
+            // Saved on Enter or on leaving the box, as the original; internal.js sends it on blur.
+            let shown = view.home_draft.filter(|_| setting.key == "home-page");
+            format!(
+                r#"<form action="{CHANGE}" method="get" class="contents"><input type="hidden" name="set" value="{key}"><input name="value" aria-label="{label}" placeholder="{placeholder}" value="{value}" spellcheck="false" autocomplete="off" data-save-on-blur class="{class}"{invalid}></form>"#,
+                key = setting.key,
+                label = escape(setting.label),
+                placeholder = escape(placeholder),
+                value = escape(shown.unwrap_or(&current)),
+                class = input_class("w-56"),
+                invalid = if shown.is_some() {
+                    r#" aria-invalid="true""#
+                } else {
+                    ""
+                },
+            )
+        }
     };
     let changed = is_changed(view.settings, setting.key).then_some(setting.key);
-    row(
+    let problem = setting.key == "home-page" && view.home_draft.is_some();
+    row_toned(
         around,
         setting.label,
-        setting.hint,
+        if problem {
+            NOT_AN_ADDRESS
+        } else {
+            setting.hint
+        },
         setting.keywords,
         changed,
         &control,
+        problem,
     )
+}
+
+/// The original's `StartupPages`: the pages "Open these pages" opens, to add to and take from.
+fn startup_pages(view: &SettingsView) -> String {
+    let pages = &view.settings.startup_pages;
+    let mut out = String::from(r#"<div class="flex flex-col gap-2 px-3 py-2.5">"#);
+    if pages.is_empty() {
+        out.push_str(r#"<p class="text-xs text-text-faint">No pages yet. Until you add one, a new tab opens.</p>"#);
+    } else {
+        out.push_str(r#"<ul class="flex flex-col gap-1">"#);
+        for page in pages {
+            let shown = page
+                .strip_prefix("https://")
+                .or_else(|| page.strip_prefix("http://"))
+                .unwrap_or(page);
+            let _ = write!(
+                out,
+                r#"<li class="flex h-8 items-center gap-2 rounded-md border border-border px-2 text-sm"><span class="min-w-0 flex-1 truncate" title="{page}">{shown}</span><button type="button" aria-label="Remove {page}" data-href="{remove}" class="grid size-6 shrink-0 place-items-center rounded-sm text-text-muted hover:bg-surface-hover hover:text-text">{x}</button></li>"#,
+                page = escape(page),
+                shown = escape(shown),
+                remove = escape(&change_url(&[("startup-remove", page)])),
+                x = icon("x", 14, 1.75, ""),
+            );
+        }
+        out.push_str("</ul>");
+    }
+    let (problem, draft) = view.startup_problem.unwrap_or_default();
+    let full = pages.len() >= MAX_STARTUP_PAGES;
+    let _ = write!(
+        out,
+        r#"<form action="{CHANGE}" method="get" class="flex flex-wrap gap-2"><input name="startup-add" required aria-label="Page to open at start" placeholder="example.com" value="{draft}" spellcheck="false" autocomplete="off" class="{input}"><button type="submit" class="{add}"{disabled}{full}>{plus} Add</button><button type="button" data-href="{open_tabs}" class="{ghost}">Use open tabs</button></form>"#,
+        draft = escape(draft),
+        input = input_class("min-w-0 flex-1 basis-48"),
+        add = button_class(Variant::Secondary, Size::Md, ""),
+        disabled = if full || draft.trim().is_empty() {
+            " disabled"
+        } else {
+            ""
+        },
+        // At the most pages, Add stays off whatever is typed.
+        full = if full { " data-always-disabled" } else { "" },
+        plus = icon("plus", 14, 1.75, ""),
+        open_tabs = escape(&change_url(&[("startup-open-tabs", "1")])),
+        ghost = button_class(Variant::Ghost, Size::Md, ""),
+    );
+    if !problem.is_empty() {
+        let _ = write!(
+            out,
+            r#"<p role="alert" class="text-xs text-danger">{}</p>"#,
+            escape(problem)
+        );
+    }
+    out.push_str("</div>");
+    let found_by = format!("Startup startup pages {}", pages.join(" "));
+    searchable(&found_by, &out)
 }
 
 /// The original's `LinkRow`: another page, with Open.
@@ -559,7 +741,24 @@ fn import_rows(around: &str, sources: &[ImportSource]) -> String {
 fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
     let (id, title) = group;
     Some(match id {
-        "browsing" => settings_section(view, group, "Startup", "", "", ""),
+        "browsing" => {
+            // Startup pages sit under "When scTerra starts" when it opens them, as the original.
+            let around = format!("{title} Startup");
+            let mut rows = String::new();
+            for setting in SETTINGS
+                .iter()
+                .filter(|setting| setting.group == "browsing")
+            {
+                rows.push_str(&setting_row(&around, view, setting));
+                if setting.key == "startup"
+                    && view.settings.open_startup_pages
+                    && !view.settings.restore_session
+                {
+                    rows.push_str(&startup_pages(view));
+                }
+            }
+            section("Startup", "", &rows)
+        }
         "appearance" => {
             let around = format!("{title} Page tweaks hide element css style");
             settings_section(view, group, "Colours", "", "", "")
@@ -742,6 +941,8 @@ mod tests {
             cleared: false,
             version: "1.0.4",
             engine: "Chromium 158",
+            home_draft: None,
+            startup_problem: None,
         }
     }
 
@@ -757,6 +958,7 @@ mod tests {
                     .find(|(id, _)| *id != original)
                     .map(|(id, _)| (*id).to_owned())
                     .expect("another choice"),
+                Control::Address { .. } => "https://example.com/".to_owned(),
             };
             let mut settings = Settings::default();
             assert!(set(&mut settings, setting.key, &other), "{}", setting.key);
@@ -778,6 +980,9 @@ mod tests {
         assert!(!set(&mut settings, "https-only", "yes"));
         assert!(!set(&mut settings, "search-engine", "Altavista"));
         assert!(!set(&mut settings, "nonsense", "1"));
+        assert!(!set(&mut settings, "home-page", "not an address"));
+        assert!(!set(&mut settings, "home-page", "javascript:alert(1)"));
+        assert!(!set(&mut settings, "startup", "sometimes"));
         assert!(!reset(&mut settings, "nonsense"));
         assert_eq!(settings, Settings::default());
     }
@@ -834,6 +1039,94 @@ mod tests {
         for word in ["privacy and security", "protection", "gpc", "california"] {
             assert!(row.contains(word), "{word}");
         }
+    }
+
+    #[test]
+    fn typed_addresses_are_the_originals() {
+        assert_eq!(
+            typed_address(" example.com ").as_deref(),
+            Some("https://example.com")
+        );
+        assert_eq!(
+            typed_address("http://a.example/x").as_deref(),
+            Some("http://a.example/x")
+        );
+        assert_eq!(typed_address(""), None);
+        assert_eq!(typed_address("file:///etc/passwd"), None);
+        assert_eq!(typed_address("two words"), None);
+    }
+
+    #[test]
+    fn startup_pages_add_once_and_remove() {
+        let mut settings = Settings::default();
+        assert_eq!(add_startup_page(&mut settings, "example.com"), Ok(()));
+        assert_eq!(
+            add_startup_page(&mut settings, "https://example.com"),
+            Err(ALREADY_LISTED)
+        );
+        assert_eq!(add_startup_page(&mut settings, "a b"), Err(NOT_AN_ADDRESS));
+        assert!(add_open_tabs(
+            &mut settings,
+            &[
+                "https://example.com".into(),
+                "sc://newtab/".into(),
+                "https://example.org/".into()
+            ]
+        ));
+        assert_eq!(
+            settings.startup_pages,
+            ["https://example.com", "https://example.org/"]
+        );
+        assert!(!add_open_tabs(
+            &mut settings,
+            &["https://example.org/".into()]
+        ));
+        assert!(remove_startup_page(&mut settings, "https://example.com"));
+        assert!(!remove_startup_page(&mut settings, "https://example.com"));
+        for n in 0..MAX_STARTUP_PAGES + 5 {
+            let _ = add_startup_page(&mut settings, &format!("site{n}.example"));
+        }
+        assert_eq!(settings.startup_pages.len(), MAX_STARTUP_PAGES);
+    }
+
+    #[test]
+    fn startup_pages_show_under_open_these_pages() {
+        let mut settings = Settings::default();
+        let html = render(&view(&settings));
+        assert!(html.contains(r#"<option value="pages">Open these pages</option>"#));
+        assert!(!html.contains("Page to open at start"));
+        assert!(html.contains(r#"aria-label="Home page" placeholder="New tab page""#));
+        assert!(html.contains("Where Home and Alt Home go."));
+        set(&mut settings, "startup", "pages");
+        let html = render(&view(&settings));
+        assert!(html.contains("No pages yet. Until you add one, a new tab opens."));
+        assert!(html.contains(r#"aria-label="Page to open at start" placeholder="example.com""#));
+        assert!(html.contains(">Use open tabs</button>"));
+        settings.startup_pages = vec!["https://example.com/a".into()];
+        let mut shown = view(&settings);
+        shown.startup_problem = Some((ALREADY_LISTED, "example.com/a"));
+        let html = render(&shown);
+        assert!(html.contains(r#"title="https://example.com/a">example.com/a</span>"#));
+        assert!(html.contains(r#"aria-label="Remove https://example.com/a""#));
+        assert!(html.contains(
+            r#"<p role="alert" class="text-xs text-danger">That page is already in the list.</p>"#
+        ));
+        assert!(html.contains(r#"value="example.com/a""#));
+    }
+
+    #[test]
+    fn a_home_page_that_isnt_an_address_is_shown_back() {
+        let settings = Settings::default();
+        let mut shown = view(&settings);
+        shown.home_draft = Some("not here");
+        let html = render(&shown);
+        assert!(html.contains(
+            r#"<div class="text-xs text-danger" role="alert">That isn’t a web address.</div>"#
+        ));
+        assert!(html.contains(
+            r#"value="not here" spellcheck="false" autocomplete="off" data-save-on-blur"#
+        ));
+        assert!(html.contains(r#"aria-invalid="true""#));
     }
 
     #[test]

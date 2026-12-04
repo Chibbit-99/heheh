@@ -31,6 +31,11 @@ pub struct Settings {
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
     pub site_appearance: crate::site_tweaks::SiteAppearance,
+    /// "Open these pages" when scTerra starts, as the original's `startup: 'pages'`.
+    pub open_startup_pages: bool,
+    pub startup_pages: Vec<String>,
+    /// Where Home and Alt Home go; empty for the new tab page.
+    pub home_page: String,
 }
 
 impl Default for Settings {
@@ -53,6 +58,9 @@ impl Default for Settings {
             },
             global_privacy_control: true,
             site_appearance: Default::default(),
+            open_startup_pages: false,
+            startup_pages: Vec::new(),
+            home_page: String::new(),
         }
     }
 }
@@ -531,6 +539,19 @@ impl Data {
             self.settings.search_template = Settings::default().search_template;
         }
         self.settings.site_appearance.validate();
+        // As the original's checks: web addresses only, at most MAX_STARTUP_PAGES, no repeats.
+        let mut seen_pages = std::collections::HashSet::new();
+        self.settings.startup_pages.retain(|page| {
+            crate::settings::is_web_address(page) && seen_pages.insert(page.clone())
+        });
+        self.settings
+            .startup_pages
+            .truncate(crate::settings::MAX_STARTUP_PAGES);
+        if !self.settings.home_page.is_empty()
+            && !crate::settings::is_web_address(&self.settings.home_page)
+        {
+            self.settings.home_page.clear();
+        }
         self.bookmarks.retain(|bookmark| is_web(&bookmark.url));
         self.hydrate_bookmarks();
         self.sync_bookmarks();

@@ -60,6 +60,15 @@ wrap_display_handler! {
             persist_sessions();
         }
 
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let (Some(browser), Some(icon_urls)) = (browser, icon_urls) else { return };
+            let raw: *mut sys::_cef_string_list_t = icon_urls.into();
+            let Some(icon) = CefStringList::from(raw).into_iter().next() else { return };
+            let Some(frame) = browser.main_frame() else { return };
+            let page = CefString::from(&frame.url()).to_string();
+            site_icons::page_icon(self.window, &page, &icon);
+        }
+
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let (Some(window), Some(title)) = (state(self.window), title) else { return };
             let title: String = title.to_string().chars().take(512).collect();
@@ -78,6 +87,27 @@ wrap_display_handler! {
             }
             refresh(&window, false);
             persist_sessions();
+        }
+
+        fn on_console_message(
+            &self,
+            _browser: Option<&mut Browser>,
+            _level: LogSeverity,
+            message: Option<&CefString>,
+            _source: Option<&CefString>,
+            _line: i32,
+        ) -> i32 {
+            let Some(message) = message.map(CefString::to_string) else { return 0 };
+            if !message.starts_with(super::audible::PREFIX) {
+                return 0;
+            }
+            if let Some((token, on)) = super::audible::parse(&message)
+                && let Some(window) = state(self.window)
+                && let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == self.tab)
+            {
+                tab.audible.report(token, on);
+            }
+            1
         }
 
         fn on_fullscreen_mode_change(&self, _browser: Option<&mut Browser>, fullscreen: i32) {
@@ -286,16 +316,26 @@ wrap_load_handler! {
             }
         }
 
+        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+            if frame.is_some_and(|frame| frame.is_main() != 0)
+                && let Some(window) = state(self.window)
+                && let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == self.tab)
+            {
+                tab.audible.clear();
+            }
+        }
+
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, status: i32) {
             let (Some(window), Some(frame)) = (state(self.window), frame) else { return };
-            if frame.is_main() == 0 || status == 0 {
-                return;
-            }
-            super::find_actions::loaded(&window, self.tab);
+
             let url = CefString::from(&frame.url()).to_string();
-            if !is_web(&url) {
-                return;
+            if is_web(&url) {
+                // Every frame, as sound often plays in an embedded player.
+                frame.execute_java_script(Some(&CefString::from(super::audible::SCRIPT)), None, 0);
             }
+            if frame.is_main() == 0 || status == 0 { return; }
+            super::find_actions::loaded(&window, self.tab);
+            if !is_web(&url) { return; }
             let (profile, title) = {
                 let mut state = window.borrow_mut();
                 let profile = state.profile.clone();
