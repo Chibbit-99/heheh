@@ -830,6 +830,20 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     assert!(exit.success());
 }
 
+fn active_tab_url(directory: &Path) -> Option<String> {
+    let data = read_profile(directory)?;
+    let session = data.windows.first()?;
+    session.tabs.get(session.active).map(|tab| tab.url.clone())
+}
+
+fn visit_count(directory: &Path, url: &str) -> Option<u32> {
+    read_profile(directory)?
+        .history
+        .iter()
+        .find(|visit| visit.url == url)
+        .map(|visit| visit.count)
+}
+
 #[test]
 #[ignore = "launches real X11 CEF windows with disposable Reader Mode and file preview fixtures"]
 fn reader_mode_and_file_preview_disposable_fixtures() {
@@ -847,11 +861,8 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
         window_with_title("^Disposable local file")
     });
     wait_for("local file:// startup tab persisted", || {
-        read_profile(local_profile.path()).filter(|saved| {
-            saved.tabs.first().is_some_and(|tab| {
-                tab.url.starts_with("file://") && tab.url.ends_with("/disposable-note.html")
-            })
-        })
+        active_tab_url(local_profile.path())
+            .filter(|url| url.starts_with("file://") && url.ends_with("/disposable-note.html"))
     });
     xdotool(&["windowfocus", &local_window, "key", "ctrl+q"]);
     let exit = wait_for("local HTML browser shutdown", || {
@@ -982,30 +993,22 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     });
     xdotool(&["windowfocus", &window]);
     wait_for("sc-preview CLI arg falls back to sc://newtab/", || {
-        read_profile(profile.path()).filter(|saved| {
-            saved
-                .tabs
-                .first()
-                .is_some_and(|tab| tab.url == "sc://newtab/")
-        })
+        active_tab_url(profile.path()).filter(|url| url == "sc://newtab/")
     });
 
     let preview_probe_url = format!("http://127.0.0.1:{port}/preview-probe");
     enter(&preview_probe_url);
     expect_title(&window, "Preview probe settled");
-    wait_for("preview probe tab persisted", || {
-        read_profile(profile.path()).filter(|saved| {
-            saved
-                .tabs
-                .first()
-                .is_some_and(|tab| tab.url == preview_probe_url)
-        })
+    wait_for("preview probe tab loaded", || {
+        visit_count(profile.path(), &preview_probe_url)
     });
     enter(preview_url.as_str());
     thread::sleep(Duration::from_millis(350));
     expect_title(&window, "Preview probe settled");
-    let after_preview_enter = read_profile(profile.path()).expect("profile after sc-preview enter");
-    assert_eq!(after_preview_enter.tabs[0].url, preview_probe_url);
+    assert_eq!(
+        active_tab_url(profile.path()).as_deref(),
+        Some(preview_probe_url.as_str())
+    );
     assert_eq!(
         preview_script_runs.load(Ordering::Relaxed),
         0,
@@ -1015,44 +1018,32 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let js_article_url = format!("http://127.0.0.1:{port}/js-article");
     enter(&js_article_url);
     expect_title(&window, "Client article ready");
-    wait_for("client-rendered article URL persisted", || {
-        read_profile(profile.path()).filter(|saved| {
-            saved
-                .tabs
-                .first()
-                .is_some_and(|tab| tab.url == js_article_url)
-        })
+    wait_for("client-rendered article main-frame load recorded", || {
+        visit_count(profile.path(), &js_article_url)
     });
     xdotool(&["key", "F9"]);
     thread::sleep(Duration::from_millis(400));
-    let after_js_f9 =
-        read_profile(profile.path()).expect("profile after F9 on client-rendered article");
     assert_eq!(
-        after_js_f9.tabs[0].url, js_article_url,
+        active_tab_url(profile.path()).as_deref(),
+        Some(js_article_url.as_str()),
         "known parity gap: frame.source() reads raw network HTML rather than live rendered DOM"
     );
 
     let reader_url = format!("http://127.0.0.1:{port}/reader-fixture");
     enter(&reader_url);
     expect_title(&window, "Disposable reader source 1");
-    wait_for("reader fixture and http img loaded", || {
+    let visits_before_reader = wait_for("reader fixture and http img loaded", || {
+        let visits = visit_count(profile.path(), &reader_url)?;
         (reader_loads.load(Ordering::Relaxed) >= 1
-            && reader_http_img_hits.load(Ordering::Relaxed) >= 1
-            && read_profile(profile.path())
-                .is_some_and(|saved| saved.tabs.first().is_some_and(|tab| tab.url == reader_url)))
-        .then_some(())
+            && reader_http_img_hits.load(Ordering::Relaxed) >= 1)
+        .then_some(visits)
     });
     let img_hits_before_reader = reader_http_img_hits.load(Ordering::Relaxed);
 
     xdotool(&["key", "F9"]);
     expect_title(&window, "Disposable reader article");
     wait_for("sc://reader/ opened for disposable fixture", || {
-        read_profile(profile.path()).filter(|saved| {
-            saved
-                .tabs
-                .first()
-                .is_some_and(|tab| tab.url.starts_with("sc://reader/?id="))
-        })
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
     thread::sleep(Duration::from_millis(350));
     assert_eq!(reader_script_leaks.load(Ordering::Relaxed), 0);
@@ -1063,20 +1054,14 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
 
     xdotool(&["key", "F9"]);
     expect_title(&window, "Disposable reader source 2");
-    wait_for("F9 returns from sc://reader/ to disposable fixture", || {
-        read_profile(profile.path())
-            .filter(|saved| saved.tabs.first().is_some_and(|tab| tab.url == reader_url))
+    let visits_after_return = wait_for("F9 returns from sc://reader/ to disposable fixture", || {
+        visit_count(profile.path(), &reader_url).filter(|&count| count > visits_before_reader)
     });
 
     xdotool(&["key", "F9"]);
     expect_title(&window, "Disposable reader article");
     wait_for("re-entered sc://reader/ before shutdown", || {
-        read_profile(profile.path()).filter(|saved| {
-            saved
-                .tabs
-                .first()
-                .is_some_and(|tab| tab.url.starts_with("sc://reader/?id="))
-        })
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("reader browser shutdown", || {
@@ -1092,8 +1077,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     xdotool(&["key", "F9"]);
     expect_title(&restored_window, "Disposable reader source 3");
     wait_for("F9 on expired sc://reader/ restores original URL", || {
-        read_profile(profile.path())
-            .filter(|saved| saved.tabs.first().is_some_and(|tab| tab.url == reader_url))
+        visit_count(profile.path(), &reader_url).filter(|&count| count > visits_after_return)
     });
     xdotool(&["windowfocus", &restored_window, "key", "ctrl+q"]);
     let exit = wait_for("restored reader browser shutdown", || {
