@@ -6,7 +6,7 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
-    navigation::{NEW_TAB, is_web},
+    navigation::is_web,
     profile::{Data, Profile},
 };
 use url::Url;
@@ -188,10 +188,6 @@ pub fn escape(input: &str) -> String {
     output
 }
 
-fn link(url: &str, label: &str) -> String {
-    format!("<a href=\"{}\">{}</a>", escape(url), escape(label))
-}
-
 pub fn clock_text() -> (String, String) {
     let now = jiff::Zoned::now();
     (
@@ -289,8 +285,102 @@ fn settings_page(url: &Url, data: &Data, private: bool) -> String {
     })
 }
 
+const SHELL_CSS: &str = "html, body { height: 100%; margin: 0; }
+body {
+  display: grid;
+  place-items: center;
+  background: var(--sc-surface);
+  color: var(--sc-text);
+  font: var(--sc-weight-regular) var(--sc-text-sm) / var(--sc-leading-normal) var(--sc-font-sans);
+  -webkit-font-smoothing: antialiased;
+}
+main, .missing-page { display: grid; gap: calc(var(--sc-space) * 3); justify-items: center; translate: 0 -8vh; }
+h1 {
+  margin: 0;
+  font-size: var(--sc-text-xl);
+  font-weight: var(--sc-weight-medium);
+  letter-spacing: -0.02em;
+  line-height: var(--sc-leading-tight);
+}
+p { margin: 0; color: var(--sc-text-muted); }";
+
+const ERROR_CSS: &str = "main { max-width: 480px; padding: 0 calc(var(--sc-space) * 6); text-align: center; }
+h1 { font-size: var(--sc-text-lg); }
+#url { overflow-wrap: anywhere; color: var(--sc-text-faint); font-size: var(--sc-text-xs); }
+#code { color: var(--sc-text-faint); font-family: var(--sc-font-mono); font-size: var(--sc-text-2xs); }
+#code:empty { display: none; }
+.actions { display: flex; flex-wrap: wrap; gap: calc(var(--sc-space) * 2); justify-content: center; }
+.actions a {
+  display: inline-flex;
+  align-items: center;
+  height: calc(var(--sc-space) * 8);
+  padding: 0 calc(var(--sc-space) * 3);
+  border: 1px solid transparent;
+  border-radius: var(--sc-radius-md);
+  background: var(--sc-text);
+  color: var(--sc-surface);
+  font: inherit;
+  font-weight: var(--sc-weight-medium);
+  text-decoration: none;
+}
+.actions a:hover { opacity: 0.85; }
+.actions a.secondary { background: var(--sc-surface); border-color: var(--sc-border); color: var(--sc-text); }
+.actions a.secondary:hover { opacity: 1; background: var(--sc-surface-hover); }";
+
+fn shell_page(title: &str, extra_css: &str, body: &str) -> String {
+    let css = styles();
+    let title = escape(title);
+    format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{SHELL_CSS}\n{extra_css}</style></head><body>{body}</body></html>"
+    )
+}
+
+fn missing_shell(reason: scterra::missing_page::MissingReason<'_>) -> String {
+    let missing = scterra::missing_page::render_missing_page(reason);
+    shell_page(missing.title, missing.css, &missing.fragment)
+}
+
+fn error_page(url: &Url) -> String {
+    let failed_address = parameter(url, "url");
+    let raw_reason = parameter(url, "reason");
+    let (reason_text, code) = scterra::navigation::describe_load_error(&raw_reason);
+    let fallback = parameter(url, "http");
+    let mut actions = String::new();
+    if is_web(&failed_address) {
+        let _ = write!(
+            actions,
+            "<a id=\"retry\" href=\"{}\">Try again</a>",
+            escape(&failed_address)
+        );
+    }
+    if Url::parse(&fallback).is_ok_and(|target| target.scheme() == "http") {
+        let continue_url = make_url("sc://error/change", &[("continue", &fallback)]);
+        let _ = write!(
+            actions,
+            "<a id=\"http\" class=\"secondary\" href=\"{}\">Continue without HTTPS</a>",
+            escape(&continue_url)
+        );
+    }
+    let body = format!(
+        "<main><h1>This page didn't load</h1><p id=\"reason\">{}</p><p id=\"url\">{}</p><div class=\"actions\">{actions}</div><p id=\"code\">{}</p></main>",
+        escape(reason_text),
+        escape(&failed_address),
+        escape(code.unwrap_or_default()),
+    );
+    shell_page("This page didn't load", ERROR_CSS, &body)
+}
+
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     let section = url.host_str().unwrap_or_default();
+    if section == "error" {
+        return (200, error_page(url));
+    }
+    if section == "reader" {
+        return (
+            404,
+            missing_shell(scterra::missing_page::MissingReason::ExpiredReader),
+        );
+    }
     let (title, content) = match section {
         "newtab" => {
             let intro = if private {
@@ -322,51 +412,12 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
         ),
-        "reader" => {
-            let original = parameter(url, "url");
-            let reopen = if is_web(&original) {
-                link(&original, "Open the original page")
-            } else {
-                String::new()
-            };
-            ("This article has gone", reopen)
+        _ => {
+            return (
+                404,
+                missing_shell(scterra::missing_page::MissingReason::Address(url.as_str())),
+            );
         }
-        "error" => {
-            let failed_address = parameter(url, "url");
-            let fallback = parameter(url, "http");
-            let insecure = if is_web(&fallback) {
-                link(
-                    &make_url("sc://error/change", &[("continue", &fallback)]),
-                    "Continue with HTTP",
-                )
-            } else {
-                String::new()
-            };
-            let retry = if is_web(&failed_address) {
-                link(&failed_address, "Try again")
-            } else {
-                String::new()
-            };
-            (
-                "This page could not load",
-                format!(
-                    "<p>{}</p><p>{}</p><div class=\"shortcuts\">{}{}{}</div>",
-                    escape(&failed_address),
-                    escape(&parameter(url, "reason")),
-                    retry,
-                    insecure,
-                    link(NEW_TAB, "New tab")
-                ),
-            )
-        }
-        _ => (
-            "Page unavailable",
-            format!(
-                "<p>{}</p>{}",
-                escape(url.as_str()),
-                link(NEW_TAB, "New tab")
-            ),
-        ),
     };
     let nav = [
         ("settings", "Settings"),
@@ -386,18 +437,13 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         format!("<a href=\"sc://{page}/\"{current}>{title}</a>")
     })
     .collect::<String>();
-    let nav = if matches!(section, "newtab" | "error" | "qr") {
+    let nav = if matches!(section, "newtab" | "qr") {
         String::new()
     } else {
         format!("<nav aria-label=\"Browser pages\">{nav}</nav>")
     };
     let css = styles();
     let page_css = include_str!("pages.css");
-    let status = if title == "Page unavailable" {
-        404
-    } else {
-        200
-    };
     let title = escape(title);
     let heading = if section == "newtab" && !private {
         String::new()
@@ -405,7 +451,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
         format!("<h1>{title}</h1>")
     };
     (
-        status,
+        200,
         format!(
             "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
             escape(section),
@@ -483,5 +529,47 @@ mod tests {
         assert!(html.contains("?q=a&amp;b=2"));
         assert!(!html.contains("<img"));
         assert!(!html.contains("javascript:"));
+    }
+
+    #[test]
+    fn error_and_missing_pages_match_original_copy_and_status_codes() {
+        let data = Data::default();
+        let error_url = Url::parse(
+            "sc://error/?url=https%3A%2F%2Fbad.example%2F&reason=net%3A%3AERR_CONNECTION_REFUSED&http=http%3A%2F%2Fbad.example%2F",
+        )
+        .unwrap();
+        let (status, html) = render(&error_url, &data, false);
+        assert_eq!(status, 200);
+        assert!(html.contains("<h1>This page didn't load</h1>"));
+        let expected_reason =
+            "<p id=\"reason\">The site refused to connect. It may be down for now.</p>";
+        assert!(html.contains(expected_reason));
+        assert!(html.contains("<p id=\"code\">ERR_CONNECTION_REFUSED</p>"));
+        assert!(html.contains("<p id=\"url\">https://bad.example/</p>"));
+        assert!(html.contains("id=\"retry\" href=\"https://bad.example/\""));
+        assert!(html.contains(">Continue without HTTPS</a>"));
+
+        let untrusted = Url::parse(
+            "sc://error/?url=javascript%3Aalert(1)&reason=%3Cscript%3Ex%3C%2Fscript%3E&http=https%3A%2F%2Fbad.example%2F",
+        )
+        .unwrap();
+        let (status, html) = render(&untrusted, &data, false);
+        assert_eq!(status, 200);
+        assert!(html.contains("<p id=\"reason\">&lt;script&gt;x&lt;/script&gt;</p>"));
+        assert!(html.contains("<p id=\"code\"></p>"));
+        assert!(!html.contains("id=\"retry\""));
+        assert!(!html.contains("id=\"http\""));
+
+        let expired_reader = Url::parse("sc://reader/?id=missing").unwrap();
+        let (status, html) = render(&expired_reader, &data, false);
+        assert_eq!(status, 404);
+        assert!(html.contains("<h1>This article has gone</h1>"));
+        assert!(html.contains("Reader view keeps an article only while its tab is open."));
+
+        let unknown = Url::parse("sc://extensions/").unwrap();
+        let (status, html) = render(&unknown, &data, false);
+        assert_eq!(status, 404);
+        assert!(html.contains("<h1>There’s no page here</h1>"));
+        assert!(html.contains("<p id=\"address\">sc://extensions</p>"));
     }
 }

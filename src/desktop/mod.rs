@@ -208,11 +208,13 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
         .ok_or("Chromium resource path must be UTF-8")?;
     let locales = PathBuf::from(resources).join("locales");
     let data_dir = data_dir.to_str().ok_or("Profile path must be UTF-8")?;
-    let startup_urls = std::env::args_os()
-        .skip(1)
-        .filter_map(|entry| entry.into_string().ok())
-        .filter(|argument| !argument.starts_with('-') && openable(argument))
-        .collect();
+    let current_dir = std::env::current_dir().unwrap_or_else(|_| binary_dir.to_owned());
+    let startup_urls = scterra::navigation::urls_from_args(
+        std::env::args_os()
+            .skip(1)
+            .filter_map(|entry| entry.into_string().ok()),
+        &current_dir,
+    );
     APP.with(|state| {
         *state.borrow_mut() = Some(Application {
             profile,

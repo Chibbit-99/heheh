@@ -1,6 +1,7 @@
 use scterra::navigation::{
-    NEW_TAB, SEARCH_ENGINES, app_scheme, display_address, error_page, is_javascript_address,
-    is_new_tab, is_typed_app_address, javascript_code, resolve,
+    NEW_TAB, SEARCH_ENGINES, app_scheme, describe_load_error, display_address, error_page,
+    is_javascript_address, is_new_tab, is_typed_app_address, javascript_code, resolve,
+    urls_from_args,
 };
 
 #[test]
@@ -85,5 +86,79 @@ fn displays_the_effective_address() {
     assert_eq!(
         display_address("https://example.com/"),
         "https://example.com/"
+    );
+}
+
+#[test]
+fn maps_chromium_load_error_codes_to_original_words() {
+    assert_eq!(
+        describe_load_error("  net::ERR_NAME_NOT_RESOLVED "),
+        (
+            "The site's address couldn't be found. Check it for a typo, or try again later.",
+            Some("ERR_NAME_NOT_RESOLVED")
+        )
+    );
+    assert_eq!(
+        describe_load_error("ERR_TIMED_OUT"),
+        ("The site took too long to answer.", Some("ERR_TIMED_OUT"))
+    );
+    assert_eq!(
+        describe_load_error("net::ERR_CERT_AUTHORITY_INVALID"),
+        (
+            "The site's security certificate can't be trusted, so scTerra didn't open it.",
+            Some("ERR_CERT_AUTHORITY_INVALID")
+        )
+    );
+    assert_eq!(
+        describe_load_error("ERR_UNKNOWN_THING"),
+        ("ERR_UNKNOWN_THING", None)
+    );
+    assert_eq!(
+        describe_load_error("The page process stopped. Reload the page to try again."),
+        (
+            "The page process stopped. Reload the page to try again.",
+            None
+        )
+    );
+    assert_eq!(
+        describe_load_error("ERR_lowercase"),
+        ("ERR_lowercase", None)
+    );
+}
+
+#[test]
+fn parses_startup_urls_and_local_documents_like_original_argv() {
+    let dir = tempfile::tempdir().expect("tempdir");
+    let html = dir.path().join("guide.html");
+    let pdf = dir.path().join("paper.PDF");
+    let txt = dir.path().join("notes.txt");
+    std::fs::write(&html, "<!doctype html><title>Guide</title>").expect("write html");
+    std::fs::write(&pdf, "%PDF-1.4").expect("write pdf");
+    std::fs::write(&txt, "ignored").expect("write txt");
+
+    let args = [
+        "--disable-gpu",
+        "-v",
+        "https://example.com/a",
+        "HTTP://127.0.0.1:8080/",
+        "file:///tmp/any.html",
+        "sc://settings/",
+        "view-source:https://example.com/",
+        "javascript:alert(1)",
+        "./guide.html",
+        pdf.to_str().expect("utf8 path"),
+        "missing.svg",
+        "notes.txt",
+    ];
+    let resolved = urls_from_args(args, dir.path());
+    assert_eq!(
+        resolved,
+        vec![
+            "https://example.com/a".to_owned(),
+            "HTTP://127.0.0.1:8080/".to_owned(),
+            "file:///tmp/any.html".to_owned(),
+            url::Url::from_file_path(&html).unwrap().to_string(),
+            url::Url::from_file_path(&pdf).unwrap().to_string(),
+        ]
     );
 }
