@@ -342,7 +342,7 @@ pub fn parse_google_translation(value: &Value, expected: usize) -> Option<Vec<St
         .collect()
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedTurn {
     #[serde(flatten)]
@@ -369,7 +369,7 @@ pub struct ChatSummary {
     pub project: Option<String>,
 }
 
-#[derive(Clone, Debug, Deserialize, Serialize)]
+#[derive(Clone, Debug, PartialEq, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct SavedChat {
     #[serde(flatten)]

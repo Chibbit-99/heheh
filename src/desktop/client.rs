@@ -1,9 +1,29 @@
 use super::*;
 
+/// Shared rule/schedule gate for regular tabs and sidebar main-frame loads.
+/// Focus/category classification remains owned by the not-yet-wired focus/AI services.
+pub(super) fn blocked_address(profile: &SharedProfile, address: &str) -> Option<String> {
+    let profile = profile.lock().ok()?;
+    let now = jiff::Zoned::now();
+    let reason = scterra::privacy::blocker::block_reason(
+        &profile.data.settings.privacy.blocker,
+        false,
+        address,
+        now.weekday().to_sunday_zero_offset() as u8,
+        now.hour() as u16 * 60 + now.minute() as u16,
+    )?;
+    Some(scterra::privacy::blocker::blocked_page_url(
+        address, &reason,
+    ))
+}
+
 wrap_client! {
     pub struct PageClient { window: WindowId, tab: TabId, profile: SharedProfile }
 
     impl Client {
+        fn on_process_message_received(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, source: ProcessId, message: Option<&mut ProcessMessage>) -> i32 {
+            super::site_notifications::receive(self.window, self.tab, browser.as_deref(), frame.as_deref(), source, message.as_deref())
+        }
         fn display_handler(&self) -> Option<DisplayHandler> {
             Some(DisplayEvents::new(self.window, self.tab))
         }
@@ -18,6 +38,12 @@ wrap_client! {
         }
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(DownloadEvents::new(self.profile.clone()))
+        }
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(super::permission_actions::PermissionEvents::new(self.window, self.tab))
+        }
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(PageKeys::new(self.window))
         }
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
@@ -44,6 +70,9 @@ wrap_display_handler! {
                 return;
             }
             let url = url.to_string();
+            if std::env::var_os("SCB_E2E_FIND").is_some() && scterra::tab_tools::shortcuts::recording_address(&url) {
+                eprintln!("SCB_SHORTCUT recording ready");
+            }
             {
                 let mut state = window.borrow_mut();
                 let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == self.tab) else { return };
@@ -162,6 +191,9 @@ wrap_life_span_handler! {
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
+                super::element_picker::cancel(browser.identifier());
+                super::site_styles::forget(browser.identifier());
+                super::file_actions::forget(browser.identifier());
                 APP.with(|app| {
                     if let Some(app) = app.borrow_mut().as_mut() {
                         app.browsers.remove(&browser.identifier());
@@ -258,6 +290,12 @@ wrap_request_handler! {
                 return 1;
             }
             if !is_internal(&url) {
+                if frame.is_main() != 0
+                    && let Some(blocked) = blocked_address(&self.profile, &url)
+                {
+                    enqueue(self.window, Command::RedirectTab(self.tab, blocked));
+                    return 1;
+                }
                 if frame.is_main() != 0 && is_web(&url)
                     && let Some(window) = state(self.window)
                     && let Ok(profile) = self.profile.lock()
@@ -330,7 +368,8 @@ wrap_request_handler! {
             1
         }
 
-        fn on_render_process_terminated(&self, _browser: Option<&mut Browser>, _status: TerminationStatus, _code: i32, _error: Option<&CefString>) {
+        fn on_render_process_terminated(&self, _browser: Option<&mut Browser>, status: TerminationStatus, _code: i32, _error: Option<&CefString>) {
+            super::reporting::page_stopped(&self.profile, status);
             if let Some(window) = state(self.window) {
                 let url = window.borrow().tabs.iter().find(|tab| tab.id == self.tab).map(|tab| tab.saved.url.clone());
                 if let Some(url) = url {
@@ -353,51 +392,64 @@ wrap_load_handler! {
                         tab.last_recorded = None;
                     }
                 }
+                if loading != 0 {
+                    super::permission_actions::forget(&window, self.tab);
+                }
                 refresh(&window, false);
             }
         }
 
-        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
                 && let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == self.tab)
             {
                 tab.audible.clear();
+                tab.document_epoch = tab.document_epoch.saturating_add(1);
+                if let Some(browser) = browser {
+                    super::element_picker::cancel(browser.identifier());
+                    super::site_styles::forget(browser.identifier());
+                super::file_actions::forget(browser.identifier());
+                }
             }
         }
 
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, status: i32) {
             let (Some(window), Some(frame)) = (state(self.window), frame) else { return };
+
             let url = CefString::from(&frame.url()).to_string();
             if is_web(&url) {
+                super::site_notifications::sync_frame(&window, frame);
                 // Every frame, as sound often plays in an embedded player.
                 frame.execute_java_script(Some(&CefString::from(super::audible::SCRIPT)), None, 0);
             }
-            if frame.is_main() == 0 || status == 0 || !is_web(&url) {
-                return;
-            }
-            let (profile, title) = {
+            if frame.is_main() == 0 || status == 0 { return; }
+            super::find_actions::loaded(&window, self.tab);
+            if !is_web(&url) { return; }
+            let (profile, title, record) = {
                 let mut state = window.borrow_mut();
                 let profile = state.profile.clone();
                 let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == self.tab) else { return };
-                if tab.last_recorded.as_deref() == Some(&url) {
-                    return;
-                }
+                let record = tab.last_recorded.as_deref() != Some(&url);
                 tab.last_recorded = Some(url.clone());
                 let title = if tab.saved.title == url { "" } else { &tab.saved.title };
-                (profile, title.to_owned())
+                (profile, title.to_owned(), record)
             };
             if let Ok(mut profile) = profile.lock() {
+                // Appearance belongs to this document, not to history dedup:
+                // reloading the same address must install a fresh stylesheet.
                 super::site_appearance::apply(
                     frame,
                     &url,
                     &profile.data.settings.site_appearance,
                     false,
                 );
-                profile.record_visit(&url, &title);
-                flush(&mut profile);
+                if record {
+                    profile.record_visit(&url, &title);
+                    flush(&mut profile);
+                }
             }
-            enqueue(self.window, Command::TabUtility(super::tab_utility_actions::Action::Visited(url)));
+            if record { enqueue(self.window, Command::TabUtility(super::tab_utility_actions::Action::Visited(url))); }
         }
 
         fn on_load_error(
@@ -423,13 +475,9 @@ wrap_find_handler! {
     struct FindEvents { window: WindowId, tab: TabId }
 
     impl FindHandler {
-        fn on_find_result(&self, _browser: Option<&mut Browser>, _identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, finished: i32) {
-            if finished != 0
-                && let Some(window) = state(self.window)
-                && active_id(&window) == self.tab
-                && let Some(chrome) = active_chrome(&window)
-            {
-                chrome.find_result(Some((ordinal.max(0), count.max(0))));
+        fn on_find_result(&self, _browser: Option<&mut Browser>, identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, _finished: i32) {
+            if let Some(window) = state(self.window) {
+                super::find_actions::result(&window, self.tab, identifier, ordinal, count);
             }
         }
     }
@@ -525,6 +573,16 @@ wrap_resource_request_handler! {
                 }
             }
             ReturnValue::CONTINUE
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct PageKeys { window: WindowId }
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut cef::sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if let Some(event) = event { super::shortcut_actions::released(self.window, event); }
+            0
         }
     }
 }

@@ -15,6 +15,63 @@
     else location.href = href
   }
 
+  // A recording marker is transient. Never restore suppression after restart.
+  if (location.host === 'settings' && location.hash.startsWith('#keyboard/record/')) history.replaceState(null, '', '#keyboard')
+  let recording = null
+  const endRecording = (cancel = false) => {
+    if (!recording) return
+    const input = recording
+    recording = null
+    if (cancel) {
+      input.value = input.dataset.current
+      input.closest('form').querySelector('[data-shortcut-save]').disabled = true
+    }
+    history.replaceState(null, '', '#keyboard')
+    input.closest('form').querySelector('[data-shortcut-status]').textContent = cancel ? 'Canceled' : 'Choose Save to keep this key'
+  }
+  document.addEventListener('focusin', (event) => {
+    const input = event.target.closest?.('[data-shortcut-record]')
+    if (!input) return
+    endRecording(true)
+    recording = input
+    history.replaceState(null, '', `#keyboard/record/${input.dataset.shortcutRecord}`)
+    input.closest('form').querySelector('[data-shortcut-status]').textContent = 'Press a shortcut. Esc cancels.'
+  })
+  document.addEventListener('focusout', (event) => {
+    if (event.target === recording) endRecording(true)
+  })
+  addEventListener('blur', () => endRecording(true))
+  document.addEventListener('visibilitychange', () => { if (document.hidden) endRecording(true) })
+  const shortcutKey = (event) => {
+    if (['Control', 'Shift', 'Alt', 'Meta', 'AltGraph', 'CapsLock', 'OS'].includes(event.key)) return null
+    if (/^[a-z]$/i.test(event.key)) return event.key.toUpperCase()
+    if (/^F([1-9]|1[0-9]|2[0-4])$/.test(event.key)) return event.key
+    const named = { ArrowLeft: 'Left', ArrowRight: 'Right', ArrowUp: 'Up', ArrowDown: 'Down', ' ': 'Space', '+': 'Plus', Esc: 'Escape', Del: 'Delete' }
+    if (named[event.key]) return named[event.key]
+    if (['Tab', 'Escape', 'Delete', 'Backspace', 'Home', 'End', 'PageUp', 'PageDown', 'Left', 'Right', 'Up', 'Down', 'Space', 'Enter', 'Insert', 'Plus'].includes(event.key)) return event.key
+    if (/^(Digit|Numpad)[0-9]$/.test(event.code)) return event.code.slice(-1)
+    if (!event.shiftKey && ['.', ',', '-', '=', '[', ']', '/', ';', "'", '`', '\\'].includes(event.key)) return event.key
+    return { Period: '.', Comma: ',', Minus: '-', NumpadSubtract: '-', Equal: '=', BracketLeft: '[', BracketRight: ']', Slash: '/', Semicolon: ';', Quote: "'", Backquote: '`', Backslash: '\\', NumpadAdd: 'Plus' }[event.code] || (/^Key[A-Z]$/.test(event.code) ? event.code.slice(3) : null)
+  }
+  document.addEventListener('keydown', (event) => {
+    if (!recording) return
+    if (event.key === 'Escape') { event.preventDefault(); event.stopImmediatePropagation(); endRecording(true); return }
+    if (event.key === 'Tab' && !event.ctrlKey && !event.altKey) return
+    event.preventDefault()
+    event.stopImmediatePropagation()
+    const key = shortcutKey(event)
+    if (!key) return
+    const ctrl = navigator.platform.startsWith('Mac') ? event.metaKey || (event.ctrlKey && key === 'Tab') : event.ctrlKey
+    const combo = [ctrl && 'Ctrl', event.altKey && 'Alt', event.shiftKey && 'Shift', key].filter(Boolean).join('+')
+    const form = recording.closest('form')
+    if (!ctrl && !event.altKey && !/^F[0-9]+$/.test(key) && combo !== 'Shift+Escape') {
+      form.querySelector('[data-shortcut-status]').textContent = 'Use Ctrl, Alt or a function key.'; return
+    }
+    recording.value = combo
+    form.querySelector('[data-shortcut-save]').disabled = false
+    endRecording()
+  }, true)
+
   // Tooltips, as the kit's Radix ones: below the button after half a second, at once when moving
   // straight on from another, gone on leaving, pressing or blurring.
   const SHOW_DELAY_MS = 500

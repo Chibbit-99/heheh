@@ -70,12 +70,13 @@ impl PermissionStore {
     }
 
     pub fn set(&mut self, origin: &str, permission: &str, allowed: bool) {
-        if web_origin(origin).as_deref() == Some(origin) {
-            self.0
-                .entry(origin.into())
-                .or_default()
-                .insert(permission.into(), allowed);
-        }
+        // Repository keys are exact, as in the original SQLite table (also
+        // used for app-link decisions). Validate web origins at the request
+        // boundary, not here, so import/lookup/revoke do not silently lose data.
+        self.0
+            .entry(origin.into())
+            .or_default()
+            .insert(permission.into(), allowed);
     }
 
     pub fn list(&self) -> Vec<PermissionDecision> {
@@ -223,6 +224,10 @@ impl PermissionQueue {
             store.set(&prompt.origin, permission.as_str(), allowed);
         }
         Some(prompt)
+    }
+
+    pub fn cancel(&mut self, id: u64) {
+        self.pending.retain(|prompt| prompt.id != id);
     }
 
     pub fn forget_tab(&mut self, tab: u64) {

@@ -34,4 +34,20 @@ jobs:
         uses: Swatinem/rust-cache@v2
 
       - name: Run locked non-desktop tests
-        run: cargo test --locked --no-default-features
+        shell: bash
+        run: cargo test --locked --no-default-features 2>&1 | tee "$RUNNER_TEMP/portable.log"
+
+      - name: Annotate portable failures
+        if: failure()
+        shell: python
+        run: |
+          import os, re
+          from pathlib import Path
+          path = Path(os.environ["RUNNER_TEMP"]) / "portable.log"
+          if path.exists():
+              text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", path.read_text(errors="replace"))
+              lines = text.splitlines()
+              excerpts = ["\n".join(lines[max(0, i - 1):i + 20]) for i, line in enumerate(lines) if line.startswith(("error", "thread '", "failures:"))]
+              for excerpt in excerpts[:12]:
+                  message = excerpt[:5000].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title=portable::{message}")

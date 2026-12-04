@@ -14,4 +14,7 @@ pub mod quiz;
 pub mod recap_flow;
 pub mod report;
 pub mod report_call;
+pub mod runtime;
 pub mod slides;
+
+pub mod panic_log;

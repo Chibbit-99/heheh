@@ -702,3 +702,133 @@ mod tests {
         assert_eq!(combo_accelerator("Alt+T"), "Alt+T");
     }
 }
+
+/// Resolve the original keymap, including fixed positional keys and modified
+/// function-key fallback. Recording suppression applies before either route.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ShortcutMatch {
+    Tab(usize),
+    Workspace(usize),
+    Action(&'static str),
+}
+
+pub fn resolve_shortcut(
+    combo: &str,
+    overrides: &ShortcutOverrides,
+    recording: bool,
+    installed_app: bool,
+) -> Option<ShortcutMatch> {
+    if recording {
+        return None;
+    }
+    if !installed_app && is_fixed_combo(combo) {
+        let place = usize::from(*combo.as_bytes().last()? - b'1');
+        return Some(if combo.starts_with("Ctrl+Alt+") {
+            ShortcutMatch::Workspace(place)
+        } else {
+            ShortcutMatch::Tab(place)
+        });
+    }
+    let map = build_keymap(overrides);
+    let id = map.get(combo).copied().or_else(|| {
+        let key = combo.rsplit('+').next()?;
+        function_key(key).then(|| map.get(key).copied()).flatten()
+    })?;
+    if installed_app
+        && !SHORTCUTS
+            .iter()
+            .any(|shortcut| shortcut.id == id && shortcut.installed_app)
+    {
+        return None;
+    }
+    Some(ShortcutMatch::Action(id))
+}
+
+/// Frozen most-recent order during a held Ctrl-Tab sequence; activations in
+/// the sequence must not reorder it. Release (or a non-cycle activation) ends it.
+#[derive(Default)]
+pub struct RecentCycle {
+    order: Vec<u64>,
+}
+
+impl RecentCycle {
+    pub fn step(&mut self, recent: &[u64], current: u64, step: i32) -> Option<u64> {
+        if self.order.is_empty() {
+            self.order = recent.to_vec();
+        }
+        self.order.retain(|id| recent.contains(id));
+        if self.order.is_empty() {
+            return None;
+        }
+        let index = self
+            .order
+            .iter()
+            .position(|id| *id == current)
+            .unwrap_or_default();
+        Some(
+            self.order
+                [(index as i64 + i64::from(step)).rem_euclid(self.order.len() as i64) as usize],
+        )
+    }
+
+    pub fn end(&mut self) {
+        self.order.clear();
+    }
+}
+
+/// Edit one definition from the trusted Settings page. `None` restores its
+/// defaults; an empty list disables it. Imports retain their original broader
+/// validation policy, while interactive edits explain conflicts rather than
+/// silently stealing a binding from another action.
+pub fn edit_override(
+    overrides: &mut ShortcutOverrides,
+    id: &str,
+    keys: Option<Vec<String>>,
+) -> Result<bool, String> {
+    if !SHORTCUTS.iter().any(|definition| definition.id == id) {
+        return Err("Unknown shortcut.".into());
+    }
+    let Some(keys) = keys else {
+        return Ok(overrides.remove(id).is_some());
+    };
+    if keys.len() > MAX_KEYS_PER_SHORTCUT || keys.iter().any(|key| !is_usable_combo(key)) {
+        return Err("Use Ctrl, Alt or a function key with this shortcut.".into());
+    }
+    for key in &keys {
+        if is_fixed_combo(key) {
+            return Err("This key is reserved for a tab or workspace position.".into());
+        }
+        if let Some(other) = shortcut_using(key, overrides, Some(id)) {
+            let label = SHORTCUTS
+                .iter()
+                .find(|definition| definition.id == other)
+                .unwrap()
+                .label;
+            return Err(format!(
+                "Already used by {label}. Change or disable that shortcut first."
+            ));
+        }
+    }
+    if overrides.get(id) == Some(&keys) {
+        return Ok(false);
+    }
+    overrides.insert(id.into(), keys);
+    Ok(true)
+}
+
+/// Only the browser-owned settings document can suspend native accelerators.
+/// Recording lives in a same-document URL marker, never in profile state.
+pub fn recording_address(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        url.scheme() == "sc"
+            && url.host_str() == Some("settings")
+            && url.path() == "/"
+            && url.port().is_none()
+            && url.username().is_empty()
+            && url.password().is_none()
+            && url
+                .fragment()
+                .and_then(|fragment| fragment.strip_prefix("keyboard/record/"))
+                .is_some_and(|id| SHORTCUTS.iter().any(|definition| definition.id == id))
+    })
+}

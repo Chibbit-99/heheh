@@ -27,6 +27,104 @@ use super::{
     refresh_profile_chrome, state,
 };
 
+pub(super) fn bookmark_all_tabs(window: &BrowserWindow) {
+    let (profile, pages) = {
+        let state = window.borrow();
+        (
+            state.profile.clone(),
+            state
+                .tabs
+                .iter()
+                .map(|tab| (tab.saved.url.clone(), tab.saved.title.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let name = format!("Tabs, {}", jiff::Zoned::now().strftime("%-d %b"));
+    let total = pages
+        .iter()
+        .filter(|(url, _)| is_web(url))
+        .map(|(url, _)| url)
+        .collect::<HashSet<_>>()
+        .len();
+    let mut notice = None;
+    if let Ok(mut profile) = profile.lock()
+        && !profile.is_private()
+    {
+        profile.update_bookmarks(|bookmarks| {
+            let added = bookmarks.bookmark_tabs(
+                pages
+                    .iter()
+                    .map(|(url, title)| (url.as_str(), title.as_str())),
+                &name,
+                now_ms(),
+            );
+            notice = Some(match added {
+                Some((id, added)) => {
+                    let name = bookmarks
+                        .groups()
+                        .into_iter()
+                        .find(|group| group.id == id)
+                        .map(|group| group.name)
+                        .unwrap_or(name);
+                    bookmark_all_notice(total, Some((&name, added)))
+                }
+                None => bookmark_all_notice(total, None),
+            });
+        });
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
+    let chrome = window.borrow().chrome.clone();
+    if let Some(notice) = notice
+        && let Some(chrome) = chrome
+    {
+        chrome.notice(&notice);
+    }
+}
+
+fn bookmark_all_notice(total: usize, added: Option<(&str, usize)>) -> String {
+    match added {
+        Some((name, added)) => {
+            let already = total.saturating_sub(added);
+            format!(
+                "Bookmarked {added} {} in “{name}”{}",
+                if added == 1 { "tab" } else { "tabs" },
+                if already > 0 {
+                    format!("; {already} already were")
+                } else {
+                    String::new()
+                }
+            )
+        }
+        None if total == 0 => "No web pages are open to bookmark".into(),
+        None => "Every open page was already bookmarked".into(),
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::bookmark_all_notice;
+    #[test]
+    fn bookmark_all_result_messages_match_original_zero_duplicate_and_added_cases() {
+        assert_eq!(
+            bookmark_all_notice(0, None),
+            "No web pages are open to bookmark"
+        );
+        assert_eq!(
+            bookmark_all_notice(3, None),
+            "Every open page was already bookmarked"
+        );
+        assert_eq!(
+            bookmark_all_notice(1, Some(("Tabs, 3 Dec", 1))),
+            "Bookmarked 1 tab in “Tabs, 3 Dec”"
+        );
+        assert_eq!(
+            bookmark_all_notice(5, Some(("Tabs, 3 Dec (2)", 2))),
+            "Bookmarked 2 tabs in “Tabs, 3 Dec (2)”; 3 already were"
+        );
+    }
+}
+
 const PAGE: &str = "sc://bookmarks/";
 type CheckCache = Vec<(String, Option<Vec<LinkCheck>>)>;
 static CHECKS: OnceLock<Mutex<CheckCache>> = OnceLock::new();
@@ -642,5 +740,118 @@ mod link_check_tests {
         assert!(gone.contains("action=remove"));
         assert!(!gone.contains("Uncertain"));
         checks().lock().unwrap().retain(|(key, _)| key != token);
+    }
+}
+
+/// Inline native folders and measured overflow use the exact same ordering as
+/// the bar/library. Menus retain an immutable snapshot until they are closed.
+pub(super) fn show_folder_menu(window: &BrowserWindow, folder: Option<u64>, skip: usize) {
+    let (id, native, chrome, profile) = {
+        let state = window.borrow();
+        (
+            state.id,
+            state.window.clone(),
+            state.chrome.clone(),
+            state.profile.clone(),
+        )
+    };
+    let (Some(native), Some(chrome)) = (native, chrome) else {
+        return;
+    };
+    let Ok(profile) = profile.lock() else { return };
+    let entries = profile.data.library.bookmarks.list();
+    let groups = profile.data.library.bookmarks.groups();
+    drop(profile);
+    if folder.is_some_and(|id| !groups.iter().any(|group| group.id == id)) {
+        return;
+    }
+    let mut builder = FolderMenu {
+        entries: &entries,
+        groups: &groups,
+        actions: Vec::new(),
+        seen: HashSet::new(),
+    };
+    // Build the model before installing the delegate's immutable action list.
+    // CEF models permit changing their delegate after creation only via a new
+    // model, so share the action list with the construction-time delegate.
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let Some(mut menu) = menu_model_create(Some(&mut FolderMenuEvents::new(id, actions.clone())))
+    else {
+        return;
+    };
+    builder.fill(&menu, folder, skip, 0);
+    menu.add_separator();
+    let page = if let Some(id) = folder {
+        make_url(PAGE, &[("folder", &id.to_string())])
+    } else {
+        PAGE.to_owned()
+    };
+    builder.actions.push(Command::Go(page));
+    menu.add_item(
+        builder.actions.len() as i32,
+        Some(&CefString::from("Open in bookmarks")),
+    );
+    *actions.borrow_mut() = builder.actions;
+    native.show_menu(
+        Some(&mut menu),
+        Some(&chrome.bookmark_menu_anchor(folder)),
+        MenuAnchorPosition::TOPLEFT,
+    );
+}
+
+struct FolderMenu<'a> {
+    entries: &'a [library::LibraryBookmark],
+    groups: &'a [library::BookmarkGroup],
+    actions: Vec<Command>,
+    seen: HashSet<u64>,
+}
+impl FolderMenu<'_> {
+    fn fill(&mut self, menu: &MenuModel, parent: Option<u64>, skip: usize, depth: usize) {
+        if depth > 32 || parent.is_some_and(|id| !self.seen.insert(id)) {
+            return;
+        }
+        for item in library::folder_items(self.entries, self.groups, parent)
+            .into_iter()
+            .skip(skip)
+        {
+            // Corrupt/cyclic imports and huge folders must not block Chromium.
+            // The complete hierarchy remains available via Open in bookmarks.
+            if self.actions.len() >= 1000 {
+                break;
+            }
+            match item {
+                library::FolderEntry::Bookmark(bookmark) => {
+                    self.actions.push(Command::Go(bookmark.url.clone()));
+                    let title = if bookmark.title.is_empty() {
+                        &bookmark.url
+                    } else {
+                        &bookmark.title
+                    };
+                    menu.add_item(
+                        self.actions.len() as i32,
+                        Some(&CefString::from(title.as_str())),
+                    );
+                }
+                library::FolderEntry::Group(group) => {
+                    self.actions.push(Command::None);
+                    if let Some(submenu) = menu.add_sub_menu(
+                        self.actions.len() as i32,
+                        Some(&CefString::from(group.name.as_str())),
+                    ) {
+                        self.fill(&submenu, Some(group.id), 0, depth + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+wrap_menu_model_delegate! {
+    struct FolderMenuEvents { window: WindowId, actions: Rc<RefCell<Vec<Command>>> }
+    impl MenuModelDelegate {
+        fn execute_command(&self, _model: Option<&mut MenuModel>, command: i32, _flags: EventFlags) {
+            if let Some(action) = self.actions.borrow().get(command.saturating_sub(1) as usize).cloned() {
+                enqueue(self.window, action);
+            }
+        }
     }
 }

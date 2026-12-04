@@ -68,13 +68,26 @@ impl Downloads {
         self.0.retain(|item| item.id != id);
     }
 
-    pub fn clear_finished(&mut self) {
+    pub fn clear_finished(&mut self) -> usize {
+        let before = self.0.len();
         self.0.retain(|item| !item.state.finished());
+        before - self.0.len()
     }
 
-    pub fn clear_finished_since(&mut self, since: u64) {
-        self.0
-            .retain(|item| !item.state.finished() || item.started_at < since);
+    pub(crate) fn finished_ids_since(&self, since: u64) -> std::collections::BTreeSet<String> {
+        // The original range operation iterates list(), including its 500-row
+        // bound. Clear finished (without a range) deliberately has no bound.
+        self.list()
+            .into_iter()
+            .filter(|item| item.state.finished() && item.started_at >= since)
+            .map(|item| item.id.clone())
+            .collect()
+    }
+
+    pub fn clear_finished_since(&mut self, since: u64) -> usize {
+        let ids = self.finished_ids_since(since);
+        self.0.retain(|item| !ids.contains(&item.id));
+        ids.len()
     }
 }
 

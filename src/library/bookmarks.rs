@@ -65,6 +65,29 @@ pub fn bar_items<'a>(
     folder_items(bookmarks, groups, None)
 }
 
+/// Largest prefix that fits the measured native controls. Reserve an overflow
+/// control only when needed; never silently drop bookmarks at a fixed count.
+pub fn visible_bar_items(widths: &[usize], available: usize, gap: usize, overflow: usize) -> usize {
+    let total = widths
+        .iter()
+        .fold(0usize, |total, width| total.saturating_add(*width))
+        .saturating_add(gap.saturating_mul(widths.len().saturating_sub(1)));
+    if total <= available {
+        return widths.len();
+    }
+    let mut used = overflow;
+    let mut visible = 0;
+    for &width in widths {
+        let next = used.saturating_add(gap).saturating_add(width);
+        if next > available {
+            break;
+        }
+        used = next;
+        visible += 1;
+    }
+    visible
+}
+
 pub fn folder_tree(groups: &[BookmarkGroup]) -> Vec<(&BookmarkGroup, usize, String)> {
     let mut by_parent = HashMap::<Option<u64>, Vec<&BookmarkGroup>>::new();
     for group in groups {
@@ -144,6 +167,14 @@ fn host_of(address: &str) -> String {
 }
 
 impl Bookmarks {
+    pub(crate) fn from_records(entries: Vec<LibraryBookmark>, groups: Vec<BookmarkGroup>) -> Self {
+        Self {
+            entries,
+            groups,
+            ..Self::default()
+        }
+    }
+
     fn last_id(&self) -> u64 {
         self.entries
             .iter()
@@ -329,6 +360,50 @@ impl Bookmarks {
         } else {
             self.insert(url, title, now);
         }
+    }
+
+    /// Bookmark the distinct open web pages without moving existing bookmarks.
+    /// Duplicate URLs retain their first position and latest title, as Map did.
+    /// No empty folder is created when every page is already saved.
+    pub fn bookmark_tabs<'a>(
+        &mut self,
+        pages: impl IntoIterator<Item = (&'a str, &'a str)>,
+        folder_name: &str,
+        now: u64,
+    ) -> Option<(u64, usize)> {
+        let mut pages_by_url = Vec::<(&str, &str)>::new();
+        let mut indices = HashMap::new();
+        for (url, title) in pages {
+            if !crate::navigation::is_web(url) {
+                continue;
+            }
+            let title = if title.is_empty() { url } else { title };
+            if let Some(&index) = indices.get(url) {
+                pages_by_url[index] = (url, title);
+            } else {
+                indices.insert(url, pages_by_url.len());
+                pages_by_url.push((url, title));
+            }
+        }
+        let before: HashSet<_> = self.entries.iter().map(|entry| entry.url.clone()).collect();
+        let added = self.import_many(pages_by_url, now);
+        if added == 0 {
+            return None;
+        }
+        let mut name = folder_name.to_owned();
+        for suffix in 2.. {
+            if !self.groups.iter().any(|group| group.name == name) {
+                break;
+            }
+            name = format!("{folder_name} ({suffix})");
+        }
+        let group = self.add_group(&name, None)?;
+        for entry in &mut self.entries {
+            if !before.contains(&entry.url) {
+                entry.group_id = Some(group);
+            }
+        }
+        Some((group, added))
     }
 
     pub fn import_many<'a>(

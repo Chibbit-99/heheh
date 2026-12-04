@@ -274,6 +274,9 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
 
 /// The page under its heading. `downloads` are oldest first, as the profile keeps them.
 pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> String {
+    let mut downloads = downloads.iter().rev().collect::<Vec<_>>();
+    downloads.sort_by_key(|download| std::cmp::Reverse(download.started_at()));
+    downloads.truncate(500);
     if downloads.is_empty() {
         return empty_state(
             "download",
@@ -301,7 +304,7 @@ pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> Str
         }
     );
     let mut output = format!(
-        r##"<div class="flex items-center justify-between gap-2"{poll}><span class="px-1 text-xs text-text-faint">{count}</span><span class="flex items-center gap-1"><a href="sc://settings/#browsing" class="{ghost}">Folders and rules</a><button type="button" data-href="sc://downloads/change?action=clear" class="{secondary}"{disabled}>Clear finished</button></span></div><ul aria-label="Downloads" class="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">"##,
+        r##"<div class="flex items-center justify-between gap-2"{poll}><span class="px-1 text-xs text-text-faint">{count}</span><span class="flex items-center gap-1"><a href="sc://settings/#browsing" class="{ghost}">Folders and rules</a><button type="button" data-href="sc://downloads/change?action=clear" accesskey="c" class="{secondary}"{disabled}>Clear finished</button></span></div><ul aria-label="Downloads" class="flex flex-col divide-y divide-border rounded-lg border border-border bg-surface">"##,
         poll = if running > 0 && renaming.is_none() {
             format!(r#" data-poll="{POLL_MS}""#)
         } else {
@@ -315,7 +318,7 @@ pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> Str
             ""
         },
     );
-    for download in downloads.iter().rev() {
+    for download in downloads {
         row(&mut output, download, renaming, error);
     }
     output.push_str("</ul>");
@@ -329,6 +332,7 @@ mod tests {
     fn download(id: u32, name: &str, status: DownloadStatus) -> Download {
         Download {
             id,
+            repository_id: None,
             url: "https://example.com/file".into(),
             name: name.into(),
             path: format!("/tmp/{name}"),
@@ -336,6 +340,7 @@ mod tests {
             total: Some(36),
             status,
             changed_ms: 0,
+            started_ms: 0,
             speed: None,
             open_when_done: false,
         }

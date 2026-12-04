@@ -1,6 +1,8 @@
 mod bookmarks;
 mod bookmarks_html;
 mod browser_import;
+mod chats;
+pub mod database;
 mod downloads;
 mod highlights;
 mod history;
@@ -11,6 +13,7 @@ pub use crate::reading_list::*;
 pub use bookmarks::*;
 pub use bookmarks_html::*;
 pub use browser_import::*;
+pub use chats::*;
 pub use downloads::*;
 pub use highlights::*;
 pub use history::*;

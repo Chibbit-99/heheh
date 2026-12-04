@@ -133,3 +133,107 @@ pub fn notification_label(notification: &SiteNotification, now_ms: u64) -> Strin
     let held = if notification.held { ", held" } else { "" };
     format!("{} · {short} ({when}{held})", notification.site)
 }
+
+/// Match the original preload's deliberately narrow secure-origin gate.
+/// LAN/private HTTP addresses are not secure notification contexts.
+pub fn secure_notification_address(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        url.scheme() == "https"
+            || (url.scheme() == "http"
+                && matches!(url.host_str(), Some("localhost" | "127.0.0.1" | "[::1]")))
+    })
+}
+
+/// Only an exact, already-granted secure origin may contribute inbox entries.
+/// Frame URLs come from CEF, never from the message payload.
+pub fn permitted_notification_source(
+    address: &str,
+    permissions: &super::permissions::PermissionStore,
+) -> bool {
+    secure_notification_address(address)
+        && web_origin(address)
+            .is_some_and(|origin| permissions.get(&origin, "notifications") == Some(true))
+}
+
+/// A profile's memory-only inbox. Window-local tab numbers are never used as
+/// global identities: entries carry bounded source tokens resolved at activation.
+#[derive(Default)]
+pub struct NotificationInbox {
+    entries: SiteNotifications,
+    sources: BTreeMap<u64, (u64, u64)>,
+    next_source: u64,
+}
+
+impl NotificationInbox {
+    pub fn record(
+        &mut self,
+        target: (u64, u64),
+        address: &str,
+        title: &str,
+        body: &str,
+        held: bool,
+        now: u64,
+    ) {
+        let source = self
+            .sources
+            .iter()
+            .find(|(_, source_target)| **source_target == target)
+            .map(|(&token, _)| token);
+        let source = match source {
+            Some(source) => source,
+            None => {
+                let Some(next) = self.next_source.checked_add(1) else {
+                    return;
+                };
+                self.next_source = next;
+                self.sources.insert(next, target);
+                next
+            }
+        };
+        self.entries
+            .record(address, title, body, Some(source), held, now);
+        self.sources
+            .retain(|token, _| self.entries.all().any(|entry| entry.tab_id == Some(*token)));
+    }
+
+    pub fn all(&self) -> impl Iterator<Item = &SiteNotification> {
+        self.entries.all()
+    }
+    pub fn unread(&self) -> usize {
+        self.entries.unread()
+    }
+    pub fn mark_read(&mut self) {
+        self.entries.mark_read();
+    }
+    pub fn clear(&mut self) {
+        self.entries.clear();
+        self.sources.clear();
+    }
+    pub fn target(&self, notification: u64) -> Option<(u64, u64)> {
+        self.entries
+            .all()
+            .find(|entry| entry.id == notification)?
+            .tab_id
+            .and_then(|source| self.sources.get(&source).copied())
+    }
+    pub fn forget_tab(&mut self, window: u64, tab: u64) {
+        self.sources.retain(|&source, target| {
+            if *target == (window, tab) {
+                self.entries.forget_tab(source);
+                false
+            } else {
+                true
+            }
+        });
+    }
+    pub fn forget_window(&mut self, window: u64) {
+        self.sources.retain(|&source, target| {
+            if target.0 == window {
+                self.entries.forget_tab(source);
+                false
+            } else {
+                true
+            }
+        });
+    }
+}

@@ -14,8 +14,7 @@ use crate::sidebar_sites::{MAX_SIDEBAR_SITES, SidebarSite};
 const MAX_HISTORY: usize = 10_000;
 const MAX_TABS: usize = 200;
 
-#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
-#[serde(default)]
+#[derive(Clone, Debug, Serialize, PartialEq, Eq)]
 pub struct Settings {
     pub search_template: String,
     pub address_autofill: bool,
@@ -25,6 +24,9 @@ pub struct Settings {
     pub sidebar_sites: Vec<SidebarSite>,
     pub bookmarks_bar: bool,
     pub restore_session: bool,
+    pub crash_reports: bool,
+    pub usage_stats: bool,
+    pub hold_notifications: bool,
     pub strip_tracking: bool,
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
@@ -34,10 +36,130 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Where Home and Alt Home go; empty for the new tab page.
     pub home_page: String,
-    /// The tab sidebar's width, as the original's `sidebarWidth`, dragged by its edge.
+    pub shortcut_overrides: crate::tab_tools::shortcuts::ShortcutOverrides,
+    pub recent_tab_order: bool,
     pub sidebar_width: i32,
-    /// The open sidebar site's width, as the original's `sidebarSiteWidth`.
     pub sidebar_site_width: i32,
+}
+
+// Preferences are untrusted persisted input, not a reason to discard an entire
+// profile. As sanitizeSettings did, retain independently valid keys and use
+// the browser's actual default (not T::default()) for malformed values.
+impl<'de> Deserialize<'de> for Settings {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        let raw = serde_json::Value::deserialize(deserializer)?;
+        let mut settings = Self::default();
+        macro_rules! read {
+            ($($field:ident),* $(,)?) => { $(
+                if let Some(value) = raw.get(stringify!($field))
+                    && let Ok(value) = serde_json::from_value(value.clone())
+                { settings.$field = value; }
+            )* };
+        }
+        read!(
+            search_template,
+            address_autofill,
+            theme,
+            vertical_tabs,
+            sidebar_collapsed,
+            bookmarks_bar,
+            restore_session,
+            crash_reports,
+            usage_stats,
+            hold_notifications,
+            strip_tracking,
+            global_privacy_control,
+            site_appearance,
+            open_startup_pages,
+            home_page,
+            shortcut_overrides,
+            recent_tab_order,
+            sidebar_width,
+            sidebar_site_width
+        );
+        if let Some(privacy) = raw.get("privacy").filter(|value| value.is_object()) {
+            // Nested defaults must come from Settings too: PrivacySettings's
+            // generic default has https_only=false, unlike the browser default.
+            read_preference(privacy, "https_only", &mut settings.privacy.https_only);
+            read_preference(
+                privacy,
+                "tracking_protection",
+                &mut settings.privacy.tracking_protection,
+            );
+            read_preference(privacy, "off_hosts", &mut settings.privacy.off_hosts);
+            read_preference(privacy, "site_content", &mut settings.privacy.site_content);
+            if let Some(blocker) = privacy.get("blocker").filter(|value| value.is_object()) {
+                let target = &mut settings.privacy.blocker;
+                read_preference(blocker, "enabled", &mut target.enabled);
+                read_preference(blocker, "rules", &mut target.rules);
+                read_preference(blocker, "messages", &mut target.messages);
+                read_preference(blocker, "categories", &mut target.categories);
+                read_preference(blocker, "categoryMode", &mut target.category_mode);
+                read_preference(blocker, "allowlist", &mut target.allowlist);
+            }
+        }
+        if let Some(pages) = raw
+            .get("startup_pages")
+            .and_then(serde_json::Value::as_array)
+        {
+            settings.startup_pages = pages
+                .iter()
+                .filter_map(serde_json::Value::as_str)
+                .map(str::to_owned)
+                .collect();
+        }
+        if let Some(sites) = raw
+            .get("sidebar_sites")
+            .and_then(serde_json::Value::as_array)
+        {
+            settings.sidebar_sites = sites
+                .iter()
+                .filter_map(|value| serde_json::from_value(value.clone()).ok())
+                .collect();
+        }
+        Ok(settings)
+    }
+}
+
+fn read_preference<T: serde::de::DeserializeOwned>(
+    raw: &serde_json::Value,
+    key: &str,
+    target: &mut T,
+) {
+    if let Some(value) = raw.get(key)
+        && let Ok(value) = serde_json::from_value(value.clone())
+    {
+        *target = value;
+    }
+}
+
+impl Settings {
+    fn tracked_values(&self) -> std::collections::BTreeMap<String, serde_json::Value> {
+        use serde_json::json;
+        let appearance = json!(self.site_appearance);
+        let values = json!({
+            "searchEngine": self.search_template, "addressAutofill": self.address_autofill,
+            "theme": self.theme, "tabLayout": if self.vertical_tabs { "vertical" } else { "horizontal" },
+            "sidebarWidth": self.sidebar_width, "sidebarSiteWidth": self.sidebar_site_width,
+            "verticalTabsCollapsed": self.sidebar_collapsed, "sidebarSites": self.sidebar_sites,
+            "bookmarksBar": self.bookmarks_bar,
+            "startup": if self.restore_session { "restore" } else if self.open_startup_pages { "pages" } else { "new-tab" },
+            "startupPages": self.startup_pages, "homePage": self.home_page,
+            "crashReports": self.crash_reports, "usageStats": self.usage_stats,
+            "notificationQuiet": if self.hold_notifications { "always" } else { "never" },
+            "cleanLinks": self.strip_tracking, "httpsOnly": self.privacy.https_only,
+            "globalPrivacyControl": self.global_privacy_control,
+            "shortcutOverrides": self.shortcut_overrides,
+            "tabCycleOrder": if self.recent_tab_order { "recent" } else { "strip" },
+            "siteCss": appearance["css"], "hiddenElements": appearance["hidden"],
+        });
+        values
+            .as_object()
+            .expect("settings object")
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
 }
 
 impl Default for Settings {
@@ -51,6 +173,9 @@ impl Default for Settings {
             sidebar_sites: Vec::new(),
             bookmarks_bar: true,
             restore_session: true,
+            crash_reports: false,
+            usage_stats: false,
+            hold_notifications: false,
             strip_tracking: true,
             privacy: crate::privacy::PrivacySettings {
                 https_only: true,
@@ -61,6 +186,8 @@ impl Default for Settings {
             open_startup_pages: false,
             startup_pages: Vec::new(),
             home_page: String::new(),
+            shortcut_overrides: Default::default(),
+            recent_tab_order: false,
             sidebar_width: 240,
             sidebar_site_width: 400,
         }
@@ -84,6 +211,9 @@ pub struct Visit {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Download {
     pub id: u32,
+    /// Preserve a legacy repository's string ID through native actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_id: Option<String>,
     pub url: String,
     pub name: String,
     pub path: String,
@@ -92,11 +222,72 @@ pub struct Download {
     pub status: DownloadStatus,
     #[serde(default)]
     pub changed_ms: u64,
+    /// Stable first-observed start time. Older profiles fall back to changed_ms.
+    #[serde(default)]
+    pub started_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<u64>,
     /// Opens the file once it finishes, as asked from sc://downloads.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open_when_done: bool,
+}
+
+impl Download {
+    /// CEF base::Time counts microseconds since 1601, unlike our Unix milliseconds.
+    /// An unset/invalid engine value falls back to the first observed update.
+    pub fn start_from_chromium(microseconds: i64, observed_ms: u64) -> u64 {
+        microseconds
+            .checked_sub(11_644_473_600_000_000)
+            .and_then(|time| u64::try_from(time / 1_000).ok())
+            .filter(|time| *time > 0)
+            .unwrap_or(observed_ms)
+    }
+
+    pub fn repository_record(&self) -> crate::library::DownloadInfo {
+        use crate::library::{DownloadInfo, DownloadState};
+        DownloadInfo {
+            id: self
+                .repository_id
+                .clone()
+                .unwrap_or_else(|| format!("native:{}", self.id)),
+            url: self.url.clone(),
+            filename: self.name.clone(),
+            path: self.path.clone(),
+            received_bytes: self.received,
+            total_bytes: self.total.unwrap_or_default(),
+            state: match self.status {
+                DownloadStatus::Running => DownloadState::Progressing,
+                DownloadStatus::Paused => DownloadState::Paused,
+                DownloadStatus::Complete => DownloadState::Completed,
+                DownloadStatus::Cancelled => DownloadState::Cancelled,
+                DownloadStatus::Interrupted => DownloadState::Interrupted,
+            },
+            started_at: self.started_at(),
+            speed: self.speed,
+            open_when_done: self.open_when_done,
+        }
+    }
+
+    pub fn started_at(&self) -> u64 {
+        if self.started_ms == 0 {
+            self.changed_ms
+        } else {
+            self.started_ms
+        }
+    }
+
+    /// Apply a CEF progress event without moving the start time or losing the
+    /// user's open-on-completion choice. Returns whether to open the file now.
+    pub fn update(&mut self, mut next: Self) -> bool {
+        let open_now = self.status != next.status
+            && self.open_when_done
+            && next.status == DownloadStatus::Complete;
+        next.repository_id.clone_from(&self.repository_id);
+        next.started_ms = self.started_at();
+        next.open_when_done = self.open_when_done && next.status.active();
+        *self = next;
+        open_now
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -136,6 +327,42 @@ impl Default for SavedTab {
     }
 }
 
+/// Normal (unmaximized) window geometry in device-independent screen pixels.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl WindowBounds {
+    /// Keep restored windows on a connected monitor, including monitors with
+    /// negative origins. Use wide arithmetic for untrusted saved coordinates.
+    pub fn fit_to(self, area: Self) -> Self {
+        let width = self
+            .width
+            .clamp(540.min(area.width.max(1)), area.width.max(1));
+        let height = self
+            .height
+            .clamp(360.min(area.height.max(1)), area.height.max(1));
+        let x = i64::from(self.x).clamp(
+            i64::from(area.x),
+            i64::from(area.x) + i64::from(area.width.max(1) - width),
+        );
+        let y = i64::from(self.y).clamp(
+            i64::from(area.y),
+            i64::from(area.y) + i64::from(area.height.max(1) - height),
+        );
+        Self {
+            x: x.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            y: y.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            width,
+            height,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Session {
@@ -143,6 +370,22 @@ pub struct Session {
     pub active: usize,
     pub split: Option<[usize; 2]>,
     pub size: Option<[i32; 2]>,
+    pub bounds: Option<WindowBounds>,
+    pub maximized: bool,
+    pub split_ratio: Option<f64>,
+}
+
+impl Session {
+    /// Window placement is independent of whether open tabs are restored.
+    pub fn window_only(&self) -> Self {
+        Self {
+            size: self.size,
+            bounds: self.bounds,
+            maximized: self.maximized,
+            split_ratio: self.split_ratio,
+            ..Self::default()
+        }
+    }
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -171,6 +414,7 @@ pub struct Data {
     pub windows: Vec<Session>,
     pub workspaces: Vec<Workspace>,
     pub tab_utilities: crate::tab_tools::state::TabUtilities,
+    pub reporter: crate::reports::diagnostics::Reporter,
 }
 
 impl Default for Data {
@@ -184,6 +428,7 @@ impl Default for Data {
             windows: Vec::new(),
             workspaces: vec![Workspace::default()],
             tab_utilities: Default::default(),
+            reporter: Default::default(),
         }
     }
 }
@@ -194,6 +439,7 @@ pub struct Profile {
     directory: Option<PathBuf>,
     _lease: Option<File>,
     dirty: bool,
+    settings_snapshot: Settings,
 }
 
 impl Profile {
@@ -206,13 +452,28 @@ impl Profile {
             .write(true)
             .open(directory.join(".lock"))?;
         lease.try_lock()?;
+        let mut imported = false;
         let mut data: Data = match File::open(directory.join("profile.json")) {
             Ok(file) => serde_json::from_reader(BufReader::new(file))?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Data::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if directory.join("browser.db").try_exists()? {
+                    let legacy =
+                        crate::library::database::read_legacy(&directory.join("browser.db"))
+                            .map_err(io::Error::other)?;
+                    imported = true;
+                    legacy
+                } else {
+                    Data::default()
+                }
+            }
             Err(error) => return Err(error),
         };
         data.validate();
+        if imported {
+            write_atomic(&directory, &data)?;
+        }
         Ok(Self {
+            settings_snapshot: data.settings.clone(),
             data,
             reader_articles: Default::default(),
             directory: Some(directory),
@@ -222,12 +483,16 @@ impl Profile {
     }
 
     pub fn private(seed: &Data) -> Self {
+        let settings = Settings {
+            theme: Theme::Dark,
+            crash_reports: false,
+            usage_stats: false,
+            ..seed.settings.clone()
+        };
         Self {
+            settings_snapshot: settings.clone(),
             data: Data {
-                settings: Settings {
-                    theme: Theme::Dark,
-                    ..seed.settings.clone()
-                },
+                settings,
                 bookmarks: seed.bookmarks.clone(),
                 library: crate::library::LibraryData {
                     bookmarks: seed.library.bookmarks.clone(),
@@ -240,6 +505,10 @@ impl Profile {
             _lease: None,
             dirty: false,
         }
+    }
+
+    pub fn directory(&self) -> Option<&Path> {
+        self.directory.as_deref()
     }
 
     pub fn is_private(&self) -> bool {
@@ -404,7 +673,51 @@ impl Profile {
     }
 
     pub fn changed(&mut self) {
+        self.record_settings_changes_at(now_ms());
         self.dirty = true;
+    }
+
+    /// Original settings:changed-at semantics: accepted changes only, including
+    /// resets, with one timestamp for all keys in a patch. Startup validation
+    /// and unrelated history/session writes must not appear as user changes.
+    pub fn record_settings_changes_at(&mut self, now: u64) {
+        if self.settings_snapshot == self.data.settings {
+            return;
+        }
+        let before = self.settings_snapshot.tracked_values();
+        let after = self.data.settings.tracked_values();
+        let mut saved = self.settings_changed_at();
+        for (key, value) in after {
+            if before.get(&key) != Some(&value) {
+                saved.insert(key, now as f64);
+            }
+        }
+        self.data
+            .library
+            .values
+            .set("settings:changed-at", serde_json::json!(saved));
+        self.settings_snapshot = self.data.settings.clone();
+        self.dirty = true;
+    }
+
+    pub fn settings_changed_at(&self) -> std::collections::BTreeMap<String, f64> {
+        self.data
+            .library
+            .values
+            .get("settings:changed-at")
+            .and_then(serde_json::Value::as_object)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        value
+                            .as_f64()
+                            .filter(|at| at.is_finite())
+                            .map(|at| (key.clone(), at))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn flush(&mut self) -> io::Result<()> {
@@ -419,6 +732,70 @@ impl Profile {
 }
 
 impl Data {
+    /// All CEF updates go through this path so the portable repository and the
+    /// native downloads page describe the same transfer, also after a restart.
+    /// Returns (status changed/new, open the completed file now).
+    pub fn update_download(&mut self, record: Download) -> (bool, bool) {
+        let (fresh, open_now, entry) =
+            if let Some(previous) = self.downloads.iter_mut().find(|item| item.id == record.id) {
+                let fresh = previous.status != record.status;
+                let open_now = previous.update(record);
+                (fresh, open_now, previous.repository_record())
+            } else {
+                let entry = record.repository_record();
+                self.downloads.push(record);
+                (true, false, entry)
+            };
+        self.library.downloads.save(entry);
+        (fresh, open_now)
+    }
+
+    pub fn sync_download(&mut self, id: u32) {
+        if let Some(record) = self.downloads.iter().find(|item| item.id == id) {
+            self.library.downloads.save(record.repository_record());
+        }
+    }
+
+    pub fn remove_download(&mut self, id: u32) -> bool {
+        let Some(index) = self
+            .downloads
+            .iter()
+            .position(|item| item.id == id && !item.status.active())
+        else {
+            return false;
+        };
+        let record = self.downloads.remove(index);
+        self.library
+            .downloads
+            .remove(&record.repository_record().id);
+        true
+    }
+
+    fn hydrate_download_repository(&mut self) {
+        // Hydrate first, including profiles written before repository mirroring.
+        for item in &self.downloads {
+            self.library.downloads.save(item.repository_record());
+        }
+    }
+
+    /// Forget all finished records, including rows outside the visible 500.
+    /// Never removes the downloaded files.
+    pub fn clear_finished_downloads(&mut self) -> usize {
+        self.hydrate_download_repository();
+        self.downloads.retain(|item| item.status.active());
+        self.library.downloads.clear_finished()
+    }
+
+    /// Original date-range semantics operate on the newest 500 records.
+    pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
+        self.hydrate_download_repository();
+        let ids = self.library.downloads.finished_ids_since(since);
+        self.downloads
+            .retain(|item| !ids.contains(&item.repository_record().id));
+        // Repository-only records count too, so callers persist their removal.
+        self.library.downloads.clear_finished_since(since)
+    }
+
     fn hydrate_bookmarks(&mut self) {
         self.library.bookmarks.import_many(
             self.bookmarks
@@ -442,6 +819,11 @@ impl Data {
     }
 
     fn validate(&mut self) {
+        self.settings.sidebar_width = self.settings.sidebar_width.clamp(180, 480);
+        self.settings.sidebar_site_width = self.settings.sidebar_site_width.clamp(300, 720);
+        if !crate::tab_tools::shortcuts::valid_overrides(&self.settings.shortcut_overrides) {
+            self.settings.shortcut_overrides.clear();
+        }
         let mut seen_sites = std::collections::HashSet::new();
         self.settings
             .sidebar_sites
@@ -470,9 +852,17 @@ impl Data {
         self.history.retain(|visit| is_web(&visit.url));
         self.history.truncate(MAX_HISTORY);
         for download in &mut self.downloads {
+            // Preserve the best available start estimate when migrating profiles
+            // written before the stable timestamp existed.
+            download.started_ms = download.started_at();
+            download.speed = None;
+            download.open_when_done = false;
             if download.status.active() {
                 download.status = DownloadStatus::Interrupted;
             }
+        }
+        for item in &self.downloads {
+            self.library.downloads.save(item.repository_record());
         }
         self.library.downloads.mark_interrupted();
         let mut ids = std::collections::HashSet::new();
@@ -482,6 +872,16 @@ impl Data {
             self.workspaces.insert(0, Workspace::default());
         }
         for session in &mut self.windows {
+            session.bounds = session
+                .bounds
+                .filter(|bounds| bounds.width > 0 && bounds.height > 0);
+            session.size = session
+                .size
+                .filter(|[width, height]| *width > 0 && *height > 0);
+            session.split_ratio = session
+                .split_ratio
+                .filter(|ratio| ratio.is_finite())
+                .map(|ratio| ratio.clamp(0.2, 0.8));
             session.tabs.truncate(MAX_TABS);
             for tab in &mut session.tabs {
                 if !openable(&tab.url) {

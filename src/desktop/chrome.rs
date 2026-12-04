@@ -36,6 +36,11 @@ pub struct Chrome {
     pub address: Textfield,
     pub find: Textfield,
     find_bar: Panel,
+    permission_bar: Panel,
+    notice_bar: Panel,
+    notice_text: LabelButton,
+    notice_generation: Cell<u64>,
+    permission_id: Cell<Option<u64>>,
     find_count: LabelButton,
     match_case: LabelButton,
     previous_match: LabelButton,
@@ -53,6 +58,7 @@ pub struct Chrome {
     split_slot: Panel,
     split_bar: RefCell<Option<SidebarView>>,
     bookmarks: Panel,
+    bookmark_groups: RefCell<Vec<(u64, LabelButton)>>,
     suggestions: Panel,
     suggestion_overlay: RefCell<Option<OverlayController>>,
     back: LabelButton,
@@ -201,12 +207,27 @@ impl Chrome {
         }
         find_bar.set_visible(0);
 
+        let (notice_bar, _) = panel(true, 6, 6);
+        let notice_text = button(id, "", "Browser message", Command::None);
+        notice_text.set_focusable(0);
+        add(&notice_bar, View::from(&notice_text));
+        notice_bar.set_visible(0);
+        let (permission_bar, _) = panel(true, 6, 6);
+        permission_bar.set_visible(0);
         add(&body, View::from(&side));
         add(&body, View::from(&page_area));
         add(&body, View::from(&sidebar_sites.panel));
         add(&body, View::from(&sidebar_sites.rail));
         flex(&body_layout, View::from(&page_area), 1);
-        for child in [&top, &toolbar, &bookmarks, &find_bar, &body] {
+        for child in [
+            &top,
+            &toolbar,
+            &permission_bar,
+            &notice_bar,
+            &bookmarks,
+            &find_bar,
+            &body,
+        ] {
             add(&root, View::from(child));
         }
         flex(&layout, View::from(&body), 1);
@@ -219,6 +240,11 @@ impl Chrome {
             address,
             find,
             find_bar,
+            permission_bar,
+            notice_bar,
+            notice_text,
+            notice_generation: Cell::new(0),
+            permission_id: Cell::new(None),
             find_count,
             match_case,
             previous_match,
@@ -235,6 +261,7 @@ impl Chrome {
             split_slot,
             split_bar: RefCell::new(None),
             bookmarks,
+            bookmark_groups: RefCell::new(Vec::new()),
             suggestions,
             suggestion_overlay: RefCell::new(None),
             back,
@@ -244,7 +271,40 @@ impl Chrome {
         }
     }
 
+    /// Native text only: page markup cannot select or replace this message.
+    pub(super) fn notice(self: &std::rc::Rc<Self>, text: &str) {
+        let generation = self.notice_generation.get().wrapping_add(1);
+        self.notice_generation.set(generation);
+        self.notice_text.set_text(Some(&CefString::from(text)));
+        self.notice_text
+            .set_accessible_name(Some(&CefString::from(text)));
+        self.notice_bar.set_visible(1);
+        self.root.layout();
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            eprintln!("SCB_NOTICE {text}");
+        }
+        post_delayed_task(
+            ThreadId::UI,
+            Some(&mut HideNotice::new(
+                std::rc::Rc::downgrade(self),
+                generation,
+            )),
+            6000,
+        );
+    }
+
+    // CEF discards custom colors before its theme callback, even when dark
+    // mode itself did not change. Reapply without recursively notifying CEF.
+    pub fn reset_theme(&self, window: &Window, dark: bool) {
+        self.dark.set(None);
+        self.paint_theme(window, dark, false);
+    }
+
     pub fn apply_theme(&self, window: &Window, dark: bool) {
+        self.paint_theme(window, dark, true);
+    }
+
+    fn paint_theme(&self, window: &Window, dark: bool, notify: bool) {
         if self.dark.replace(Some(dark)) == Some(dark) {
             return;
         }
@@ -268,7 +328,9 @@ impl Chrome {
         ] {
             window.set_theme_color(id as i32, value);
         }
-        window.theme_changed();
+        if notify {
+            window.theme_changed();
+        }
         self.sidebar_sites.theme(dark);
         for panel in [
             &self.root,
@@ -278,6 +340,7 @@ impl Chrome {
             &self.bookmarks,
             &self.suggestions,
             &self.find_bar,
+            &self.notice_bar,
             &self.page_area,
         ] {
             panel.set_background_color(colors.background);
@@ -463,36 +526,89 @@ impl Chrome {
         settings: &Settings,
         entries: &[LibraryBookmark],
         groups: &[BookmarkGroup],
+        available: i32,
     ) {
         let items = bar_items(entries, groups);
         self.bookmarks
             .set_visible(i32::from(settings.bookmarks_bar && !items.is_empty()));
         self.bookmarks.remove_all_child_views();
+        self.bookmark_groups.borrow_mut().clear();
         if settings.bookmarks_bar {
-            for item in items.into_iter().take(8) {
-                let control = match item {
-                    FolderEntry::Bookmark(bookmark) => {
-                        let title = if bookmark.title.is_empty() {
-                            &bookmark.url
-                        } else {
-                            &bookmark.title
-                        };
-                        button(
+            let controls = items
+                .into_iter()
+                .map(|item| {
+                    let control = match item {
+                        FolderEntry::Bookmark(bookmark) => {
+                            let title = if bookmark.title.is_empty() {
+                                &bookmark.url
+                            } else {
+                                &bookmark.title
+                            };
+                            button(
+                                id,
+                                &truncate(title, 18),
+                                &bookmark.url,
+                                Command::Go(bookmark.url.clone()),
+                            )
+                        }
+                        FolderEntry::Group(group) => button(
                             id,
-                            &truncate(title, 18),
-                            &bookmark.url,
-                            Command::Go(bookmark.url.clone()),
-                        )
-                    }
-                    FolderEntry::Group(group) => {
-                        let title = format!("▸ {}", truncate(&group.name, 16));
-                        button(id, &title, &group.name, Command::BookmarkFolder(group.id))
-                    }
-                };
-                add(&self.bookmarks, View::from(&control));
+                            &format!("▸ {}", truncate(&group.name, 16)),
+                            &group.name,
+                            Command::BookmarkFolder(group.id),
+                        ),
+                    };
+                    (item, control)
+                })
+                .collect::<Vec<_>>();
+            let widths = controls
+                .iter()
+                .map(|(_, control)| control.preferred_size().width.max(0) as usize)
+                .collect::<Vec<_>>();
+            let overflow = button(id, "»", "More bookmarks", Command::None);
+            let visible = scterra::library::visible_bar_items(
+                &widths,
+                available.saturating_sub(12).max(0) as usize,
+                4,
+                overflow.preferred_size().width.max(0) as usize,
+            );
+            for (item, control) in controls.iter().take(visible) {
+                add(&self.bookmarks, View::from(control));
+                if let FolderEntry::Group(group) = item {
+                    self.bookmark_groups
+                        .borrow_mut()
+                        .push((group.id, control.clone()));
+                }
+            }
+            if visible < controls.len() {
+                add(
+                    &self.bookmarks,
+                    View::from(&button(
+                        id,
+                        "»",
+                        "More bookmarks",
+                        Command::BookmarkOverflow(visible),
+                    )),
+                );
             }
         }
         self.root.layout();
+    }
+
+    pub(super) fn bookmark_menu_anchor(&self, group: Option<u64>) -> Point {
+        let bounds = group
+            .and_then(|id| {
+                self.bookmark_groups
+                    .borrow()
+                    .iter()
+                    .find(|(saved, _)| *saved == id)
+                    .map(|(_, button)| button.bounds_in_screen())
+            })
+            .unwrap_or_else(|| self.bookmarks.bounds_in_screen());
+        Point {
+            x: bounds.x,
+            y: bounds.y + bounds.height,
+        }
     }
 
     pub fn location(
@@ -523,6 +639,47 @@ impl Chrome {
         })));
     }
 
+    pub(super) fn permission_prompt(
+        &self,
+        window: WindowId,
+        prompt: Option<&scterra::privacy::permissions::PermissionPrompt>,
+    ) {
+        let id = prompt.map(|prompt| prompt.id);
+        if self.permission_id.replace(id) == id {
+            return;
+        }
+        self.permission_bar.remove_all_child_views();
+        if let Some(prompt) = prompt {
+            let wanted = prompt
+                .permissions
+                .iter()
+                .map(|permission| permission.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let label = button(
+                window,
+                &format!("{} wants {wanted}", prompt.origin),
+                "Site permission request",
+                Command::None,
+            );
+            label.set_focusable(0);
+            add(&self.permission_bar, View::from(&label));
+            for (allowed, label) in [(true, "Allow"), (false, "Block")] {
+                add(
+                    &self.permission_bar,
+                    View::from(&button(
+                        window,
+                        label,
+                        label,
+                        Command::PermissionAnswer(prompt.id, allowed),
+                    )),
+                );
+            }
+        }
+        self.permission_bar.set_visible(i32::from(prompt.is_some()));
+        self.root.layout();
+    }
+
     pub fn show_find(&self, visible: bool) {
         self.find_bar.set_visible(i32::from(visible));
         self.root.layout();
@@ -547,6 +704,14 @@ impl Chrome {
             } else {
                 "Match case off"
             })));
+    }
+
+    pub(super) fn find_feedback(&self) -> (bool, String, bool) {
+        (
+            self.find_bar.is_visible() != 0,
+            CefString::from(&self.find_count.text()).to_string(),
+            self.next_match.is_enabled() != 0,
+        )
     }
 
     pub fn find_result(&self, counts: Option<(i32, i32)>) {
@@ -657,6 +822,19 @@ fn truncate(text: &str, maximum: usize) -> String {
         format!("{}…", &text[..offset])
     } else {
         text.into()
+    }
+}
+
+wrap_task! {
+    struct HideNotice { chrome: std::rc::Weak<Chrome>, generation: u64 }
+    impl Task {
+        fn execute(&self) {
+            if let Some(chrome) = self.chrome.upgrade()
+                && chrome.notice_generation.get() == self.generation {
+                chrome.notice_bar.set_visible(0);
+                chrome.root.layout();
+            }
+        }
     }
 }
 

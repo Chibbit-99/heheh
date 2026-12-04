@@ -19,7 +19,7 @@ use crate::{
     settings::{MAX_STARTUP_PAGES, is_web_address},
     site_font::{SiteFont, site_font_of, with_site_font},
     site_tweaks::MAX_SITE_CSS,
-    tab_tools::shortcuts::{FIXED_SHORTCUTS, SHORTCUT_GROUPS, SHORTCUTS, combo_label},
+    tab_tools::shortcuts::FIXED_SHORTCUTS,
     web_ui::{
         Size, Variant, button_class, confirm_button_as, escape, icon, icon_button_class,
         input_class, select_class, switch,
@@ -78,6 +78,15 @@ const ENGINES: &[(&str, &str)] = &[
 /// The settings the Rust browser has, in the original's words, page by page in its order.
 pub const SETTINGS: &[Setting] = &[
     Setting {
+        key: "hold-notifications",
+        group: "privacy",
+        section: "Notifications",
+        label: "Do not disturb",
+        hint: "Hold permitted sites’ notifications in the Notifications menu instead of displaying them.",
+        keywords: "notifications quiet do not disturb",
+        control: Control::Switch,
+    },
+    Setting {
         key: "startup",
         group: "browsing",
         section: "Startup",
@@ -114,6 +123,18 @@ pub const SETTINGS: &[Setting] = &[
         hint: "",
         keywords: "vertical horizontal side",
         control: Control::Select(TAB_LAYOUTS),
+    },
+    Setting {
+        key: "tab-cycle-order",
+        group: "tabs",
+        section: "Switching tabs",
+        label: "Ctrl Tab goes through tabs",
+        hint: "",
+        keywords: "recent order keyboard switch",
+        control: Control::Select(&[
+            ("strip", "In order"),
+            ("recent", "Most recently used first"),
+        ]),
     },
     Setting {
         key: "bookmarks-bar",
@@ -169,6 +190,24 @@ pub const SETTINGS: &[Setting] = &[
         keywords: "gpc do not track dnt sell share",
         control: Control::Switch,
     },
+    Setting {
+        key: "crash-reports",
+        group: "privacy",
+        section: "Reports",
+        label: "Share crash reports",
+        hint: "Off by default. Shares scrubbed crash details only when enabled; the local log stays on this device otherwise.",
+        keywords: "crash telemetry diagnostics consent",
+        control: Control::Switch,
+    },
+    Setting {
+        key: "usage-stats",
+        group: "privacy",
+        section: "Reports",
+        label: "Share daily usage statistics",
+        hint: "Off by default. Sends at most one usage report per UTC day, without browsing history.",
+        keywords: "usage telemetry statistics consent",
+        control: Control::Switch,
+    },
 ];
 
 pub fn setting(key: &str) -> Option<&'static Setting> {
@@ -203,6 +242,12 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
             "horizontal"
         })
         .into(),
+        "tab-cycle-order" => if settings.recent_tab_order {
+            "recent"
+        } else {
+            "strip"
+        }
+        .into(),
         "bookmarks-bar" => on_off(settings.bookmarks_bar).into(),
         "search-engine" => SEARCH_ENGINES
             .iter()
@@ -212,6 +257,9 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
         "https-only" => on_off(settings.privacy.https_only).into(),
         "clean-links" => on_off(settings.strip_tracking).into(),
         "privacy-signal" => on_off(settings.global_privacy_control).into(),
+        "crash-reports" => on_off(settings.crash_reports).into(),
+        "usage-stats" => on_off(settings.usage_stats).into(),
+        "hold-notifications" => on_off(settings.hold_notifications).into(),
         _ => return None,
     })
 }
@@ -246,11 +294,15 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
             };
             settings.search_template = (*template).into();
         }
+        ("tab-cycle-order", "strip" | "recent", _) => settings.recent_tab_order = value == "recent",
         ("bookmarks-bar", _, Some(on)) => settings.bookmarks_bar = on,
         ("address-autofill", _, Some(on)) => settings.address_autofill = on,
         ("https-only", _, Some(on)) => settings.privacy.https_only = on,
         ("clean-links", _, Some(on)) => settings.strip_tracking = on,
         ("privacy-signal", _, Some(on)) => settings.global_privacy_control = on,
+        ("crash-reports", _, Some(on)) => settings.crash_reports = on,
+        ("usage-stats", _, Some(on)) => settings.usage_stats = on,
+        ("hold-notifications", _, Some(on)) => settings.hold_notifications = on,
         _ => return false,
     }
     true
@@ -855,6 +907,54 @@ fn import_rows(around: &str, sources: &[ImportSource]) -> String {
 }
 
 /// One page of Settings' sections, or `None` while it has nothing in the Rust build yet.
+/// Native accelerators are suspended only while this trusted recorder is focused.
+fn keyboard_shortcuts(settings: &Settings) -> String {
+    use crate::tab_tools::shortcuts::{SHORTCUT_GROUPS, SHORTCUTS, keys_for};
+    let mut output = String::new();
+    for group in SHORTCUT_GROUPS {
+        let mut rows = String::new();
+        for definition in SHORTCUTS
+            .iter()
+            .filter(|definition| definition.group == group)
+        {
+            let id = definition.id;
+            let keys = keys_for(definition, &settings.shortcut_overrides).join(", ");
+            let control = format!(
+                r#"<form action="{CHANGE}" method="get" class="flex items-center gap-1"><input type="hidden" name="shortcut" value="{id}"><input type="hidden" name="operation" value="set"><input readonly name="value" data-shortcut-record="{id}" data-current="{keys}" aria-label="Record {label}" {accesskey} placeholder="Disabled" value="{keys}" class="{input}"><button type="submit" disabled data-shortcut-save class="{button}">Save</button><a href="{disable}" class="{button}">Disable</a><a href="{reset}" class="{button}">Reset</a><span role="status" data-shortcut-status class="text-xs text-text-muted"></span></form>"#,
+                keys = escape(&keys),
+                label = escape(definition.label),
+                accesskey = if id == "new-tab" {
+                    "accesskey=\"n\""
+                } else {
+                    ""
+                },
+                input = input_class("w-40"),
+                button = button_class(Variant::Ghost, Size::Sm, ""),
+                disable = escape(&change_url(&[("shortcut", id), ("operation", "disable")])),
+                reset = escape(&change_url(&[("shortcut", id), ("operation", "reset")])),
+            );
+            let mut item = row(
+                group,
+                definition.label,
+                "",
+                "keyboard shortcuts record binding",
+                None,
+                &control,
+            );
+            if settings.shortcut_overrides.contains_key(id) {
+                item = item.replacen(
+                    "data-setting data-setting-label",
+                    "data-setting data-changed data-setting-label",
+                    1,
+                );
+            }
+            rows.push_str(&item);
+        }
+        output.push_str(&section(group, "", &rows));
+    }
+    output
+}
+
 fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
     let (id, title) = group;
     Some(match id {
@@ -925,6 +1025,14 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                     &clear_data_panel(title, view.cleared)
                 )
             ) + &settings_section(view, group, "Protection", "", "", "")
+                + &settings_section(
+                    view,
+                    group,
+                    "Reports",
+                    "Sharing is optional. Private windows neither log nor send reports.",
+                    "telemetry diagnostics consent",
+                    r#"<a href="sc://reports/">View local crash log</a>"#,
+                )
         }
         "data" => {
             let sources = view.imports.as_ref()?;
@@ -966,61 +1074,9 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
 }
 
 /// The original's `KeyCap`: one key, as a key cap.
-fn key_cap(combo: &str) -> String {
-    format!(
-        r#"<span class="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-bg px-2 font-sans text-xs font-medium text-text shadow-[0_1px_0_var(--sc-border)]"><kbd class="font-sans">{}</kbd></span>"#,
-        escape(&combo_label(combo, false))
-    )
-}
-
-/// The original's `KeyboardPage`: every browser shortcut by group, then the keys that can't
-/// change. Only the keys this build answers to show; choosing your own waits on the shortcut
-/// settings, so there is no Add or Reset yet.
+/// Editable shared bindings, followed by the original fixed-key reference.
 fn keyboard_page(view: &SettingsView, title: &str) -> String {
-    let keywords = "keyboard shortcuts keys hotkeys";
-    let mut page = String::new();
-    for (index, group) in SHORTCUT_GROUPS.iter().enumerate() {
-        let around = format!("{title} {group} {keywords}");
-        let rows: String = SHORTCUTS
-            .iter()
-            .filter(|shortcut| shortcut.group == *group)
-            .map(|shortcut| {
-                let keys: Vec<&str> = shortcut
-                    .keys
-                    .iter()
-                    .copied()
-                    .filter(|key| view.bound_keys.iter().any(|bound| bound == key))
-                    .collect();
-                let labels = keys
-                    .iter()
-                    .map(|key| combo_label(key, false))
-                    .collect::<Vec<_>>()
-                    .join(" ");
-                let control = if keys.is_empty() {
-                    r#"<span class="text-xs text-text-faint">None</span>"#.to_owned()
-                } else {
-                    format!(
-                        r#"<div class="flex flex-wrap items-center justify-end gap-1.5">{}</div>"#,
-                        keys.iter().map(|key| key_cap(key)).collect::<String>()
-                    )
-                };
-                row(
-                    &around,
-                    shortcut.label,
-                    "",
-                    &format!("shortcut key {labels}"),
-                    None,
-                    &control,
-                )
-            })
-            .collect();
-        let description = if index == 0 {
-            "Choosing your own keys comes with the shortcut settings."
-        } else {
-            ""
-        };
-        page.push_str(&section(group, description, &rows));
-    }
+    let page = keyboard_shortcuts(view.settings);
     let around = format!("{title} Fixed keys keyboard shortcuts");
     let fixed: String = FIXED_SHORTCUTS
         .iter()
@@ -1113,6 +1169,28 @@ pub fn render(view: &SettingsView) -> String {
         first_title = escape(first_title),
         first_description = escape(first_description),
     )
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    #[test]
+    fn keyboard_page_renders_actual_definitions_and_escaped_recorders() {
+        let mut settings = Settings::default();
+        settings
+            .shortcut_overrides
+            .insert("new-tab".into(), vec!["Ctrl+Shift+Y".into()]);
+        let html = keyboard_shortcuts(&settings);
+        assert!(html.contains("data-shortcut-record=\"new-tab\""));
+        assert!(html.contains("value=\"Ctrl+Shift+Y\""));
+        assert!(html.contains("operation=disable"));
+        assert!(html.contains("operation=reset"));
+        assert_eq!(
+            html.matches("data-shortcut-record=").count(),
+            crate::tab_tools::shortcuts::SHORTCUTS.len()
+        );
+        assert!(html.contains("data-setting data-changed data-setting-label=\"New tab\""));
+    }
 }
 
 #[cfg(test)]
@@ -1221,20 +1299,21 @@ mod tests {
     }
 
     #[test]
-    fn keyboard_page_shows_only_the_keys_this_build_answers_to() {
-        let settings = Settings::default();
-        let bound = ["Ctrl+Shift+T".to_owned(), "Alt+Left".to_owned()];
-        let html = render(&SettingsView {
-            bound_keys: &bound,
-            ..view(&settings)
-        });
+    fn keyboard_page_shows_shared_native_bindings_and_fixed_keys_with_recorders() {
+        let mut settings = Settings::default();
+        settings
+            .shortcut_overrides
+            .insert("reopen-tab".into(), vec!["Ctrl+Shift+Y".into()]);
+        settings
+            .shortcut_overrides
+            .insert("back".into(), Vec::new());
+        let html = render(&view(&settings));
         assert!(html.contains(r#"data-settings-group="keyboard""#));
         assert!(html.contains(r#"<section aria-label="Tabs and windows""#));
-        assert!(html.contains(r#"<kbd class="font-sans">Ctrl Shift T</kbd>"#));
-        assert!(html.contains(r#"<kbd class="font-sans">Alt ←</kbd>"#));
-        // Ctrl [ is the original's too, but this build doesn't answer to it.
-        assert!(!html.contains(r#"<kbd class="font-sans">Ctrl [</kbd>"#));
-        assert!(html.contains("Choosing your own keys comes with the shortcut settings."));
+        assert!(html.contains(r#"data-shortcut-record="reopen-tab""#));
+        assert!(html.contains(r#"value="Ctrl+Shift+Y""#));
+        assert!(html.contains("Disabled"));
+        assert!(html.contains("These can’t be changed."));
         assert!(html.contains("Ctrl Alt 1 to 9"));
     }
 

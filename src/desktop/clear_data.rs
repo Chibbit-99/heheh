@@ -34,10 +34,7 @@ pub fn apply(window: &BrowserWindow, tab: TabId, route: &Url) {
             clear_history_since(&mut profile.data.history, since);
         }
         if selected(ClearKind::Downloads) {
-            profile
-                .data
-                .downloads
-                .retain(|item| item.status.active() || item.changed_ms < since);
+            profile.data.clear_finished_downloads_since(since);
         }
         profile.changed();
         flush(&mut profile);

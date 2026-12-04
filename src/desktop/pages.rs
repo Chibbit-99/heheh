@@ -284,18 +284,25 @@ fn settings_page(url: &Url, data: &Data, private: bool) -> String {
         _ => None,
     };
     let css_site = scterra::site_tweaks::typed_site(&parameter(url, "css-site"));
-    render(&SettingsView {
-        settings: &data.settings,
-        imports: (!private).then(|| super::bookmark_actions::import_sources(url)),
-        cleared: parameter(url, "cleared") == "1",
-        version: env!("CARGO_PKG_VERSION"),
-        engine: ENGINE,
-        home_draft: (parameter(url, "problem") == "home-page").then_some(draft.as_str()),
-        startup_problem: startup_problem.map(|problem| (problem, draft.as_str())),
-        css_site: css_site.as_deref(),
-        css_draft: (parameter(url, "problem") == "css-site").then_some(draft.as_str()),
-        bound_keys: &super::bound_keys(),
-    })
+    let error = parameter(url, "shortcut-error");
+    let warning = if error.is_empty() {
+        String::new()
+    } else {
+        format!("<p role=\"alert\">{}</p>", escape(&error))
+    };
+    warning
+        + &render(&SettingsView {
+            settings: &data.settings,
+            imports: (!private).then(|| super::bookmark_actions::import_sources(url)),
+            cleared: parameter(url, "cleared") == "1",
+            version: env!("CARGO_PKG_VERSION"),
+            engine: ENGINE,
+            home_draft: (parameter(url, "problem") == "home-page").then_some(draft.as_str()),
+            startup_problem: startup_problem.map(|problem| (problem, draft.as_str())),
+            css_site: css_site.as_deref(),
+            css_draft: (parameter(url, "problem") == "css-site").then_some(draft.as_str()),
+            bound_keys: &[],
+        })
 }
 
 const SHELL_CSS: &str = "html, body { height: 100%; margin: 0; }
@@ -385,6 +392,25 @@ fn error_page(url: &Url) -> String {
 
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     let section = url.host_str().unwrap_or_default();
+    if section == "blocked" {
+        let view = scterra::blocked_page_view::blocked_page_view(
+            &parameter(url, "url"),
+            Some("You chose to block this site."),
+            &parameter(url, "reason"),
+            None,
+        );
+        return (
+            200,
+            shell_page(
+                view.title,
+                ERROR_CSS,
+                &format!(
+                    "<main><h1>{}</h1><p>{}</p><p>{}</p></main>",
+                    view.heading_html, view.host_html, view.reason_html
+                ),
+            ),
+        );
+    }
     if section == "error" {
         return (200, error_page(url));
     }
@@ -421,6 +447,30 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             )
         }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
+        "reports" => {
+            let entries = data
+                .reporter
+                .list()
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "<li><strong>{:?}</strong> · {}<p>{}</p><pre>{}</pre></li>",
+                        entry.kind,
+                        entry.at,
+                        escape(&entry.reason),
+                        escape(entry.stack.as_deref().unwrap_or(""))
+                    )
+                })
+                .collect::<String>();
+            (
+                "Local crash log",
+                format!(
+                    "<p>Stored on this device. Nothing is sent unless the matching sharing setting is enabled.</p><ul>{entries}</ul>{}",
+                    "<a href=\"sc://reports/change?clear=1\" accesskey=\"c\">Clear crash log</a>"
+                ),
+            )
+        }
+        "permissions" => ("Site permissions", super::permission_actions::render(data)),
         "site-appearance" => (
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
@@ -542,6 +592,21 @@ mod tests {
         assert!(html.contains("?q=a&amp;b=2"));
         assert!(!html.contains("<img"));
         assert!(!html.contains("javascript:"));
+    }
+
+    #[test]
+    fn blocked_explanation_escapes_untrusted_address_and_reason_without_bypass_links() {
+        let address = scterra::privacy::blocker::blocked_page_url(
+            "https://blocked.test/?q=<img>",
+            "<script>unsafe</script>",
+        );
+        let (status, html) = render(&Url::parse(&address).unwrap(), &Data::default(), false);
+        assert_eq!(status, 200);
+        assert!(html.contains("<title>Site blocked</title>"));
+        assert!(html.contains("blocked.test"));
+        assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
+        assert!(!html.contains("<script>unsafe"));
+        assert!(!html.contains("href=\"https://blocked.test"));
     }
 
     #[test]

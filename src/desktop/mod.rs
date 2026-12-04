@@ -5,15 +5,22 @@ mod chrome;
 mod clear_data;
 mod client;
 mod downloads;
+mod element_picker;
 mod file_actions;
+mod find_actions;
 mod pages;
+mod permission_actions;
 mod print_dialog;
 mod qr_actions;
 mod reader_actions;
 mod reading_page;
+mod reporting;
+mod shortcut_actions;
 mod sidebar_sites;
 mod site_appearance;
 mod site_icons;
+mod site_notifications;
+mod site_styles;
 mod tab_utility_actions;
 mod vertical_tabs;
 
@@ -34,7 +41,7 @@ use scterra::{
         is_new_tab, is_web, openable, resolve,
     },
     omnibox::{self, Action, Autofill, OpenTab, Options},
-    profile::{Profile, SavedTab, Session},
+    profile::{Profile, SavedTab, Session, WindowBounds},
     tab_tools::tabs::{SPLIT_STANDARD, clamp_split_ratio},
 };
 use url::Url;
@@ -55,9 +62,11 @@ struct Application {
     windows: BTreeMap<WindowId, BrowserWindow>,
     browsers: HashSet<i32>,
     transfers: downloads::Transfers,
+    reporting: Option<reporting::Reporting>,
     next_window: WindowId,
     startup_urls: Vec<String>,
     quitting: bool,
+    session_save_pending: bool,
 }
 
 #[derive(Clone)]
@@ -75,9 +84,11 @@ enum Command {
     CloseTab(Option<TabId>),
     TabUtility(tab_utility_actions::Action),
     SidebarSites(sidebar_sites::Action),
+    Notifications(site_notifications::Action),
     Activate(TabId),
     Reopen,
     NextTab(i32),
+    EndRecentCycle,
     NumberTab(usize),
     MoveTab(i32),
     /// A dragged tab dropped at a place among its workspace's tabs.
@@ -110,17 +121,23 @@ enum Command {
     Maximize,
     Quit,
     Fullscreen,
+    RefreshPermissions,
+    PermissionAnswer(u64, bool),
     StartFind,
+    FindInTab(TabId, String),
+    TabTextResult(find_actions::TextReply),
     FindMatchCase,
     Find(String),
     FindNext(bool),
     CloseFind,
     Zoom(Option<f64>),
     Bookmark,
+    BookmarkAllTabs,
     ImportBookmarks(TabId, Option<String>, Option<scterra::library::BrowserData>),
     ExportBookmarks(TabId, PathBuf),
     BookmarksBar,
     BookmarkFolder(u64),
+    BookmarkOverflow(usize),
     SaveToReadingList,
     Pin,
     Mute,
@@ -141,6 +158,11 @@ enum Command {
     PrintDialog(print_dialog::Action),
     OpenFile,
     SaveHtml,
+    SaveMhtml,
+    Screenshot,
+    PickElement,
+    WatchElement,
+    PickedElement(element_picker::Purpose, TabId, u64, String, String),
     ShareQr,
     ViewSource,
     ToggleReader,
@@ -158,6 +180,7 @@ struct Tab {
     loading: bool,
     failed: bool,
     last_active_at: i64,
+    document_epoch: u64,
     /// The frames of its page now playing sound.
     audible: audible::Frames,
 }
@@ -184,13 +207,23 @@ struct WindowState {
     tabs_waiting: bool,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
+    normal_bounds: Option<WindowBounds>,
+    initial_maximized: bool,
+    permissions: permission_actions::Permissions,
+    notifications: LocalRc<RefCell<scterra::privacy::site_notifications::NotificationInbox>>,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
     autofill: Option<Autofill>,
-    find_query: String,
-    find_match_case: bool,
+    find_bar: scterra::page_tools::find::FindBar,
+    text_search: find_actions::TextSearch,
     print_dialog: Option<print_dialog::Dialog>,
+    shortcut_actions: Vec<Command>,
+    shortcut_signature: Option<(
+        scterra::tab_tools::shortcuts::ShortcutOverrides,
+        Option<u64>,
+    )>,
+    recent_cycle: scterra::tab_tools::shortcuts::RecentCycle,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -214,6 +247,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             .to_owned(),
     };
     let profile = Profile::open(data_dir.clone())?;
+    scterra::reports::panic_log::install(data_dir.join(scterra::reports::panic_log::FILE_NAME));
     let last_download = profile
         .data
         .downloads
@@ -249,9 +283,11 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             windows: BTreeMap::new(),
             browsers: HashSet::new(),
             transfers: downloads::Transfers::seed(last_download),
+            reporting: None,
             next_window: 1,
             startup_urls,
             quitting: false,
+            session_save_pending: false,
         });
     });
 
@@ -273,8 +309,20 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
     }
     run_message_loop();
     APP.with(|state| {
+        if let Some(reporting) = state
+            .borrow()
+            .as_ref()
+            .and_then(|app| app.reporting.as_ref())
+        {
+            reporting.finish();
+        }
+    });
+    APP.with(|state| {
         state.borrow_mut().take();
     });
+    element_picker::shutdown();
+    site_styles::shutdown();
+    file_actions::shutdown();
     shutdown();
     Ok(0)
 }
@@ -320,6 +368,12 @@ wrap_browser_process_handler! {
                 quit_message_loop();
                 return;
             }
+            let reporting = reporting::Reporting::start(profile.clone());
+            APP.with(|state| {
+                if let Some(app) = state.borrow_mut().as_mut() {
+                    app.reporting = Some(reporting);
+                }
+            });
             let mut sessions = profile.lock().map_or_else(|_| Vec::new(), |profile| {
                 if profile.data.settings.restore_session { profile.data.windows.clone() } else { Vec::new() }
             });
@@ -333,9 +387,10 @@ wrap_browser_process_handler! {
                         Vec::new()
                     }
                 });
+                let placement = profile.lock().ok().and_then(|profile| profile.data.windows.first().map(Session::window_only)).unwrap_or_default();
                 sessions.push(Session {
                     tabs: startup_pages.into_iter().map(|url| SavedTab { url, ..SavedTab::default() }).collect(),
-                    ..Session::default()
+                    ..placement
                 });
             }
             if !urls.is_empty() {
@@ -410,6 +465,10 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
     let split = session
         .split
         .and_then(|[a, b]| Some([tabs.get(a)?.id, tabs.get(b)?.id]));
+    let notifications = profile_windows(&profile)
+        .first()
+        .map(|window| window.borrow().notifications.clone())
+        .unwrap_or_default();
     let state = LocalRc::new(RefCell::new(WindowState {
         id,
         window: None,
@@ -421,20 +480,27 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         next_tab: tabs.len() as TabId + 1,
         active,
         split,
-        split_ratio: SPLIT_STANDARD,
+        split_ratio: clamp_split_ratio(session.split_ratio.unwrap_or(SPLIT_STANDARD)),
         split_linked: false,
         tabs_waiting: false,
         workspace_tabs: BTreeMap::new(),
         tabs,
         closed: VecDeque::new(),
         initial_size: session.size,
+        normal_bounds: session.bounds,
+        initial_maximized: session.maximized,
+        permissions: Default::default(),
+        notifications,
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
         autofill: None,
-        find_query: String::new(),
-        find_match_case: false,
+        find_bar: Default::default(),
+        text_search: Default::default(),
         print_dialog: None,
+        shortcut_actions: Vec::new(),
+        shortcut_signature: None,
+        recent_cycle: Default::default(),
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -463,127 +529,9 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
         loading: false,
         failed: false,
         last_active_at: scterra::profile::now_ms() as i64,
+        document_epoch: 0,
         audible: audible::Frames::default(),
     }
-}
-
-const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
-    (b'T' as i32, false, true, false, Command::NewTab),
-    (b'E' as i32, true, true, false, Command::SearchTabs),
-    (b'1' as i32, false, true, true, Command::WorkspaceByIndex(0)),
-    (b'2' as i32, false, true, true, Command::WorkspaceByIndex(1)),
-    (b'3' as i32, false, true, true, Command::WorkspaceByIndex(2)),
-    (b'4' as i32, false, true, true, Command::WorkspaceByIndex(3)),
-    (b'5' as i32, false, true, true, Command::WorkspaceByIndex(4)),
-    (b'6' as i32, false, true, true, Command::WorkspaceByIndex(5)),
-    (b'7' as i32, false, true, true, Command::WorkspaceByIndex(6)),
-    (b'8' as i32, false, true, true, Command::WorkspaceByIndex(7)),
-    (b'9' as i32, false, true, true, Command::WorkspaceByIndex(8)),
-    (b'T' as i32, true, true, false, Command::Reopen),
-    (b'W' as i32, false, true, false, Command::CloseTab(None)),
-    (b'W' as i32, true, true, false, Command::CloseWindow),
-    (b'N' as i32, false, true, false, Command::NewWindow(false)),
-    (b'N' as i32, true, true, false, Command::NewWindow(true)),
-    (b'Q' as i32, false, true, false, Command::Quit),
-    (b'L' as i32, false, true, false, Command::FocusAddress),
-    (b'D' as i32, false, false, true, Command::FocusAddress),
-    (117, false, false, false, Command::FocusAddress),
-    (b'R' as i32, false, true, false, Command::Reload(false)),
-    (b'R' as i32, true, true, false, Command::Reload(true)),
-    (116, false, false, false, Command::Reload(false)),
-    (116, true, false, false, Command::Reload(true)),
-    (37, false, false, true, Command::Back),
-    (39, false, false, true, Command::Forward),
-    (36, false, false, true, Command::Home),
-    (9, false, true, false, Command::NextTab(1)),
-    (9, true, true, false, Command::NextTab(-1)),
-    (33, false, true, false, Command::NextTab(-1)),
-    (34, false, true, false, Command::NextTab(1)),
-    (b'1' as i32, false, true, false, Command::NumberTab(0)),
-    (b'2' as i32, false, true, false, Command::NumberTab(1)),
-    (b'3' as i32, false, true, false, Command::NumberTab(2)),
-    (b'4' as i32, false, true, false, Command::NumberTab(3)),
-    (b'5' as i32, false, true, false, Command::NumberTab(4)),
-    (b'6' as i32, false, true, false, Command::NumberTab(5)),
-    (b'7' as i32, false, true, false, Command::NumberTab(6)),
-    (b'8' as i32, false, true, false, Command::NumberTab(7)),
-    (
-        b'9' as i32,
-        false,
-        true,
-        false,
-        Command::NumberTab(usize::MAX),
-    ),
-    (
-        b'H' as i32,
-        false,
-        true,
-        false,
-        Command::Page("sc://history/"),
-    ),
-    (
-        b'J' as i32,
-        false,
-        true,
-        false,
-        Command::Page("sc://downloads/"),
-    ),
-    (
-        b'O' as i32,
-        true,
-        true,
-        false,
-        Command::Page("sc://bookmarks/"),
-    ),
-    (b'F' as i32, false, true, false, Command::StartFind),
-    (b'D' as i32, false, true, false, Command::Bookmark),
-    (b'B' as i32, true, true, false, Command::BookmarksBar),
-    (188, false, true, false, Command::Page("sc://settings/")),
-    (46, true, true, false, Command::Page(clear_data::PAGE)),
-    (b'K' as i32, false, true, false, Command::Menu),
-    (b'0' as i32, false, true, false, Command::Zoom(None)),
-    (187, false, true, false, Command::Zoom(Some(1.0))),
-    (189, false, true, false, Command::Zoom(Some(-1.0))),
-    (120, false, false, false, Command::ToggleReader),
-    (122, false, false, false, Command::Fullscreen),
-    (123, false, false, false, Command::DevTools),
-    (b'I' as i32, true, true, false, Command::DevTools),
-    (b'P' as i32, false, true, false, Command::Print),
-    (b'O' as i32, false, true, false, Command::OpenFile),
-    (b'S' as i32, false, true, false, Command::SaveHtml),
-    (b'U' as i32, false, true, false, Command::ViewSource),
-];
-
-/// [`SHORTCUTS`] as the original's combos, such as `Ctrl+Shift+T`, for Settings' keyboard page.
-fn bound_keys() -> Vec<String> {
-    SHORTCUTS
-        .iter()
-        .filter_map(|(key, shift, ctrl, alt, _)| {
-            let name = match *key {
-                9 => "Tab".to_owned(),
-                33 => "PageUp".to_owned(),
-                34 => "PageDown".to_owned(),
-                36 => "Home".to_owned(),
-                37 => "Left".to_owned(),
-                39 => "Right".to_owned(),
-                46 => "Delete".to_owned(),
-                112..=123 => format!("F{}", key - 111),
-                187 => "=".to_owned(),
-                188 => ",".to_owned(),
-                189 => "-".to_owned(),
-                48..=57 | 65..=90 => char::from(u8::try_from(*key).ok()?).to_string(),
-                _ => return None,
-            };
-            let mut combo = String::new();
-            for (held, modifier) in [(*ctrl, "Ctrl+"), (*alt, "Alt+"), (*shift, "Shift+")] {
-                if held {
-                    combo.push_str(modifier);
-                }
-            }
-            combo.push_str(&name);
-            Some(combo)
-        })
-        .collect()
 }
 
 wrap_window_delegate! {
@@ -602,21 +550,44 @@ wrap_window_delegate! {
 
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
 
+        fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
+            if state(self.id).is_some_and(|window| window.borrow().initial_maximized) {
+                ShowState::MAXIMIZED
+            } else { ShowState::NORMAL }
+        }
+
         fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
-            let area = display_get_primary().map_or(Rect { x: 0, y: 0, width: 1320, height: 860 }, |display| display.work_area());
-            let [width, height] = state(self.id).and_then(|window| window.borrow().initial_size).unwrap_or([1320, 860]);
-            let width = width.clamp(540, area.width.max(540));
-            let height = height.clamp(360, area.height.max(360));
-            Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height }
+            let (saved, size) = state(self.id).map_or((None, None), |window| {
+                let state = window.borrow(); (state.normal_bounds, state.initial_size)
+            });
+            let wanted = saved.map(|bounds| Rect { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+            let area = wanted.as_ref().and_then(|bounds| display_get_matching_bounds(Some(bounds), 0))
+                .or_else(display_get_primary)
+                .map_or(Rect { x: 0, y: 0, width: 1320, height: 860 }, |display| display.work_area());
+            let [width, height] = size.unwrap_or([1320, 860]);
+            let initial = saved.unwrap_or(WindowBounds {
+                x: area.x.saturating_add((area.width - width.min(area.width)) / 2),
+                y: area.y.saturating_add((area.height - height.min(area.height)) / 2), width, height,
+            }).fit_to(WindowBounds { x: area.x, y: area.y, width: area.width, height: area.height });
+            if let Some(window) = state(self.id) { window.borrow_mut().normal_bounds = Some(initial); }
+            Rect { x: initial.x, y: initial.y, width: initial.width, height: initial.height }
         }
 
         fn on_window_bounds_changed(&self, native: Option<&mut Window>, bounds: Option<&Rect>) {
             let Some(native) = native else { return };
             set_drag_area(native);
             if let Some(state) = state(self.id) {
+                if native.is_maximized() == 0 && native.is_minimized() == 0 && native.is_fullscreen() == 0 {
+                    let bounds = native.bounds_in_screen();
+                    if bounds.width > 0 && bounds.height > 0 {
+                        state.borrow_mut().normal_bounds = Some(WindowBounds { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+                    }
+                }
+                persist_sessions();
                 if let Some(chrome) = active_chrome(&state) {
                     chrome.layout_suggestions();
                     chrome.fit_site_panel(native.size().width);
+                    refresh_bookmarks(&state);
                 }
                 if let Some(bounds) = bounds {
                     print_dialog::resize(&state, bounds);
@@ -654,9 +625,7 @@ wrap_window_delegate! {
                 icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
                 window.set_window_icon(Some(&mut icon));
             }
-            for (index, (key, shift, ctrl, alt, _)) in SHORTCUTS.iter().enumerate() {
-                window.set_accelerator(index as i32 + 1, *key, i32::from(*shift), i32::from(*ctrl), i32::from(*alt), 1);
-            }
+            shortcut_actions::install(&state);
             refresh_theme(&state);
             // The sites rail's document is made with its buttons in it, before the page, so it can
             // be clicked as soon as the window shows.
@@ -674,16 +643,41 @@ wrap_window_delegate! {
             }
         }
 
-        fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
-            if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
-                enqueue(self.id, command.clone());
-                return 1;
+        fn on_theme_colors_changed(&self, native: Option<&mut Window>, chrome_theme: i32) {
+            let (Some(native), Some(window)) = (native, state(self.id)) else { return };
+            let (chrome, profile, system_dark) = {
+                let mut state = window.borrow_mut();
+                if chrome_theme == 0 {
+                    let color = native.theme_color(sys::cef_color_id_t::CEF_ColorPrimaryBackground as i32);
+                    state.system_dark = color & 0xff < 128;
+                }
+                (state.chrome.clone(), state.profile.clone(), state.system_dark)
+            };
+            if let (Some(chrome), Ok(profile)) = (chrome, profile.lock()) {
+                let dark = profile.data.settings.theme.is_dark(system_dark);
+                drop(profile);
+                chrome.reset_theme(native, dark);
             }
+        }
+
+        fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
+            if state(self.id).is_some_and(|window| shortcut_actions::recording(&window)) {
+                if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SHORTCUT recording suppressed action"); }
+                return 0;
+            }
+            let command = state(self.id).and_then(|window| window.borrow().shortcut_actions.get(index.saturating_sub(1) as usize).cloned());
+            if let Some(command) = command { enqueue(self.id, command); return 1; }
+            0
+        }
+
+        fn on_key_event(&self, _window: Option<&mut Window>, event: Option<&KeyEvent>) -> i32 {
+            if let Some(event) = event { shortcut_actions::released(self.id, event); }
             0
         }
 
         fn on_window_closing(&self, _window: Option<&mut Window>) {
-            persist_sessions();
+            if let Some(window) = state(self.id) { permission_actions::close(&window); }
+            flush_sessions();
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 { 1 }
@@ -716,6 +710,9 @@ fn remove_window(id: WindowId) {
             .as_mut()
             .and_then(|app| app.windows.remove(&id))
     });
+    if let Some(window) = &removed {
+        window.borrow().notifications.borrow_mut().forget_window(id);
+    }
     drop(removed);
     persist_sessions();
     maybe_quit();
@@ -734,15 +731,44 @@ fn maybe_quit() {
 }
 
 fn persist_sessions() {
-    let (profile, windows, quitting) = APP.with(|state| {
+    let schedule = APP.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(app) = state
+            .as_mut()
+            .filter(|app| !app.quitting && !app.session_save_pending)
+        else {
+            return false;
+        };
+        app.session_save_pending = true;
+        true
+    });
+    if schedule {
+        post_delayed_task(ThreadId::UI, Some(&mut SaveSessions::new()), 1000);
+    }
+}
+
+wrap_task! {
+    struct SaveSessions;
+    impl Task {
+        fn execute(&self) {
+            APP.with(|state| { if let Some(app) = state.borrow_mut().as_mut() { app.session_save_pending = false; } });
+            flush_sessions();
+        }
+    }
+}
+
+fn flush_sessions() {
+    let Some((profile, windows, quitting)) = APP.with(|state| {
         let state = state.borrow();
-        let app = state.as_ref().expect("application");
-        (
+        let app = state.as_ref()?;
+        Some((
             app.profile.clone(),
             app.windows.values().cloned().collect::<Vec<_>>(),
             app.quitting,
-        )
-    });
+        ))
+    }) else {
+        return;
+    };
     if quitting {
         return;
     }
@@ -759,14 +785,16 @@ fn persist_sessions() {
                 active: index(state.active).unwrap_or_default(),
                 split: state.split.and_then(|[a, b]| Some([index(a)?, index(b)?])),
                 size: state
+                    .normal_bounds
+                    .map(|bounds| [bounds.width, bounds.height])
+                    .or(state.initial_size),
+                bounds: state.normal_bounds,
+                maximized: state
                     .window
                     .as_ref()
                     .filter(|window| window.is_valid() != 0)
-                    .map(|window| {
-                        let size = window.size();
-                        [size.width, size.height]
-                    })
-                    .or(state.initial_size),
+                    .map_or(state.initial_maximized, |window| window.is_maximized() != 0),
+                split_ratio: Some(state.split_ratio),
             })
         })
         .collect::<Vec<_>>();
@@ -816,6 +844,7 @@ fn enqueue(id: WindowId, action: Command) {
 }
 
 fn show_tabs(window: &BrowserWindow) {
+    let pending_find = find_actions::tab_changed(window);
     let ids = {
         let window = window.borrow();
         window
@@ -841,6 +870,9 @@ fn show_tabs(window: &BrowserWindow) {
     }
     arrange_pages(window);
     refresh(window, true);
+    if pending_find {
+        find_actions::show(window, true);
+    }
 }
 
 /// Split view's two pages side by side, left then right, or the one page.
@@ -887,11 +919,12 @@ fn attach(window: &BrowserWindow, id: TabId) {
     };
     let mut client = client::PageClient::new(window_id, id, window.borrow().profile.clone());
     let settings = BrowserSettings::default();
+    let mut extra = site_notifications::extra(window);
     let Some(view) = browser_view_create(
         Some(&mut client),
         Some(&CefString::from(address.as_str())),
         Some(&settings),
-        None,
+        extra.as_mut(),
         Some(&mut context),
         Some(&mut ViewEvents::new(window_id, id)),
     ) else {
@@ -938,6 +971,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
+    permission_actions::refresh(window);
     let (chrome, native, profile, labels, active, url, workspace, title, loading, private, split) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
@@ -1030,19 +1064,30 @@ fn refresh(window: &BrowserWindow, location: bool) {
 }
 
 fn refresh_theme(window: &BrowserWindow) {
-    let (native, chrome, profile, system_dark) = {
+    let (native, chrome, profile, context, system_dark) = {
         let state = window.borrow();
         (
             state.window.clone(),
             state.chrome.clone(),
             state.profile.clone(),
+            state.context.clone(),
             state.system_dark,
         )
     };
-    if let (Some(native), Some(chrome), Ok(profile)) = (native, chrome, profile.lock()) {
-        let dark = profile.data.settings.theme.is_dark(system_dark);
-        drop(profile);
-        chrome.apply_theme(&native, dark);
+    let theme = profile
+        .lock()
+        .map(|profile| profile.data.settings.theme)
+        .unwrap_or_default();
+    let variant = match theme {
+        scterra::native_theme::Theme::System => ColorVariant::SYSTEM,
+        scterra::native_theme::Theme::Light => ColorVariant::LIGHT,
+        scterra::native_theme::Theme::Dark => ColorVariant::DARK,
+    };
+    if context.chrome_color_scheme_mode() != variant {
+        context.set_chrome_color_scheme(variant, 0);
+    }
+    if let (Some(native), Some(chrome)) = (native, chrome) {
+        chrome.apply_theme(&native, theme.is_dark(system_dark));
     }
 }
 
@@ -1056,7 +1101,12 @@ fn refresh_bookmarks(window: &BrowserWindow) {
         let bookmarks = profile.data.library.bookmarks.list();
         let folders = profile.data.library.bookmarks.groups();
         drop(profile);
-        chrome.bookmarks(id, &settings, &bookmarks, &folders);
+        let width = window
+            .borrow()
+            .window
+            .as_ref()
+            .map_or(1320, |window| window.size().width);
+        chrome.bookmarks(id, &settings, &bookmarks, &folders, width);
     }
     // As the original's publishBookmarks: a bookmark with no icon asks its site once.
     site_icons::fill_missing(window);
@@ -1154,14 +1204,8 @@ fn focus_page(window: &BrowserWindow) {
 }
 
 fn activate(window: &BrowserWindow, id: TabId) {
-    if active_id(window) != id {
-        if let Some(host) = browser(window).and_then(|browser| browser.host()) {
-            host.stop_finding(1);
-        }
-        if let Some(chrome) = active_chrome(window) {
-            chrome.show_find(false);
-        }
-    }
+    window.borrow_mut().recent_cycle.end();
+    let pending_find = window.borrow().find_bar.pending_for(id);
     {
         let mut state = window.borrow_mut();
         state.autofill = None;
@@ -1184,7 +1228,9 @@ fn activate(window: &BrowserWindow, id: TabId) {
     }
     set_suggestions(window, Vec::new(), None);
     show_tabs(window);
-    focus_page(window);
+    if !pending_find {
+        focus_page(window);
+    }
     persist_sessions();
 }
 
@@ -1220,11 +1266,15 @@ fn close_tab(window: &BrowserWindow, id: TabId) {
 }
 
 fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
+    permission_actions::forget(window, id);
     let (removed, replacement_workspace, chrome) = {
         let mut state = window.borrow_mut();
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        state.notifications.borrow_mut().forget_tab(state.id, id);
+        state.find_bar.forget(id);
+        state.text_search.hits.remove(&id);
         let tab = state.tabs.remove(index);
         let workspace = tab.saved.workspace;
         if state.workspace_tabs.get(&workspace) == Some(&id) {
@@ -1486,6 +1536,7 @@ fn set_suggestions(window: &BrowserWindow, suggestions: Vec<Suggestion>, selecti
 }
 
 fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
+    find_actions::search_changed(window, input);
     let (scope, query) = omnibox::scope_from_input(input)
         .map_or((None, input), |(scope, query)| (Some(scope), query));
     let needle = query.trim().to_lowercase();
@@ -1534,7 +1585,7 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
         } else {
             None
         };
-        let rows = omnibox::build_suggestions(
+        let mut rows = omnibox::build_suggestions(
             query,
             &Options {
                 history: &history,
@@ -1570,7 +1621,25 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
                 action,
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
+        if scope == Some(omnibox::Scope::Tabs) && !state.text_search.collecting() {
+            let mut tabs = state.tabs.iter().collect::<Vec<_>>();
+            tabs.sort_by_key(|tab| std::cmp::Reverse(tab.last_active_at));
+            for tab in tabs {
+                let Some(hit) = state.text_search.hits.get(&tab.id) else {
+                    continue;
+                };
+                if rows.len() >= omnibox::MAX_SUGGESTIONS {
+                    break;
+                }
+                let unit = if hit.count == 1 { "match" } else { "matches" };
+                rows.push(Suggestion {
+                    label: format!("{} · {} {unit}", tab.saved.title, hit.count),
+                    detail: format!("{}{}{}", hit.before, hit.matched, hit.after),
+                    action: Command::FindInTab(tab.id, query.trim().into()),
+                });
+            }
+        }
         (rows, autofill)
     };
     if let Some(fill) = &autofill
@@ -1678,6 +1747,8 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
             "sidebar-collapsed" => settings.sidebar_collapsed = !settings.sidebar_collapsed,
             "bookmarks-bar" => settings.bookmarks_bar = !settings.bookmarks_bar,
             "restore-session" => settings.restore_session = !settings.restore_session,
+            "crash-reports" => settings.crash_reports = !settings.crash_reports,
+            "usage-stats" => settings.usage_stats = !settings.usage_stats,
             "strip-tracking" => settings.strip_tracking = !settings.strip_tracking,
             "https-only" => settings.privacy.https_only = !settings.privacy.https_only,
             "privacy-signal" => settings.global_privacy_control = !settings.global_privacy_control,
@@ -1692,11 +1763,11 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
 
 fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
     APP.with(|state| {
-        state
-            .borrow()
-            .as_ref()
-            .expect("application")
-            .windows
+        let state = state.borrow();
+        let Some(app) = state.as_ref() else {
+            return Vec::new();
+        };
+        app.windows
             .values()
             .filter(|window| Arc::ptr_eq(&window.borrow().profile, profile))
             .cloned()
@@ -1706,6 +1777,8 @@ fn profile_windows(profile: &SharedProfile) -> Vec<BrowserWindow> {
 
 fn refresh_profile_chrome(profile: &SharedProfile) {
     for window in profile_windows(profile) {
+        site_notifications::sync(&window);
+        shortcut_actions::install(&window);
         refresh_theme(&window);
         refresh(&window, false);
         refresh_bookmarks(&window);
@@ -1789,6 +1862,10 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         clear_data::apply(window, id, route);
         return;
     }
+    if section == "permissions" {
+        permission_actions::revoke(window, id, route);
+        return;
+    }
     if section == "site-appearance" {
         site_appearance::change(window, id, route);
         return;
@@ -1870,6 +1947,16 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         return;
     }
     let profile = window.borrow().profile.clone();
+    if section == "reports" {
+        if pages::parameter(route, "clear") == "1"
+            && let Ok(mut profile) = profile.lock()
+            && let Err(error) = scterra::reports::runtime::clear(&mut profile)
+        {
+            eprintln!("Could not clear diagnostic log: {error}");
+        }
+        load_tab(window, id, "sc://reports/");
+        return;
+    }
     if section == "settings" {
         let source = pages::parameter(route, "import");
         if !source.is_empty() {
@@ -1936,7 +2023,29 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     let refused = |problem: &str, draft: &str| {
         pages::make_url(settings::PAGE, &[("problem", problem), ("draft", draft)]) + "#browsing"
     };
-    let (changed, back) = if key == "home-page" {
+    let shortcut = pages::parameter(route, "shortcut");
+    let (changed, back) = if !shortcut.is_empty() {
+        let keys = match pages::parameter(route, "operation").as_str() {
+            "reset" => None,
+            "disable" => Some(Vec::new()),
+            "set" => Some(vec![pages::parameter(route, "value")]),
+            _ => {
+                drop(locked);
+                return;
+            }
+        };
+        match scterra::tab_tools::shortcuts::edit_override(
+            &mut values.shortcut_overrides,
+            &shortcut,
+            keys,
+        ) {
+            Ok(changed) => (changed, format!("{}#keyboard", settings::PAGE)),
+            Err(problem) => (
+                false,
+                pages::make_url(settings::PAGE, &[("shortcut-error", &problem)]) + "#keyboard",
+            ),
+        }
+    } else if key == "home-page" {
         let typed = pages::parameter(route, "value");
         if settings::set(values, &key, &typed) {
             (true, browsing)
@@ -2006,29 +2115,6 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
         }
     }
     show_again(window, id, &back);
-}
-
-fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {
-    let match_case = {
-        let mut state = window.borrow_mut();
-        state.find_query = text.into();
-        state.find_match_case
-    };
-    if let Some(host) = browser(window).and_then(|browser| browser.host()) {
-        if text.is_empty() {
-            host.stop_finding(1);
-            if let Some(chrome) = active_chrome(window) {
-                chrome.find_result(None);
-            }
-        } else {
-            host.find(
-                Some(&CefString::from(text)),
-                i32::from(forward),
-                i32::from(match_case),
-                i32::from(next),
-            );
-        }
-    }
 }
 
 fn dispatch(id: WindowId, command: Command) {
@@ -2116,24 +2202,48 @@ fn dispatch(id: WindowId, command: Command) {
                 add_tab(&window, saved, true);
             }
         }
+        Command::EndRecentCycle => window.borrow_mut().recent_cycle.end(),
         Command::NextTab(step) => {
             let workspace = active_workspace(&window);
+            let recent_order = window
+                .borrow()
+                .profile
+                .lock()
+                .is_ok_and(|profile| profile.data.settings.recent_tab_order);
+            let mut cycle = std::mem::take(&mut window.borrow_mut().recent_cycle);
             let candidate = {
                 let state = window.borrow();
-                let local = state
+                let mut local = state
                     .tabs
                     .iter()
                     .filter(|tab| tab.saved.workspace == workspace)
                     .collect::<Vec<_>>();
-                local
-                    .iter()
-                    .position(|tab| tab.id == state.active)
-                    .map(|index| {
-                        local[(index as i32 + step).rem_euclid(local.len() as i32) as usize].id
-                    })
+                if recent_order {
+                    local.sort_by_key(|tab| {
+                        (
+                            tab.id != state.active,
+                            std::cmp::Reverse(tab.last_active_at),
+                        )
+                    });
+                    cycle.step(
+                        &local.iter().map(|tab| tab.id).collect::<Vec<_>>(),
+                        state.active,
+                        step,
+                    )
+                } else {
+                    local
+                        .iter()
+                        .position(|tab| tab.id == state.active)
+                        .map(|index| {
+                            local[(index as i32 + step).rem_euclid(local.len() as i32) as usize].id
+                        })
+                }
             };
             if let Some(candidate) = candidate {
                 activate(&window, candidate);
+            }
+            if recent_order {
+                window.borrow_mut().recent_cycle = cycle;
             }
         }
         Command::NumberTab(index) => {
@@ -2356,7 +2466,7 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Quit => {
-            persist_sessions();
+            flush_sessions();
             let windows = APP.with(|state| {
                 let mut state = state.borrow_mut();
                 let app = state.as_mut().expect("application");
@@ -2377,39 +2487,31 @@ fn dispatch(id: WindowId, command: Command) {
                 }
             }
         }
-        Command::StartFind => {
-            if let Some(chrome) = active_chrome(&window) {
-                chrome.show_find(true);
-            }
-        }
+        Command::RefreshPermissions => permission_actions::refresh(&window),
+        Command::PermissionAnswer(id, allowed) => permission_actions::answer(&window, id, allowed),
+        Command::StartFind => find_actions::show(&window, false),
+        Command::FindInTab(tab, query) => find_actions::open_in_tab(&window, tab, query),
+        Command::TabTextResult(reply) => find_actions::text_reply(&window, reply),
         Command::FindMatchCase => {
             let (enabled, query) = {
                 let mut state = window.borrow_mut();
-                state.find_match_case = !state.find_match_case;
-                (state.find_match_case, state.find_query.clone())
+                state.find_bar.match_case = !state.find_bar.match_case;
+                (state.find_bar.match_case, state.find_bar.text.clone())
             };
             if let Some(chrome) = active_chrome(&window) {
                 chrome.set_match_case(enabled);
                 chrome.find.request_focus();
             }
-            find(&window, &query, true, false);
+            find_actions::query(&window, &query, true, false);
         }
-        Command::Find(query) => find(&window, &query, true, false),
+        Command::Find(query) => find_actions::query(&window, &query, true, false),
         Command::FindNext(forward) => {
             let query = active_chrome(&window).map_or_else(String::new, |chrome| {
                 CefString::from(&chrome.find.text()).to_string()
             });
-            find(&window, &query, forward, true);
+            find_actions::query(&window, &query, forward, true);
         }
-        Command::CloseFind => {
-            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
-                host.stop_finding(1);
-            }
-            if let Some(chrome) = active_chrome(&window) {
-                chrome.show_find(false);
-            }
-            focus_page(&window);
-        }
+        Command::CloseFind => find_actions::close(&window),
         Command::Zoom(step) => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
                 let level = step.map_or(0.0, |step| (host.zoom_level() + step).clamp(-5.0, 5.0));
@@ -2423,6 +2525,8 @@ fn dispatch(id: WindowId, command: Command) {
                 persist_sessions();
             }
         }
+        Command::Notifications(action) => site_notifications::act(&window, action),
+        Command::BookmarkAllTabs => bookmark_actions::bookmark_all_tabs(&window),
         Command::Bookmark => {
             let saved = active_saved(&window);
             let profile = window.borrow().profile.clone();
@@ -2460,10 +2564,8 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::BookmarksBar => toggle_setting(&window, "bookmarks-bar"),
-        Command::BookmarkFolder(id) => navigate(
-            &window,
-            &pages::make_url("sc://bookmarks/", &[("folder", &id.to_string())]),
-        ),
+        Command::BookmarkFolder(id) => bookmark_actions::show_folder_menu(&window, Some(id), 0),
+        Command::BookmarkOverflow(skip) => bookmark_actions::show_folder_menu(&window, None, skip),
         Command::Pin => toggle_pin(&window),
         Command::Mute => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
@@ -2523,6 +2625,18 @@ fn dispatch(id: WindowId, command: Command) {
         Command::ExportBookmarks(tab, path) => bookmark_actions::export_file(&window, tab, &path),
         Command::OpenFile => file_actions::open(&window),
         Command::SaveHtml => file_actions::save_html(&window),
+        Command::SaveMhtml => file_actions::save_mhtml(&window),
+        Command::Screenshot => file_actions::screenshot(&window),
+        Command::PickElement => element_picker::start(&window, element_picker::Purpose::Hide),
+        Command::WatchElement => element_picker::start(&window, element_picker::Purpose::Watch),
+        Command::PickedElement(purpose, tab, epoch, address, selector) => match purpose {
+            element_picker::Purpose::Hide => {
+                site_appearance::picked(&window, tab, epoch, &address, &selector)
+            }
+            element_picker::Purpose::Watch => {
+                element_picker::picked_watch(&window, tab, epoch, &address, &selector)
+            }
+        },
         Command::ToggleReader => reader_actions::toggle(&window),
         Command::TranslateMenu => {}
         Command::Translate(language) => assistant_actions::translate(&window, language),
@@ -2575,6 +2689,13 @@ const MENU: &[(&str, Command)] = &[
     ("Settings", Command::Page("sc://settings/")),
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
+    ("Screenshot", Command::Screenshot),
+    ("Save page as web archive (MHTML)", Command::SaveMhtml),
+    ("Hide part of this page", Command::PickElement),
+    (
+        "Watch part of this page (Ctrl+Alt+J)",
+        Command::WatchElement,
+    ),
     ("Reader view", Command::ToggleReader),
     ("Translate page", Command::TranslateMenu),
     ("Print", Command::Print),
@@ -2585,6 +2706,14 @@ const MENU: &[(&str, Command)] = &[
     ("QR code for this page", Command::ShareQr),
     ("View page source", Command::ViewSource),
     ("Developer tools", Command::DevTools),
+    ("Split: more room on left", Command::SplitRatio(0.7, true)),
+    ("Split: equal panes", Command::SplitRatio(0.5, true)),
+    ("Split: more room on right", Command::SplitRatio(0.3, true)),
+    (
+        "Notifications",
+        Command::Notifications(site_notifications::Action::Show),
+    ),
+    ("Site permissions", Command::Page("sc://permissions/")),
     ("Quit", Command::Quit),
 ];
 
@@ -2640,5 +2769,18 @@ wrap_menu_model_delegate! {
                 enqueue(self.id, action.clone());
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod late_callback_tests {
+    use super::*;
+    #[test]
+    fn session_and_profile_refresh_callbacks_are_noops_after_application_teardown() {
+        assert!(APP.with(|state| state.borrow().is_none()));
+        let profile = Arc::new(Mutex::new(Profile::private(&Default::default())));
+        flush_sessions();
+        assert!(profile_windows(&profile).is_empty());
+        refresh_profile_chrome(&profile);
     }
 }

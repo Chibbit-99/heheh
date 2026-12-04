@@ -62,3 +62,78 @@ pub fn is_sidebar_sites(value: &Value) -> bool {
             })
     })
 }
+
+/// Sidebar pages stay on the web; embedded assistant previews must never gain
+/// a host through a panel, even if the preview protocol is registered later.
+pub fn allows_navigation(address: &str, main_frame: bool) -> bool {
+    Url::parse(address).is_ok_and(|url| {
+        if main_frame {
+            matches!(url.scheme(), "http" | "https")
+        } else {
+            !matches!(url.scheme(), "sc" | "sc-preview")
+        }
+    })
+}
+
+#[derive(Clone, Copy)]
+pub enum HiddenFor {
+    Resizing,
+    Fullscreen,
+}
+
+/// Reasons are independent: ending a resize must not reveal a fullscreen panel.
+#[derive(Clone, Copy, Default)]
+pub struct HiddenReasons(u8);
+impl HiddenReasons {
+    pub fn set(&mut self, reason: HiddenFor, hidden: bool) {
+        let bit = match reason {
+            HiddenFor::Resizing => 1,
+            HiddenFor::Fullscreen => 2,
+        };
+        if hidden {
+            self.0 |= bit;
+        } else {
+            self.0 &= !bit;
+        }
+    }
+    pub fn is_hidden(self) -> bool {
+        self.0 != 0
+    }
+}
+
+#[cfg(test)]
+mod panel_policy_tests {
+    use super::*;
+    #[test]
+    fn panel_main_frames_stay_web_only_and_subframes_cannot_embed_privileged_schemes() {
+        for address in ["https://example.test/", "http://localhost:80/"] {
+            assert!(allows_navigation(address, true));
+        }
+        for address in [
+            "sc://settings/",
+            "SC-PREVIEW://id/file.html",
+            "file:///etc/passwd",
+            "about:blank",
+            "javascript:alert(1)",
+        ] {
+            assert!(!allows_navigation(address, true));
+        }
+        for address in ["sc://settings/", "SC-PREVIEW://id/file.html"] {
+            assert!(!allows_navigation(address, false));
+        }
+        for address in ["about:blank", "data:text/html,hello", "https://embed.test/"] {
+            assert!(allows_navigation(address, false));
+        }
+    }
+    #[test]
+    fn ending_one_hidden_reason_does_not_cancel_another() {
+        let mut reasons = HiddenReasons::default();
+        assert!(!reasons.is_hidden());
+        reasons.set(HiddenFor::Resizing, true);
+        reasons.set(HiddenFor::Fullscreen, true);
+        reasons.set(HiddenFor::Resizing, false);
+        assert!(reasons.is_hidden());
+        reasons.set(HiddenFor::Fullscreen, false);
+        assert!(!reasons.is_hidden());
+    }
+}
