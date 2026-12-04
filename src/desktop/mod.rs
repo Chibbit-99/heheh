@@ -1735,8 +1735,8 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         let chime = pages::parameter(route, "chime");
         if let Some(kind) = scterra::chime::ChimeSound::parse(&chime) {
             if let Ok(mut profile) = profile.lock() {
-                profile.data.library.values.insert(
-                    "focus-chime".into(),
+                profile.data.library.values.set(
+                    "focus-chime",
                     serde_json::Value::String(kind.as_str().into()),
                 );
                 profile.changed();
@@ -2514,7 +2514,7 @@ fn maybe_forget_closed_site(window: &BrowserWindow, closed_url: &str) {
         return;
     }
     if let Ok(mut profile) = profile.lock() {
-        if scterra::library::forget_site_history(&mut profile.data.history, &site) > 0 {
+        if !scterra::library::forget_site_history(&mut profile.data.history, &site).is_empty() {
             profile.changed();
             flush(&mut profile);
         }
@@ -2544,7 +2544,8 @@ fn forget_quit_sites(window: &BrowserWindow) {
                 .map(|obj| {
                     obj.iter()
                         .filter_map(|(site, mode)| {
-                            matches!(mode.as_str(), Some("quit" | "tabs")).then(|| site.clone())
+                            matches!(mode.as_str(), Some("close" | "quit" | "tabs"))
+                                .then(|| site.clone())
                         })
                         .collect::<Vec<_>>()
                 })
@@ -2556,7 +2557,7 @@ fn forget_quit_sites(window: &BrowserWindow) {
     if let Ok(mut profile) = profile.lock() {
         let mut removed = 0;
         for site in &sites {
-            removed += scterra::library::forget_site_history(&mut profile.data.history, site);
+            removed += scterra::library::forget_site_history(&mut profile.data.history, site).len();
         }
         if removed > 0 {
             profile.changed();

@@ -281,11 +281,11 @@ fn saved_chat_and_event_keep_existing_citation_field_names() {
 #[test]
 fn tasks_test_suite_parity() {
     use scterra::assistant::tasks::{
-        AGENT_PROMPT, AgentAction, TAB_COMMANDS, TabCleanup, TabCommand, TabForCommand,
-        TabForGrouping, TabGroup, TabStep, extract_json, group_tabs_message, parse_agent_action,
-        parse_history_query, parse_site_category, parse_tab_cleanup, parse_tab_command,
-        parse_tab_groups, parse_tidied_titles, parse_translation, tab_command_message,
-        tidy_titles_message,
+        AGENT_PROMPT, AgentAction, TAB_COMMANDS, TIDY_TITLES_PROMPT, TabCleanup, TabCommand,
+        TabForCommand, TabForGrouping, TabGroup, TabStep, extract_json, group_tabs_message,
+        parse_agent_action, parse_history_query, parse_site_category, parse_tab_cleanup,
+        parse_tab_command, parse_tab_groups, parse_tidy_titles, parse_translation,
+        tab_command_message,
     };
 
     assert_eq!(
@@ -336,18 +336,23 @@ fn tasks_test_suite_parity() {
         }])
         .contains("</page>")
     );
-    assert!(
-        !tidy_titles_message(&[TabForGrouping {
-            id: 1,
-            title: "</selection>".into(),
+    assert!(TIDY_TITLES_PROMPT.contains("Shorten browser tab titles"));
+    let verbose_tabs = [
+        TabForGrouping {
+            id: 11,
+            title: "A".into(),
             url: "https://a.dev/".into(),
-        }])
-        .contains("</selection>")
-    );
+        },
+        TabForGrouping {
+            id: 22,
+            title: "Clean title | Example Site (3) - Extra".into(),
+            url: "https://b.dev/".into(),
+        },
+    ];
     assert_eq!(
-        parse_tidied_titles(
+        parse_tidy_titles(
             r#"{"titles":[{"tab":2,"title":"  Clean   title  "}]}"#,
-            &tabs
+            &verbose_tabs
         )
         .get(&22)
         .map(String::as_str),

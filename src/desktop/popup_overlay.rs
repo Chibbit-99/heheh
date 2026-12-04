@@ -7,12 +7,14 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
-    library::forget_site_history,
+    library::{forget_site_history, storage::KeyValue},
     navigation::is_web,
     privacy::{
-        PERMISSION_LABELS, SITE_CONTENT_BLOCKS, SiteContentBlock,
+        SiteContentBlock,
+        permissions::PERMISSION_LABELS,
         service::{Protection, site_authority},
-        set_site_block, site_blocks,
+        site_blocks,
+        site_content::{SITE_CONTENT_BLOCKS, set_site_block},
     },
     profile::SavedTab,
     site_controls_view::{
@@ -818,7 +820,7 @@ pub(super) fn forget_site_now(window: &BrowserWindow, url: &str) {
         (state.profile.clone(), state.context.clone())
     };
     if let Ok(mut profile) = profile.lock() {
-        if forget_site_history(&mut profile.data.history, &site) > 0 {
+        if !forget_site_history(&mut profile.data.history, &site).is_empty() {
             profile.changed();
             flush(&mut profile);
         }
@@ -835,10 +837,7 @@ pub(super) fn forget_site_now(window: &BrowserWindow, url: &str) {
     }
 }
 
-pub(super) fn forget_rule_for_site(
-    values: &BTreeMap<String, serde_json::Value>,
-    url: &str,
-) -> ForgetRule {
+pub(super) fn forget_rule_for_site(values: &KeyValue, url: &str) -> ForgetRule {
     let Some(site) = site_of(url) else {
         return ForgetRule::Keep;
     };
@@ -1416,7 +1415,7 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
     ))
 }
 
-fn read_string_set(values: &BTreeMap<String, serde_json::Value>, key: &str) -> BTreeSet<String> {
+fn read_string_set(values: &KeyValue, key: &str) -> BTreeSet<String> {
     values
         .get(key)
         .and_then(|v| v.as_array())
@@ -1426,25 +1425,18 @@ fn read_string_set(values: &BTreeMap<String, serde_json::Value>, key: &str) -> B
         .collect()
 }
 
-fn write_string_set(
-    values: &mut BTreeMap<String, serde_json::Value>,
-    key: &str,
-    set: &BTreeSet<String>,
-) {
+fn write_string_set(values: &mut KeyValue, key: &str, set: &BTreeSet<String>) {
     if set.is_empty() {
-        values.remove(key);
+        values.delete(key);
     } else {
-        values.insert(
-            key.to_owned(),
+        values.set(
+            key,
             serde_json::Value::Array(set.iter().cloned().map(serde_json::Value::String).collect()),
         );
     }
 }
 
-fn read_string_map(
-    values: &BTreeMap<String, serde_json::Value>,
-    key: &str,
-) -> BTreeMap<String, String> {
+fn read_string_map(values: &KeyValue, key: &str) -> BTreeMap<String, String> {
     values
         .get(key)
         .and_then(|v| v.as_object())
@@ -1454,19 +1446,15 @@ fn read_string_map(
         .collect()
 }
 
-fn write_string_map(
-    values: &mut BTreeMap<String, serde_json::Value>,
-    key: &str,
-    map: &BTreeMap<String, String>,
-) {
+fn write_string_map(values: &mut KeyValue, key: &str, map: &BTreeMap<String, String>) {
     if map.is_empty() {
-        values.remove(key);
+        values.delete(key);
     } else {
         let mut obj = serde_json::Map::new();
         for (k, val) in map {
             obj.insert(k.clone(), serde_json::Value::String(val.clone()));
         }
-        values.insert(key.to_owned(), serde_json::Value::Object(obj));
+        values.set(key, serde_json::Value::Object(obj));
     }
 }
 

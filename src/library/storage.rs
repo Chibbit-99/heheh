@@ -31,4 +31,4 @@ impl KeyValue {
     }
 }
 
-pub use crate::privacy::permissions::{PermissionDecision, PermissionStore as Permissions};
+pub use crate::privacy::permissions::PermissionStore as Permissions;
