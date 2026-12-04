@@ -195,7 +195,7 @@ fn page_rows(items: impl Iterator<Item = (String, String, String)>, empty: &str)
         };
         let _ = write!(
             output,
-            "<li><div>{}<small>{}</small></div>{}</li>",
+            "<li data-search-item><div>{}<small>{}</small></div>{}</li>",
             link(&address, title),
             escape(&address),
             link(&remove, "Remove")
@@ -376,7 +376,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     .join(" · ");
                 let _ = write!(
                     rows,
-                    "<li><div><strong>{}</strong><small>{}</small><small>{}</small></div><span>{controls}</span></li>",
+                    "<li data-search-item><div><strong>{}</strong><small>{}</small><small>{}</small></div><span>{controls}</span></li>",
                     escape(&download.name),
                     escape(&download.path),
                     escape(&status)
@@ -457,15 +457,44 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 );
                 let _ = write!(
                     preferences,
-                    "<li><div><strong>{label}</strong><small>{text}</small></div>{action}</li>"
+                    "<li data-search-item><div><strong>{label}</strong><small>{text}</small></div>{action}</li>"
                 );
             }
+            let chime_current = data
+                .library
+                .values
+                .get("focus-chime")
+                .and_then(|value| value.as_str())
+                .and_then(scterra::chime::ChimeSound::parse)
+                .unwrap_or(scterra::chime::ChimeSound::Chime);
+            let mut chimes = String::new();
+            for (choice, label) in [
+                (scterra::chime::ChimeSound::None, "Off"),
+                (scterra::chime::ChimeSound::Chime, "Chime"),
+                (scterra::chime::ChimeSound::Bell, "Bell"),
+                (scterra::chime::ChimeSound::Soft, "Soft"),
+            ] {
+                let active = if choice == chime_current {
+                    format!("<strong>{}</strong>", escape(label))
+                } else {
+                    link(
+                        &make_url("sc://settings/change", &[("chime", choice.as_str())]),
+                        label,
+                    )
+                };
+                chimes.push_str(&active);
+            }
+            chimes.push_str(&link(
+                &make_url("sc://settings/change", &[("play-chime", "1")]),
+                "Preview chime",
+            ));
             (
                 "Settings",
                 format!(
-                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}{}</div>{}",
+                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><h2>Focus chime</h2><div class=\"shortcuts\">{chimes}</div><div class=\"shortcuts\">{}{}{}</div>{}",
                     link(super::clear_data::PAGE, "Clear browsing data"),
                     link(super::site_appearance::PAGE, "Site appearance"),
+                    link("sc://flags/", "Experimental flags"),
                     if private {
                         String::new()
                     } else {
@@ -473,6 +502,47 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                     }
                 ),
             )
+        }
+        "flags" => {
+            let enabled_refs = data
+                .settings
+                .flags
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            let changed = parameter(url, "changed") == "1";
+            let view = scterra::flags_page_view::flags_page_view(&enabled_refs, changed);
+            let mut body = format!(
+                "<div class=\"flags-banner\"><p>{}</p><div class=\"shortcuts\">{}",
+                escape(view.notice),
+                link("sc://flags/change?reset=1", "Reset all"),
+            );
+            if let Some(restart) = view.restart_label {
+                let _ = write!(body, "<span>{}</span>", escape(restart));
+            }
+            body.push_str("</div></div>");
+            for group in &view.groups {
+                if let Some(heading) = group.heading {
+                    let _ = write!(body, "<h2>{}</h2>", escape(heading));
+                }
+                body.push_str("<ul>");
+                for row in &group.rows {
+                    let state = if row.checked { "Enabled" } else { "Default" };
+                    let action_url = make_url("sc://flags/change", &[("toggle", row.id)]);
+                    let toggle_label = if row.checked { "Turn off" } else { "Turn on" };
+                    let _ = write!(
+                        body,
+                        "<li data-search-item data-flag-row=\"{}\"><div><strong>{}</strong><small>{}</small><small>#{}</small></div><span><small>{state}</small>{}</span></li>",
+                        escape(row.id),
+                        escape(row.name),
+                        escape(row.description),
+                        escape(row.id),
+                        link(&action_url, toggle_label),
+                    );
+                }
+                body.push_str("</ul>");
+            }
+            ("Flags", body)
         }
         "site-appearance" => (
             "Site appearance",
@@ -591,10 +661,17 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     } else {
         format!("<h1>{title}</h1>")
     };
+    let mut html_attrs = String::from("lang=\"en\"");
+    if data.settings.theme == Theme::Dark {
+        html_attrs.push_str(" data-theme=\"dark\"");
+    }
+    for attr in scterra::fun_flags::root_flag_attributes(data.settings.flags.iter().map(String::as_str)) {
+        let _ = write!(html_attrs, " {}=\"\"", escape(&attr));
+    }
     (
         status,
         format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
+            "<!doctype html><html {html_attrs}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
             escape(section),
         ),
     )
@@ -610,6 +687,10 @@ pub fn styles() -> &'static str {
             css.push_str(line);
             css.push('\n');
         }
+        css.push_str(scterra::fun_flags::FUN_FLAGS_CSS);
+        css.push('\n');
+        css.push_str(scterra::mark_found::MARK_FOUND_CSS);
+        css.push('\n');
         css
     })
 }

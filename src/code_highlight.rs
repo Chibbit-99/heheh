@@ -18,6 +18,20 @@ pub enum TokenKind {
     Attr,
 }
 
+impl TokenKind {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Plain => "plain",
+            Self::Comment => "comment",
+            Self::String => "string",
+            Self::Number => "number",
+            Self::Keyword => "keyword",
+            Self::Tag => "tag",
+            Self::Attr => "attr",
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Token<'a> {
     pub kind: TokenKind,

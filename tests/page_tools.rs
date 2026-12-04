@@ -41,6 +41,22 @@ fn validates_new_tab_controls_and_raster_types() {
     }
     assert!(newtab::is_dark_color("#101010"));
     assert!(!newtab::is_dark_color("#f0f0f0"));
+
+    // Settings rejects an invalid newTab object by falling back to defaults.
+    let sanitized: scterra::profile::Settings =
+        serde_json::from_value(json!({"newTab": {"widgets": [{"id": "nope", "size": "full"}]}}))
+            .unwrap();
+    assert_eq!(sanitized.new_tab, newtab::NewTabConfig::default());
+    let accepted: scterra::profile::Settings =
+        serde_json::from_value(json!({"newTab": {"dim": 15}})).unwrap();
+    assert_eq!(accepted.new_tab.dim, 15);
+
+    // Crash report stacks drop message lines, URLs, and personal directory paths.
+    let stack = "TypeError: secret https://bank.example/a\n    at run (/home/alex/app/out/main/index.js:10:2)\n    at C:\\Users\\alex\\app\\x.js:1:1";
+    assert_eq!(
+        scterra::reports::diagnostics::scrub_stack(Some(stack)).as_deref(),
+        Some("at run (index.js:10:2)\nat x.js:1:1")
+    );
 }
 
 #[test]

@@ -26,6 +26,15 @@ impl ChimeSound {
         }
     }
 
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::None => "none",
+            Self::Chime => "chime",
+            Self::Bell => "bell",
+            Self::Soft => "soft",
+        }
+    }
+
     fn preset(self) -> Option<(Wave, &'static [Note])> {
         match self {
             Self::None => None,
@@ -46,6 +55,15 @@ type Note = (u16, u16, u16);
 pub enum Wave {
     Sine,
     Triangle,
+}
+
+impl Wave {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Sine => "sine",
+            Self::Triangle => "triangle",
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -94,4 +112,32 @@ pub fn chime_schedule(sound: ChimeSound, volume: f64) -> Option<ChimeSchedule> {
             })
             .collect(),
     })
+}
+
+/// Builds a self-contained WebAudio synthesis script matching `chime.ts` for
+/// execution in a Chromium `Frame` (`execute_java_script`). Returns `None` when
+/// muted (`ChimeSound::None`) or `volume <= 0`.
+pub fn chime_playback_script(sound: ChimeSound, volume: f64) -> Option<String> {
+    let schedule = chime_schedule(sound, volume)?;
+    let wave = schedule.wave.as_str();
+    let floor = schedule.floor_gain;
+    let peak = schedule.peak_gain_per_voice;
+    let tones = schedule
+        .tones
+        .iter()
+        .map(|tone| {
+            format!(
+                "[{},{},{},{},{}]",
+                tone.frequency_hz,
+                f64::from(tone.start_ms) / 1000.0,
+                f64::from(tone.attack_end_ms) / 1000.0,
+                f64::from(tone.release_end_ms) / 1000.0,
+                f64::from(tone.stop_ms) / 1000.0,
+            )
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    Some(format!(
+        "(() => {{ try {{ const Ctx = window.AudioContext || window.webkitAudioContext; if (!Ctx) return; const ctx = (window.__scChimeCtx ??= new Ctx()); if (ctx.state === 'suspended') void ctx.resume(); const base = ctx.currentTime; for (const [hz, at, attack, release, stop] of [{tones}]) {{ const osc = ctx.createOscillator(); const gain = ctx.createGain(); osc.type = '{wave}'; osc.frequency.value = hz; gain.gain.setValueAtTime({floor}, base + at); gain.gain.exponentialRampToValueAtTime({peak}, base + attack); gain.gain.exponentialRampToValueAtTime({floor}, base + release); osc.connect(gain).connect(ctx.destination); osc.start(base + at); osc.stop(base + stop); }} }} catch {{}} }})()"
+    ))
 }

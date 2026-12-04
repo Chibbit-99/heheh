@@ -285,6 +285,31 @@ wrap_load_handler! {
                 return;
             }
             let url = CefString::from(&frame.url()).to_string();
+            if is_internal(&url) {
+                let profile = window.borrow().profile.clone();
+                if let Ok(profile) = profile.lock() {
+                    let flag_refs = profile
+                        .data
+                        .settings
+                        .flags
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>();
+                    let script = scterra::fun_flags::apply_fun_flags_script(&flag_refs);
+                    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+                }
+                if let Ok(parsed) = Url::parse(&url) {
+                    let find = pages::parameter(&parsed, "find");
+                    let words = scterra::mark_found::split_find_words(&find);
+                    if let Some(script) = scterra::mark_found::mark_found_script(
+                        "[data-turn], [data-search-item]",
+                        &words,
+                    ) {
+                        frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+                    }
+                }
+                return;
+            }
             if !is_web(&url) {
                 return;
             }
@@ -397,10 +422,17 @@ pub(super) fn resource_privacy(
         .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
     let profile = profile.lock().ok()?;
     let settings = &profile.data.settings;
-    let block = request.resource_type() == ResourceType::IMAGE
-        && page.is_some_and(|page| {
-            scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, &page)
-        });
+    let resource_type = request.resource_type();
+    let block = page.as_deref().is_some_and(|page| {
+        (resource_type == ResourceType::IMAGE
+            && scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, page))
+            || (resource_type == ResourceType::SCRIPT
+                && scterra::privacy::site_blocks(
+                    &settings.privacy.site_content,
+                    page,
+                    scterra::privacy::SiteContentBlock::Scripts,
+                ))
+    });
     Some(RequestPrivacy::new(settings.global_privacy_control, block))
 }
 

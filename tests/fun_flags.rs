@@ -70,3 +70,26 @@ fn honors_disco_precedence_and_reduced_motion() {
     assert_eq!(accent_mode(&["disco-accent"], true), None);
     assert_eq!(accent_mode(&["disco-accent", "day-cycle"], true), None);
 }
+
+#[test]
+fn sanitizes_flag_ids_and_generates_dom_accent_and_clack_scripts() {
+    use scterra::fun_flags::{
+        FUN_FLAGS_CSS, apply_fun_flags_script, clack_script, root_flag_attributes, valid_flag_id,
+    };
+
+    assert!(valid_flag_id("retro-screen"));
+    assert!(!valid_flag_id(""));
+    assert!(!valid_flag_id("UPPER"));
+    assert!(!valid_flag_id("bad\"onclick"));
+    assert_eq!(
+        root_flag_attributes(["retro-screen", "bad\"x", "day-cycle", "retro-screen"]),
+        ["data-flag-retro-screen", "data-flag-day-cycle"]
+    );
+    let script = apply_fun_flags_script(&["retro-screen", "bad\"x", "day-cycle"]);
+    assert!(script.contains(r#"["retro-screen","day-cycle"]"#));
+    assert!(!script.contains("bad"));
+    assert!(script.contains("--sc-chroma"));
+    assert!(FUN_FLAGS_CSS.contains("html[data-flag-retro-screen]"));
+    assert!(clack_script().contains("data-flag-clicky-keys"));
+    assert!(clack_script().contains("1800"));
+}

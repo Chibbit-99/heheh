@@ -3,6 +3,7 @@
 
 const KEY_STEP: f64 = 16.0;
 const RELEASED_MOVES: u8 = 3;
+pub const RESET_TITLE: &str = "Drag to resize. Double-click to reset";
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Edge {
@@ -17,6 +18,27 @@ impl Edge {
             Self::Right => 1.0,
         }
     }
+
+    pub const fn position_class(self) -> &'static str {
+        match self {
+            Self::Left => "-left-0.75",
+            Self::Right => "-right-0.75",
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SeparatorView {
+    pub role: &'static str,
+    pub aria_orientation: &'static str,
+    pub aria_label: String,
+    pub aria_valuenow: i32,
+    pub aria_valuemin: i32,
+    pub aria_valuemax: i32,
+    pub tabindex: i32,
+    pub title: Option<&'static str>,
+    pub edge: Edge,
+    pub active: bool,
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -152,5 +174,26 @@ impl ResizeHandle {
 
     pub fn double_click(&self) -> Option<ResizeEffect> {
         self.can_reset.then_some(ResizeEffect::Reset)
+    }
+
+    pub fn set_width(&mut self, width: f64) {
+        if width.is_finite() {
+            self.width = width.clamp(self.min, self.max).round();
+        }
+    }
+
+    pub fn separator_view(&self, label: &str) -> SeparatorView {
+        SeparatorView {
+            role: "separator",
+            aria_orientation: "vertical",
+            aria_label: label.into(),
+            aria_valuenow: self.width.round() as i32,
+            aria_valuemin: self.min.round() as i32,
+            aria_valuemax: self.max.round() as i32,
+            tabindex: 0,
+            title: self.can_reset.then_some(RESET_TITLE),
+            edge: self.edge,
+            active: self.is_dragging(),
+        }
     }
 }

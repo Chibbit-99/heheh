@@ -27,7 +27,8 @@ pub struct DownloadInfo {
     pub open_when_done: bool,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "kebab-case")]
 pub enum DownloadAction {
     Pause,
     Resume,

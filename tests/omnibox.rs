@@ -295,3 +295,154 @@ fn supports_scopes_and_site_search_keywords() {
     );
     assert_eq!(rows[1].detail.as_deref(), Some("Search Google"));
 }
+
+#[test]
+fn autofill_controller_enforces_end_typing_ime_composition_and_selection_guards() {
+    use scterra::omnibox::{AutofillController, AutofillSelection};
+
+    let urls = ["https://www.github.com/sc-simpledev/scBrowser"];
+    let mut ctl = AutofillController::new();
+
+    // Typing at the end completes and selects the untyped suffix in UTF-16 units.
+    ctl.note_input(Some("gi"), "git", Some(3));
+    assert_eq!(
+        ctl.update(Some("git"), urls, true, Some((3, 3))),
+        Some(AutofillSelection {
+            text: "github.com/".into(),
+            url: "https://www.github.com/".into(),
+            from_utf16: 3,
+            to_utf16: 11,
+        })
+    );
+    assert_eq!(ctl.display_value(Some("git")), Some("github.com/"));
+
+    // Accepting keeps the completed text only when the input still shows it.
+    assert_eq!(ctl.accept(Some("github.com/")), Some("github.com/".into()));
+    assert!(ctl.current().is_none());
+
+    // Backspace / deletion does not re-complete the tail that was just erased.
+    ctl.note_input(Some("github.com/"), "git", Some(3));
+    assert_eq!(ctl.update(Some("git"), urls, true, Some((3, 3))), None);
+
+    // IME composition suppresses inline completion until composition ends.
+    ctl.composition_start();
+    assert!(ctl.is_composing());
+    ctl.note_input(Some("gi"), "git", Some(3));
+    assert_eq!(ctl.update(Some("git"), urls, true, Some((3, 3))), None);
+    ctl.composition_end();
+
+    // Moving the caret away from the end before completion runs cancels autofill.
+    ctl.note_input(Some("gi"), "git", Some(3));
+    assert_eq!(ctl.update(Some("git"), urls, true, Some((1, 1))), None);
+
+    // Dismissing clears active autofill and reverts display_value to the raw draft.
+    ctl.note_input(Some("gi"), "git", Some(3));
+    assert!(ctl.update(Some("git"), urls, true, Some((3, 3))).is_some());
+    assert!(ctl.dismiss());
+    assert!(!ctl.dismiss());
+    assert_eq!(ctl.display_value(Some("git")), Some("git"));
+    assert_eq!(ctl.display_value(None), None);
+}
+
+#[test]
+fn suggestion_list_view_matches_icons_query_highlights_and_keyboard_hints() {
+    use scterra::navigation::default_search_keywords;
+    use scterra::omnibox::{
+        HIGHLIGHTED_KINDS, MatchedText, SUGGESTION_POPUP_PADDING, SUGGESTION_ROW_HEIGHT,
+        SuggestionIcon, match_text, suggestion_hint, suggestion_list_view,
+    };
+
+    assert_eq!(SUGGESTION_POPUP_PADDING, 6);
+    assert_eq!(SUGGESTION_ROW_HEIGHT, 36);
+    assert_eq!(
+        HIGHLIGHTED_KINDS,
+        [Kind::Tab, Kind::Bookmark, Kind::History, Kind::SearchSuggestion]
+    );
+
+    let tabs = [OpenTab {
+        id: 7,
+        url: "https://yt.example/watch",
+        title: "YT Video",
+    }];
+    let bookmarks = [Bookmark {
+        url: "https://yt.example/saved".into(),
+        title: "Saved YT".into(),
+    }];
+    let history_entry = visit("https://yt.example/old", "Old YT");
+    let history = [&history_entry];
+    let keywords = default_search_keywords();
+    let mut rows = build_suggestions(
+        "yt",
+        &Options {
+            tabs: &tabs,
+            active_tab: Some(1),
+            bookmarks: &bookmarks,
+            history: &history,
+            keywords: &keywords,
+            search_suggestions: &["yt music"],
+            ..Options::default()
+        },
+    );
+    let bookmark_index = rows
+        .iter()
+        .position(|row| row.kind == Kind::Bookmark)
+        .unwrap();
+    rows[bookmark_index] = rows[bookmark_index]
+        .clone()
+        .with_icon(Some("data:image/png;base64,AAAA".into()));
+
+    let history_index = rows
+        .iter()
+        .position(|row| row.kind == Kind::History)
+        .unwrap();
+    let view = suggestion_list_view(&rows, history_index, "yt");
+    assert_eq!(view.aria_label, "Suggestions");
+
+    // Default search row does NOT highlight query and has no right-side hint.
+    assert!(!view.rows[0].highlighted);
+    assert_eq!(view.rows[0].title.matched, None);
+    assert_eq!(view.rows[0].hint, None);
+    assert_eq!(view.rows[0].icon, SuggestionIcon::BuiltIn("search"));
+
+    // Keyword row shows "Tab" hint.
+    let keyword_row = view.rows.iter().find(|row| row.kind == Kind::Keyword).unwrap();
+    assert_eq!(keyword_row.hint, Some("Tab"));
+    assert_eq!(keyword_row.icon, SuggestionIcon::BuiltIn("text-search"));
+
+    // Open-tab row highlights "YT" and shows "Switch to tab".
+    let tab_row = view.rows.iter().find(|row| row.kind == Kind::Tab).unwrap();
+    assert!(tab_row.highlighted);
+    assert_eq!(
+        tab_row.title,
+        MatchedText {
+            before: String::new(),
+            matched: Some("YT".into()),
+            after: " Video".into(),
+        }
+    );
+    assert_eq!(tab_row.hint, Some("Switch to tab"));
+
+    // Bookmark row uses saved favicon data URL when present.
+    assert_eq!(
+        view.rows[bookmark_index].icon,
+        SuggestionIcon::FaviconDataUrl("data:image/png;base64,AAAA".into())
+    );
+
+    // Selected history row shows "Shift+Delete to remove"; unselected history row hides it.
+    assert_eq!(
+        view.rows[history_index].hint,
+        Some("Shift+Delete to remove")
+    );
+    assert_eq!(suggestion_hint(Kind::History, false), None);
+    assert_eq!(suggestion_hint(Kind::Calculate, false), Some("Copy"));
+
+    // Unicode case-folding in MatchedText never panics on multibyte scalars.
+    assert_eq!(
+        match_text("🚀 GitHub Docs", "github"),
+        MatchedText {
+            before: "🚀 ".into(),
+            matched: Some("GitHub".into()),
+            after: " Docs".into(),
+        }
+    );
+}
