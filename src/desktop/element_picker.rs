@@ -197,3 +197,12 @@ wrap_dev_tools_message_observer! {
         }
     }
 }
+
+// Drain native reference-counted observers before cef::shutdown, even if the
+// last window stopped the message loop before a deferred retirement task ran.
+pub(super) fn shutdown() {
+    PICKERS.with(|operations| {
+        let retired = std::mem::take(&mut *operations.borrow_mut());
+        drop(retired);
+    });
+}

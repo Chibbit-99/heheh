@@ -72,9 +72,11 @@ impl Downloads {
         self.0.retain(|item| !item.state.finished());
     }
 
-    pub fn clear_finished_since(&mut self, since: u64) {
+    pub fn clear_finished_since(&mut self, since: u64) -> usize {
+        let before = self.0.len();
         self.0
             .retain(|item| !item.state.finished() || item.started_at < since);
+        before - self.0.len()
     }
 }
 

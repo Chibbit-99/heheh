@@ -167,3 +167,26 @@ fn engine_start_times_use_unix_milliseconds_and_unset_values_fall_back() {
         assert_eq!(Download::start_from_chromium(unset, 900), 900);
     }
 }
+
+#[test]
+fn clearing_repository_only_records_is_reported_so_native_callers_persist_it() {
+    let mut data = Data::default();
+    data.library
+        .downloads
+        .save(download(7, 10, DownloadStatus::Complete).repository_record());
+    assert_eq!(data.clear_finished_downloads_since(0), 1);
+    assert!(data.library.downloads.list().is_empty());
+}
+
+#[test]
+fn native_downloads_page_shows_newest_five_hundred_without_deleting_older_records() {
+    let downloads = (1..=501)
+        .rev()
+        .map(|id| download(id, u64::from(id), DownloadStatus::Complete))
+        .collect::<Vec<_>>();
+    let html = scterra::internal_pages::downloads::render(&downloads, None, "");
+    assert_eq!(html.matches("aria-label=\"Rename\"").count(), 500);
+    assert!(!html.contains("id=1&amp;action="));
+    assert!(html.contains("id=501&amp;action="));
+    assert_eq!(downloads.len(), 501);
+}

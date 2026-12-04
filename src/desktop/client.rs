@@ -169,6 +169,7 @@ wrap_life_span_handler! {
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
                 super::element_picker::cancel(browser.identifier());
+                super::site_styles::forget(browser.identifier());
                 APP.with(|app| {
                     if let Some(app) = app.borrow_mut().as_mut() {
                         app.browsers.remove(&browser.identifier());
@@ -327,7 +328,10 @@ wrap_load_handler! {
             {
                 tab.audible.clear();
                 tab.document_epoch = tab.document_epoch.saturating_add(1);
-                if let Some(browser) = browser { super::element_picker::cancel(browser.identifier()); }
+                if let Some(browser) = browser {
+                    super::element_picker::cancel(browser.identifier());
+                    super::site_styles::forget(browser.identifier());
+                }
             }
         }
 

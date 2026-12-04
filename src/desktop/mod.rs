@@ -19,6 +19,7 @@ mod shortcut_actions;
 mod sidebar_sites;
 mod site_appearance;
 mod site_icons;
+mod site_styles;
 mod tab_utility_actions;
 mod vertical_tabs;
 
@@ -293,6 +294,8 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
     APP.with(|state| {
         state.borrow_mut().take();
     });
+    element_picker::shutdown();
+    site_styles::shutdown();
     shutdown();
     Ok(0)
 }

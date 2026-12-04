@@ -675,15 +675,15 @@ impl Data {
 
     /// Forget finished records in the selected start-time range, not files.
     pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
-        let before = self.downloads.len();
         // Hydrate first, including profiles written before repository mirroring.
         for item in &self.downloads {
             self.library.downloads.save(item.repository_record());
         }
         self.downloads
             .retain(|item| item.status.active() || item.started_at() < since);
-        self.library.downloads.clear_finished_since(since);
-        before - self.downloads.len()
+        // Repository-only records from older/imported profiles count too, so
+        // callers persist the mutation even with no native numeric record.
+        self.library.downloads.clear_finished_since(since)
     }
 
     fn hydrate_bookmarks(&mut self) {

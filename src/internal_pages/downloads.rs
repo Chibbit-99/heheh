@@ -274,6 +274,9 @@ fn row(output: &mut String, download: &Download, renaming: Option<u32>, error: &
 
 /// The page under its heading. `downloads` are oldest first, as the profile keeps them.
 pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> String {
+    let mut downloads = downloads.iter().rev().collect::<Vec<_>>();
+    downloads.sort_by_key(|download| std::cmp::Reverse(download.started_at()));
+    downloads.truncate(500);
     if downloads.is_empty() {
         return empty_state(
             "download",
@@ -315,7 +318,7 @@ pub fn render(downloads: &[Download], renaming: Option<u32>, error: &str) -> Str
             ""
         },
     );
-    for download in downloads.iter().rev() {
+    for download in downloads {
         row(&mut output, download, renaming, error);
     }
     output.push_str("</ul>");

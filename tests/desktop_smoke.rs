@@ -194,6 +194,11 @@ fn enter(address: &str) {
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
+        "/import-style" => ("Waiting for imported site CSS", r#"<p id="saved-archive">An imported author stylesheet</p><script>
+            setInterval(() => {
+                if (getComputedStyle(document.getElementById('saved-archive')).color === 'rgb(12, 34, 56)') document.title = 'Imported site CSS applied';
+            }, 40);
+        </script>"#.into()),
         "/picker" => ("Picker fixture", format!(r#"<div id="picker-target">{}</div><script>
             setInterval(() => {{
                 const target = document.getElementById('picker-target');
@@ -1696,4 +1701,34 @@ fn native_element_picker_is_isolated_cancelable_and_persists_the_selected_part()
     });
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("picker restart shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_site_css_imports_work_without_weakening_the_page_policy() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile.data.settings.site_appearance.save_css(
+        "127.0.0.1",
+        format!("@import url(\"http://127.0.0.1:{port}/saved.css\");"),
+    );
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let mut browser = launch(
+        directory.path(),
+        Some(&format!("http://127.0.0.1:{port}/import-style")),
+    );
+    let window = wait_for("native imported author stylesheet", || {
+        window_with_title("Imported site CSS applied")
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("imported stylesheet shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
 }
