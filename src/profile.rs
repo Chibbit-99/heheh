@@ -82,6 +82,9 @@ pub struct Visit {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Download {
     pub id: u32,
+    /// Preserve a legacy repository's string ID through native actions.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub repository_id: Option<String>,
     pub url: String,
     pub name: String,
     pub path: String,
@@ -101,6 +104,31 @@ pub struct Download {
 }
 
 impl Download {
+    pub fn repository_record(&self) -> crate::library::downloads::DownloadInfo {
+        use crate::library::downloads::{DownloadInfo, DownloadState};
+        DownloadInfo {
+            id: self
+                .repository_id
+                .clone()
+                .unwrap_or_else(|| format!("native:{}", self.id)),
+            url: self.url.clone(),
+            filename: self.name.clone(),
+            path: self.path.clone(),
+            received_bytes: self.received,
+            total_bytes: self.total.unwrap_or_default(),
+            state: match self.status {
+                DownloadStatus::Running => DownloadState::Progressing,
+                DownloadStatus::Paused => DownloadState::Paused,
+                DownloadStatus::Complete => DownloadState::Completed,
+                DownloadStatus::Cancelled => DownloadState::Cancelled,
+                DownloadStatus::Interrupted => DownloadState::Interrupted,
+            },
+            started_at: self.started_at(),
+            speed: self.speed,
+            open_when_done: self.open_when_done,
+        }
+    }
+
     pub fn started_at(&self) -> u64 {
         if self.started_ms == 0 {
             self.changed_ms
@@ -115,6 +143,7 @@ impl Download {
         let open_now = self.status != next.status
             && self.open_when_done
             && next.status == DownloadStatus::Complete;
+        next.repository_id.clone_from(&self.repository_id);
         next.started_ms = self.started_at();
         next.open_when_done = self.open_when_done && next.status.active();
         *self = next;
@@ -512,11 +541,55 @@ impl Profile {
 }
 
 impl Data {
+    /// All CEF updates go through this path so the portable repository and the
+    /// native downloads page describe the same transfer, also after a restart.
+    /// Returns (status changed/new, open the completed file now).
+    pub fn update_download(&mut self, record: Download) -> (bool, bool) {
+        let (fresh, open_now, entry) =
+            if let Some(previous) = self.downloads.iter_mut().find(|item| item.id == record.id) {
+                let fresh = previous.status != record.status;
+                let open_now = previous.update(record);
+                (fresh, open_now, previous.repository_record())
+            } else {
+                let entry = record.repository_record();
+                self.downloads.push(record);
+                (true, false, entry)
+            };
+        self.library.downloads.save(entry);
+        (fresh, open_now)
+    }
+
+    pub fn sync_download(&mut self, id: u32) {
+        if let Some(record) = self.downloads.iter().find(|item| item.id == id) {
+            self.library.downloads.save(record.repository_record());
+        }
+    }
+
+    pub fn remove_download(&mut self, id: u32) -> bool {
+        let Some(index) = self
+            .downloads
+            .iter()
+            .position(|item| item.id == id && !item.status.active())
+        else {
+            return false;
+        };
+        let record = self.downloads.remove(index);
+        self.library
+            .downloads
+            .remove(&record.repository_record().id);
+        true
+    }
+
     /// Forget finished records in the selected start-time range, not files.
     pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
         let before = self.downloads.len();
+        // Hydrate first, including profiles written before repository mirroring.
+        for item in &self.downloads {
+            self.library.downloads.save(item.repository_record());
+        }
         self.downloads
             .retain(|item| item.status.active() || item.started_at() < since);
+        self.library.downloads.clear_finished_since(since);
         before - self.downloads.len()
     }
 
@@ -579,6 +652,9 @@ impl Data {
             if download.status.active() {
                 download.status = DownloadStatus::Interrupted;
             }
+        }
+        for item in &self.downloads {
+            self.library.downloads.save(item.repository_record());
         }
         self.library.downloads.mark_interrupted();
         let mut ids = std::collections::HashSet::new();

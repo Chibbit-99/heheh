@@ -241,6 +241,7 @@ fn read_data(db: &Connection) -> rusqlite::Result<Data> {
             u32::try_from(data.downloads.len() + 1).map_err(|_| rusqlite::Error::InvalidQuery)?;
         data.downloads.push(Download {
             id: native_id,
+            repository_id: Some(id.clone()),
             url: url.clone(),
             name: filename.clone(),
             path: path.clone(),

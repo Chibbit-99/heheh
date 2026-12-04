@@ -68,11 +68,11 @@ jobs:
         if: failure()
         shell: python
         run: |
-          import os
+          import os, re
           from pathlib import Path
           path = Path(os.environ["RUNNER_TEMP"]) / "clippy.log"
           if path.exists():
-              text = path.read_text(errors="replace")
+              text = re.sub(r"\x1b\[[0-?]*[ -/]*[@-~]", "", path.read_text(errors="replace"))
               lines = text.splitlines()
               excerpts = ["\n".join(lines[max(0, index - 1):index + 18]) for index, line in enumerate(lines) if line.startswith("error:") or line.startswith("error[")]
               for excerpt in excerpts[:12]:

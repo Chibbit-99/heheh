@@ -76,6 +76,7 @@ pub fn update(
     let now = scterra::profile::now_ms();
     let record = Download {
         id,
+        repository_id: None,
         url: CefString::from(&item.url()).to_string(),
         name,
         path: path.clone(),
@@ -92,19 +93,8 @@ pub fn update(
     };
     let mut open_now = false;
     if let Ok(mut profile) = profile.lock() {
-        let fresh = if let Some(previous) = profile
-            .data
-            .downloads
-            .iter_mut()
-            .find(|record| record.id == id)
-        {
-            let changed = previous.status != status;
-            open_now = previous.update(record);
-            changed
-        } else {
-            profile.data.downloads.push(record);
-            true
-        };
+        let (fresh, should_open) = profile.data.update_download(record);
+        open_now = should_open;
         profile.changed();
         if fresh {
             flush(&mut profile);
@@ -137,7 +127,7 @@ pub fn action(window: &BrowserWindow, id: u32, action: &str) {
         };
         let status = profile.data.downloads[index].status;
         if action == "remove" && !status.active() {
-            profile.data.downloads.remove(index);
+            profile.data.remove_download(id);
             profile.changed();
             flush(&mut profile);
             return;
@@ -145,6 +135,7 @@ pub fn action(window: &BrowserWindow, id: u32, action: &str) {
         if action == "open-when-done" && status.active() {
             let download = &mut profile.data.downloads[index];
             download.open_when_done = !download.open_when_done;
+            profile.data.sync_download(id);
             profile.changed();
             flush(&mut profile);
             return;
@@ -188,16 +179,11 @@ pub fn action(window: &BrowserWindow, id: u32, action: &str) {
 /// Clears every download that has stopped from the list, as "Clear finished" did.
 pub fn clear_finished(window: &BrowserWindow) {
     let profile = window.borrow().profile.clone();
-    if let Ok(mut profile) = profile.lock() {
-        let before = profile.data.downloads.len();
-        profile
-            .data
-            .downloads
-            .retain(|download| download.status.active());
-        if profile.data.downloads.len() != before {
-            profile.changed();
-            flush(&mut profile);
-        }
+    if let Ok(mut profile) = profile.lock()
+        && profile.data.clear_finished_downloads_since(0) > 0
+    {
+        profile.changed();
+        flush(&mut profile);
     }
 }
 
@@ -235,6 +221,7 @@ pub fn rename(window: &BrowserWindow, id: u32, typed: &str) -> Result<(), String
     })?;
     download.name = name;
     download.path = target.to_string_lossy().into_owned();
+    profile.data.sync_download(id);
     profile.changed();
     flush(&mut profile);
     Ok(())

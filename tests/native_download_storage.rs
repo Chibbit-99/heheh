@@ -4,6 +4,7 @@ use scterra::profile::{Data, Download, DownloadStatus, Profile};
 fn download(id: u32, started: u64, status: DownloadStatus) -> Download {
     Download {
         id,
+        repository_id: None,
         url: "https://example.test/file".into(),
         name: "file.txt".into(),
         path: "/tmp/file.txt".into(),
@@ -104,4 +105,57 @@ fn legacy_records_use_the_last_known_time_until_updated_then_keep_it() {
     };
     assert_eq!(data.clear_finished_downloads_since(43), 0);
     assert_eq!(data.clear_finished_downloads_since(42), 1);
+}
+
+#[test]
+fn native_progress_repository_reload_and_clear_use_one_stable_record() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    let mut record = download(1, 10, DownloadStatus::Running);
+    record.repository_id = Some("legacy-download-uuid".into());
+    assert_eq!(profile.data.update_download(record), (true, false));
+    assert_eq!(
+        profile
+            .data
+            .update_download(download(1, 99, DownloadStatus::Paused)),
+        (true, false)
+    );
+    assert_eq!(profile.data.library.downloads.list().len(), 1);
+    let repo = profile.data.library.downloads.list()[0];
+    assert_eq!(repo.id, "legacy-download-uuid");
+    assert_eq!(repo.started_at, 10);
+    assert_eq!(
+        repo.state,
+        scterra::library::downloads::DownloadState::Paused
+    );
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(
+        profile.data.library.downloads.list()[0].state,
+        scterra::library::downloads::DownloadState::Interrupted
+    );
+    assert_eq!(
+        profile
+            .data
+            .update_download(download(1, 100, DownloadStatus::Complete)),
+        (true, false)
+    );
+    assert_eq!(profile.data.library.downloads.list()[0].started_at, 10);
+    assert_eq!(profile.data.clear_finished_downloads_since(11), 0);
+    assert_eq!(profile.data.library.downloads.list().len(), 1);
+    assert_eq!(profile.data.clear_finished_downloads_since(10), 1);
+    assert!(profile.data.library.downloads.list().is_empty());
+}
+
+#[test]
+fn native_removal_never_removes_active_transfers_or_a_different_repository_id() {
+    let mut data = Data::default();
+    data.update_download(download(1, 10, DownloadStatus::Running));
+    data.update_download(download(2, 20, DownloadStatus::Complete));
+    assert!(!data.remove_download(1));
+    assert!(data.remove_download(2));
+    assert_eq!(data.library.downloads.list().len(), 1);
+    assert_eq!(data.library.downloads.list()[0].id, "native:1");
 }

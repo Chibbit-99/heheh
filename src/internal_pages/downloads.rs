@@ -329,6 +329,7 @@ mod tests {
     fn download(id: u32, name: &str, status: DownloadStatus) -> Download {
         Download {
             id,
+            repository_id: None,
             url: "https://example.com/file".into(),
             name: name.into(),
             path: format!("/tmp/{name}"),
