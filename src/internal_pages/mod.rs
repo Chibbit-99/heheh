@@ -6,6 +6,7 @@ pub mod bookmarks;
 pub mod downloads;
 pub mod history;
 pub mod settings;
+pub mod site_images;
 
 use std::fmt::Write;
 

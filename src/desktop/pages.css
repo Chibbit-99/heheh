@@ -126,6 +126,20 @@ small { display: block; color: var(--sc-text-muted); }
 .top-sites a span { display: grid; place-items: center; width: 36px; height: 36px; border: 1px solid var(--sc-border); border-radius: var(--sc-radius-md); font-size: var(--sc-text-xs); }
 .top-sites a small { max-width: 100%; overflow: hidden; white-space: nowrap; text-overflow: ellipsis; font-size: var(--sc-text-xs); }
 
+.site-images-editor {
+    display: grid;
+    justify-items: start;
+    gap: 8px;
+}
+.site-images-editor input { width: min(100%, 420px); }
+.site-images-editor select {
+    color: inherit;
+    background: var(--sc-field);
+    border: 1px solid var(--sc-border);
+    border-radius: var(--sc-radius-md);
+    padding: 8px 12px;
+}
+
 .site-appearance-editor {
     display: grid;
     justify-items: start;

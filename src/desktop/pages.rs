@@ -421,6 +421,10 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
         ),
+        "site-images" => (
+            "Site images",
+            scterra::internal_pages::site_images::render(url, &data.settings.privacy.site_content),
+        ),
         _ => {
             return (
                 404,

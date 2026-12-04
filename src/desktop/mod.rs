@@ -1615,6 +1615,32 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         site_appearance::change(window, id, route);
         return;
     }
+    if section == "site-images" {
+        let profile = window.borrow().profile.clone();
+        let changed = profile.lock().is_ok_and(|mut profile| {
+            let rules = &mut profile.data.settings.privacy.site_content;
+            if scterra::internal_pages::site_images::change(
+                rules,
+                &pages::parameter(route, "site"),
+                &pages::parameter(route, "action"),
+            )
+            .is_err()
+            {
+                return false;
+            }
+            profile.changed();
+            flush(&mut profile);
+            true
+        });
+        let page = scterra::internal_pages::site_images::PAGE;
+        let destination = if changed {
+            page.to_owned()
+        } else {
+            pages::make_url(page, &[("error", "1")])
+        };
+        load_tab(window, id, &destination);
+        return;
+    }
     if section == "reading" {
         if let Some(action) = reading_page::parse_action(route) {
             let profile = window.borrow().profile.clone();
