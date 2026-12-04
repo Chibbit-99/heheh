@@ -550,6 +550,38 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'U' as i32, false, true, false, Command::ViewSource),
 ];
 
+/// [`SHORTCUTS`] as the original's combos, such as `Ctrl+Shift+T`, for Settings' keyboard page.
+fn bound_keys() -> Vec<String> {
+    SHORTCUTS
+        .iter()
+        .filter_map(|(key, shift, ctrl, alt, _)| {
+            let name = match *key {
+                9 => "Tab".to_owned(),
+                33 => "PageUp".to_owned(),
+                34 => "PageDown".to_owned(),
+                36 => "Home".to_owned(),
+                37 => "Left".to_owned(),
+                39 => "Right".to_owned(),
+                46 => "Delete".to_owned(),
+                112..=123 => format!("F{}", key - 111),
+                187 => "=".to_owned(),
+                188 => ",".to_owned(),
+                189 => "-".to_owned(),
+                48..=57 | 65..=90 => char::from(u8::try_from(*key).ok()?).to_string(),
+                _ => return None,
+            };
+            let mut combo = String::new();
+            for (held, modifier) in [(*ctrl, "Ctrl+"), (*alt, "Alt+"), (*shift, "Shift+")] {
+                if held {
+                    combo.push_str(modifier);
+                }
+            }
+            combo.push_str(&name);
+            Some(combo)
+        })
+        .collect()
+}
+
 wrap_window_delegate! {
     struct WindowEvents { id: WindowId }
 

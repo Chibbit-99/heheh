@@ -10,5 +10,8 @@ shot tweaks-editor
 go sc://settings/?problem=css-site&draft=nope#appearance
 sleep 1.5
 shot tweaks-problem
+go sc://settings/#keyboard
+sleep 1.5
+shot keyboard
 sh cp "$PROFILE/profile.json" "$out/tweaks-profile.json"
 quit

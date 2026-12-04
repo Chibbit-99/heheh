@@ -19,6 +19,7 @@ use crate::{
     settings::{MAX_STARTUP_PAGES, is_web_address},
     site_font::{SiteFont, site_font_of, with_site_font},
     site_tweaks::MAX_SITE_CSS,
+    tab_tools::shortcuts::{FIXED_SHORTCUTS, SHORTCUT_GROUPS, SHORTCUTS, combo_label},
     web_ui::{
         Size, Variant, button_class, confirm_button_as, escape, icon, icon_button_class,
         input_class, select_class, switch,
@@ -374,6 +375,8 @@ pub struct SettingsView<'a> {
     pub css_site: Option<&'a str>,
     /// Page tweaks: what was typed for a site when it isn't one.
     pub css_draft: Option<&'a str>,
+    /// The keys this build answers to, as the original's combos such as `Ctrl+Shift+T`.
+    pub bound_keys: &'a [String],
 }
 
 /// Page tweaks' error for a site typed that isn't one, as the original's `AddSite`.
@@ -928,6 +931,7 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                 ),
             )
         }
+        "keyboard" => keyboard_page(view, title),
         "about" => {
             let around = format!("{title} scTerra");
             section(
@@ -952,6 +956,82 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// The original's `KeyCap`: one key, as a key cap.
+fn key_cap(combo: &str) -> String {
+    format!(
+        r#"<span class="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-bg px-2 font-sans text-xs font-medium text-text shadow-[0_1px_0_var(--sc-border)]"><kbd class="font-sans">{}</kbd></span>"#,
+        escape(&combo_label(combo, false))
+    )
+}
+
+/// The original's `KeyboardPage`: every browser shortcut by group, then the keys that can't
+/// change. Only the keys this build answers to show; choosing your own waits on the shortcut
+/// settings, so there is no Add or Reset yet.
+fn keyboard_page(view: &SettingsView, title: &str) -> String {
+    let keywords = "keyboard shortcuts keys hotkeys";
+    let mut page = String::new();
+    for (index, group) in SHORTCUT_GROUPS.iter().enumerate() {
+        let around = format!("{title} {group} {keywords}");
+        let rows: String = SHORTCUTS
+            .iter()
+            .filter(|shortcut| shortcut.group == *group)
+            .map(|shortcut| {
+                let keys: Vec<&str> = shortcut
+                    .keys
+                    .iter()
+                    .copied()
+                    .filter(|key| view.bound_keys.iter().any(|bound| bound == key))
+                    .collect();
+                let labels = keys
+                    .iter()
+                    .map(|key| combo_label(key, false))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let control = if keys.is_empty() {
+                    r#"<span class="text-xs text-text-faint">None</span>"#.to_owned()
+                } else {
+                    format!(
+                        r#"<div class="flex flex-wrap items-center justify-end gap-1.5">{}</div>"#,
+                        keys.iter().map(|key| key_cap(key)).collect::<String>()
+                    )
+                };
+                row(
+                    &around,
+                    shortcut.label,
+                    "",
+                    &format!("shortcut key {labels}"),
+                    None,
+                    &control,
+                )
+            })
+            .collect();
+        let description = if index == 0 {
+            "Choosing your own keys comes with the shortcut settings."
+        } else {
+            ""
+        };
+        page.push_str(&section(group, description, &rows));
+    }
+    let around = format!("{title} Fixed keys keyboard shortcuts");
+    let fixed: String = FIXED_SHORTCUTS
+        .iter()
+        .map(|(label, keys)| {
+            row(
+                &around,
+                label,
+                "",
+                "",
+                None,
+                &format!(
+                    r#"<span class="text-xs text-text-muted">{}</span>"#,
+                    escape(keys)
+                ),
+            )
+        })
+        .collect();
+    page + &section("Fixed keys", "These can’t be changed.", &fixed)
 }
 
 /// The original's `Group`: one page of Settings, titled in search results, with a way back to the
@@ -1047,6 +1127,7 @@ mod tests {
             startup_problem: None,
             css_site: None,
             css_draft: None,
+            bound_keys: &[],
         }
     }
 
@@ -1130,6 +1211,24 @@ mod tests {
         assert!(html.contains("Google Chrome"));
         assert!(html.contains("scTerra 1.0.4"));
         assert!(html.contains("These settings aren’t in this build of scTerra yet."));
+    }
+
+    #[test]
+    fn keyboard_page_shows_only_the_keys_this_build_answers_to() {
+        let settings = Settings::default();
+        let bound = ["Ctrl+Shift+T".to_owned(), "Alt+Left".to_owned()];
+        let html = render(&SettingsView {
+            bound_keys: &bound,
+            ..view(&settings)
+        });
+        assert!(html.contains(r#"data-settings-group="keyboard""#));
+        assert!(html.contains(r#"<section aria-label="Tabs and windows""#));
+        assert!(html.contains(r#"<kbd class="font-sans">Ctrl Shift T</kbd>"#));
+        assert!(html.contains(r#"<kbd class="font-sans">Alt ←</kbd>"#));
+        // Ctrl [ is the original's too, but this build doesn't answer to it.
+        assert!(!html.contains(r#"<kbd class="font-sans">Ctrl [</kbd>"#));
+        assert!(html.contains("Choosing your own keys comes with the shortcut settings."));
+        assert!(html.contains("Ctrl Alt 1 to 9"));
     }
 
     #[test]
