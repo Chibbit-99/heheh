@@ -1,0 +1,61 @@
+name: Agent 6 temporary parity validation
+
+on:
+  push:
+    branches:
+      - arena/94bf3a5c-scbrowser-in-rust
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: never
+
+concurrency:
+  group: agent6-parity-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  non-desktop:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Test non-desktop
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --no-default-features > "$RUNNER_TEMP/test.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/test.log"
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"test.log"; s="\n".join(p.read_text(errors="replace").splitlines()[-30:]); print("::error::"+s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'
+          fi
+          exit "$result"
+  desktop:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb
+      - uses: Swatinem/rust-cache@v2
+      - name: Test desktop
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --features desktop > "$RUNNER_TEMP/test.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/test.log"
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"test.log"; s="\n".join(p.read_text(errors="replace").splitlines()[-30:]); print("::error::"+s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'
+          fi
+          exit "$result"
