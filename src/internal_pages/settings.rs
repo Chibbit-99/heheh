@@ -68,8 +68,10 @@ const ENGINES: &[(&str, &str)] = &[
     ("Google", "Google"),
     ("DuckDuckGo", "DuckDuckGo"),
     ("Bing", "Bing"),
-    ("Brave", "Brave"),
-    ("Wikipedia", "Wikipedia"),
+    ("Brave Search", "Brave Search"),
+    ("Startpage", "Startpage"),
+    ("Ecosia", "Ecosia"),
+    ("Wikipedia", "Wikipedia (legacy)"),
 ];
 
 /// The settings the Rust browser has, in the original's words, page by page in its order.

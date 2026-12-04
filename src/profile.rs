@@ -287,7 +287,7 @@ impl Profile {
         use std::collections::{HashMap, HashSet};
 
         let mut pages: Vec<(String, String)> = Vec::new();
-        let mut indices = HashMap::new();
+        let mut indices: HashMap<String, usize> = HashMap::new();
         for tab in tabs {
             let url = crate::navigation::effective_address(&tab.url).into_owned();
             if !is_web(&url) {
