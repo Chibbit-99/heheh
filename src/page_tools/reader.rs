@@ -311,34 +311,43 @@ impl ReaderStyle {
     }
 
     fn controls_html(self) -> String {
-        let mut out = String::from("<header class=\"reader-bar\" aria-label=\"Reader appearance\">");
+        let mut out =
+            String::from("<header class=\"reader-bar\" aria-label=\"Reader appearance\">");
         render_group(
             &mut out,
             "Font",
             "font",
             self.font.as_str(),
-            FONT_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+            FONT_CHOICES
+                .iter()
+                .map(|(choice, label)| (choice.as_str(), *label)),
         );
         render_group(
             &mut out,
             "Size",
             "size",
             self.size.as_str(),
-            SIZE_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+            SIZE_CHOICES
+                .iter()
+                .map(|(choice, label)| (choice.as_str(), *label)),
         );
         render_group(
             &mut out,
             "Width",
             "width",
             self.width.as_str(),
-            WIDTH_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+            WIDTH_CHOICES
+                .iter()
+                .map(|(choice, label)| (choice.as_str(), *label)),
         );
         render_group(
             &mut out,
             "Theme",
             "theme",
             self.theme.as_str(),
-            THEME_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+            THEME_CHOICES
+                .iter()
+                .map(|(choice, label)| (choice.as_str(), *label)),
         );
         if self != Self::default() {
             let _ = write!(

@@ -1283,7 +1283,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     wait_for("Reader theme saved and painted as Sepia", || {
         (read_profile(profile.path())?.settings.reader_style == saved_style
             && inspect_reader_window(&window).as_ref() == Some(&saved_rendered))
-            .then_some(())
+        .then_some(())
     });
 
     // Private window Reader changes stay isolated in memory and do not alter the normal profile.

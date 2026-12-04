@@ -79,7 +79,9 @@ fn rendered_reader_bar_marks_active_choices_and_blocks_article_spoof_links() {
     assert!(default_html.contains("data-reader-size=\"medium\""));
     assert!(default_html.contains("data-reader-width=\"medium\""));
     assert!(default_html.contains("data-reader-theme=\"auto\""));
-    assert!(default_html.contains("<span class=\"reader-option\" aria-current=\"true\">Sans</span>"));
+    assert!(
+        default_html.contains("<span class=\"reader-option\" aria-current=\"true\">Sans</span>")
+    );
     assert!(default_html.contains("href=\"sc://reader/change?font=serif\""));
     assert!(!default_html.contains("sc://reader/change?reset=1"));
     assert!(default_html.contains("Ada · example.org:8443 · 2 min read"));
@@ -95,12 +97,23 @@ fn rendered_reader_bar_marks_active_choices_and_blocks_article_spoof_links() {
     assert!(styled_html.contains("data-reader-size=\"large\""));
     assert!(styled_html.contains("data-reader-width=\"wide\""));
     assert!(styled_html.contains("data-reader-theme=\"sepia\""));
-    assert!(styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Serif</span>"));
-    assert!(styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Large</span>"));
-    assert!(styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Wide</span>"));
-    assert!(styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Sepia</span>"));
+    assert!(
+        styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Serif</span>")
+    );
+    assert!(
+        styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Large</span>")
+    );
+    assert!(
+        styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Wide</span>")
+    );
+    assert!(
+        styled_html.contains("<span class=\"reader-option\" aria-current=\"true\">Sepia</span>")
+    );
     assert!(styled_html.contains("href=\"sc://reader/change?font=sans\""));
     assert!(styled_html.contains("href=\"sc://reader/change?reset=1\""));
     assert!(styled_html.contains("#f4ebd9"));
-    assert!(!styled_html.contains(">spoof</a>") || !styled_html.contains("href=\"sc://reader/change?theme=dark\">spoof"));
+    assert!(
+        !styled_html.contains(">spoof</a>")
+            || !styled_html.contains("href=\"sc://reader/change?theme=dark\">spoof")
+    );
 }
