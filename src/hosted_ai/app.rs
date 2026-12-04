@@ -348,7 +348,16 @@ fn parse_report(value: &Value) -> Option<Value> {
 }
 
 fn stream_reply(upstream: Arc<dyn Upstream>, chat: ChatRequest, mut permit: Permit) -> Response {
+    // Count tool definitions and prior tool calls as well as visible text.
+    // Otherwise a client could send a large tool schema and cancel before an
+    // upstream usage report arrives, avoiding almost all of its daily charge.
+    let tool_chars = if chat.tools.is_empty() {
+        0
+    } else {
+        chars(&serde_json::to_string(&chat.tools).unwrap_or_default())
+    };
     let input = chars(&chat.system)
+        + tool_chars
         + chat
             .messages
             .iter()
@@ -358,6 +367,11 @@ fn stream_reply(upstream: Arc<dyn Upstream>, chat: ChatRequest, mut permit: Perm
                         .tool_results
                         .iter()
                         .map(|result| chars(&result.output))
+                        .sum::<usize>()
+                    + message
+                        .tool_uses
+                        .iter()
+                        .map(|call| chars(&call.input.to_string()))
                         .sum::<usize>()
             })
             .sum::<usize>();

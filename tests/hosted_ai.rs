@@ -706,3 +706,64 @@ async fn concurrent_slot_is_released_when_the_reply_finishes() {
     gate.add_permits(1);
     next.text().await.unwrap();
 }
+
+#[tokio::test]
+async fn cancelled_tool_heavy_requests_count_towards_the_daily_budget() {
+    struct Pending;
+    impl Upstream for Pending {
+        fn stream(&self, _: ChatRequest) -> BoxStream<'_, Result<ChatEvent, AiError>> {
+            stream::once(async { Ok(ChatEvent::Text("partial".into())) })
+                .chain(stream::pending())
+                .boxed()
+        }
+    }
+    for tool_heavy_request in [
+        json!({"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read","description":"x".repeat(600),"parameters":{}}}]}),
+        json!({"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":null,"tool_calls":[{"id":"call","function":{"name":"read","arguments":json!({"data":"x".repeat(600)}).to_string()}}]},{"role":"tool","tool_call_id":"call","content":"ok"}]}),
+    ] {
+        let address = listen(hosted_ai::router(
+            Config {
+                tokens_per_day: 100,
+                concurrent_per_ip: 1,
+                ..Config::default()
+            },
+            Arc::new(Pending),
+            |_| {},
+        ))
+        .await;
+        let client = reqwest::Client::new();
+        let url = format!("{address}/v1/chat/completions");
+        let mut first = client
+            .post(&url)
+            .json(&tool_heavy_request)
+            .send()
+            .await
+            .unwrap();
+        assert!(
+            String::from_utf8_lossy(&first.chunk().await.unwrap().unwrap()).contains("partial")
+        );
+        drop(first);
+        let blocked_code = tokio::time::timeout(std::time::Duration::from_secs(2), async {
+            loop {
+                let response = client
+                    .post(&url)
+                    .json(&json!({"messages":[{"role":"user","content":"hi"}]}))
+                    .send()
+                    .await
+                    .unwrap();
+                assert_eq!(response.status(), 429, "tool-heavy input must be charged");
+                let code = response.json::<Value>().await.unwrap()["error"]["code"]
+                    .as_str()
+                    .unwrap()
+                    .to_owned();
+                if code == "daily_limit" {
+                    break;
+                }
+                assert_eq!(code, "rate_limited");
+                tokio::task::yield_now().await;
+            }
+        })
+        .await;
+        assert!(blocked_code.is_ok());
+    }
+}

@@ -832,3 +832,84 @@ fn release055_original_slides_fixture() {
         "Plain?,Yes\r\n\"Why, \"\"really\"\"?\",\"Line one\nLine two\"\r\n"
     );
 }
+
+#[test]
+fn original_report_normalization_fixtures() {
+    let report = to_report(
+        &json!({"blocks":[
+            {"type":"h3","content":"Head"}, {"type":"text","content":"Body"},
+            {"type":"numbered_list","items":[{"text":"One"}]}, {"type":"note","text":"Careful"},
+            {"type":"table","columns":["A","B"],"rows":[{"A":1,"B":"x"}]}
+        ]})
+        .to_string(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Head","level":3}, {"type":"paragraph","text":"Body"},
+            {"type":"list","items":["One"],"ordered":true}, {"type":"callout","text":"Careful"},
+            {"type":"table","headers":["A","B"],"rows":[["1","x"]]}
+        ])
+    );
+    let report = to_report(r#"{"blocks":[{"type":"html","text":"<script>"},{"type":"paragraph","text":"A **bold** and `code` word","style":"color:red"}],"css":"x"}"#, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([{"type":"paragraph","text":"A bold and code word"}])
+    );
+    let report = to_report(r#"{"theme":"neon","blocks":[{"type":"divider"}]}"#, false).unwrap();
+    assert_eq!(report.title, "Report");
+    assert_eq!(report.theme, "clean");
+    assert!(to_report(r#"{"blocks":[{"type":"nope"}]}"#, false).is_none());
+    assert!(to_report("nope", false).is_none());
+    let report = to_report(r#"{"blocks":[{"type":"list","items":["a",2,""]},{"type":"table","headers":["h"],"rows":[["c",1],"x"]}]}"#, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"list","items":["a","2"],"ordered":false},
+            {"type":"table","headers":["h"],"rows":[["c","1"]]}
+        ])
+    );
+}
+
+#[test]
+fn original_nested_report_shapes_and_rich_blocks() {
+    let report = to_report(&json!({"title":"T","blocks":[
+        {"type":"section","title":"Key concepts","blocks":[{"heading":"Access","text":"Reaching places."}]},
+        {"headers":["Term","Meaning"],"rows":[["Headway","Time between buses"]]}
+    ]}).to_string(), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Key concepts","level":2},
+            {"type":"heading","text":"Access","level":3},
+            {"type":"paragraph","text":"Reaching places."},
+            {"type":"table","headers":["Term","Meaning"],"rows":[["Headway","Time between buses"]]}
+        ])
+    );
+    let report = to_report(
+        &json!({"kind":"SWOT analysis","title":"T","theme":"modern","blocks":[
+            {"type":"stats","items":[{"value":"42%","label":"share"},["3","stores"]]},
+            {"type":"milestones","items":[{"date":"2024","event":"Launch"}]},
+            {"type":"pros_cons","pros":["Fast"],"cons":[{"text":"Pricey"}]},
+            {"type":"swot","items":[{"title":"Strengths","text":"Brand"}]},
+            {"type":"steps","items":["Just text"]}, {"type":"stats","items":[]}
+        ]})
+        .to_string(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(report.kind.as_deref(), Some("SWOT analysis"));
+    assert_eq!(report.theme, "modern");
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"stats","items":[{"value":"42%","label":"share"},{"value":"3","label":"stores"}]},
+            {"type":"timeline","items":[{"when":"2024","text":"Launch"}]},
+            {"type":"proscons","pros":["Fast"],"cons":["Pricey"]},
+            {"type":"cards","items":[{"title":"Strengths","text":"Brand"}]},
+            {"type":"steps","items":[{"title":"","text":"Just text"}]}
+        ])
+    );
+}
