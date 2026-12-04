@@ -885,7 +885,11 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
             .len(),
         1
     );
-    enter("sc://reports/change?clear=1");
+    // An omnibox navigation is not a trusted same-origin page gesture.
+    // Use the log's access key to activate the actual clear link instead.
+    enter("sc://reports/");
+    expect_title(&window, "Local crash log");
+    xdotool(&["key", "alt+c"]);
     wait_for("native log clear persisted", || {
         read_profile(directory.path())?
             .reporter

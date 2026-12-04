@@ -59,11 +59,25 @@ jobs:
           key: scbrowser-cef-v1-ubuntu-22.04-${{ runner.arch }}-${{ steps.cef.outputs.version }}
 
       - name: Run desktop-enabled tests
-        run: cargo test --locked --features desktop
+        run: cargo test --locked --features desktop 2>&1 | tee "$RUNNER_TEMP/desktop-tests.log"
 
       # The test launches the Linux browser against loopback fixtures and a throwaway profile.
       # Keep the Chromium namespace sandbox enabled.
       - name: Launch CEF and exercise the browser under private Xvfb
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
-            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture
+            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/desktop-smoke.log"
+
+      - name: Annotate desktop test failures
+        if: failure()
+        shell: python
+        run: |
+          import os
+          from pathlib import Path
+          for name in ("desktop-tests.log", "desktop-smoke.log"):
+              path = Path(os.environ["RUNNER_TEMP"]) / name
+              if not path.exists():
+                  continue
+              tail = "\n".join(path.read_text(errors="replace").splitlines()[-70:])
+              tail = tail[-16000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title={name}::{tail}")

@@ -504,7 +504,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 "Local crash log",
                 format!(
                     "<p>Stored on this device. Nothing is sent unless the matching sharing setting is enabled.</p><ul>{entries}</ul>{}",
-                    link("sc://reports/change?clear=1", "Clear crash log")
+                    "<a href=\"sc://reports/change?clear=1\" accesskey=\"c\">Clear crash log</a>"
                 ),
             )
         }
