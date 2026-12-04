@@ -4,7 +4,7 @@ pub(super) fn rewrite(text: &str, reference: impl Fn(&str) -> Option<String>) ->
     let mut input = ParserInput::new(text);
     let mut parser = Parser::new(&mut input);
     let mut changes = Vec::new();
-    scan(&mut parser, &reference, &mut changes, 0);
+    scan(&mut parser, &reference, &mut changes, 0, false);
     super::apply_changes(text, changes)
 }
 fn quoted(value: &str) -> String {
@@ -15,6 +15,7 @@ fn scan<'i>(
     reference: &impl Fn(&str) -> Option<String>,
     changes: &mut Vec<(usize, usize, String)>,
     depth: usize,
+    image_set: bool,
 ) {
     // Bound nested CSS functions/blocks from hostile documents.
     if depth > 128 {
@@ -42,7 +43,7 @@ fn scan<'i>(
                     ));
                 }
             }
-            Token::QuotedString(value) if import => {
+            Token::QuotedString(value) if import || image_set => {
                 if let Some(next) = reference(&value) {
                     changes.push((start, parser.position().byte_index(), quoted(&next)));
                 }
@@ -64,12 +65,17 @@ fn scan<'i>(
                     ));
                 }
             }
-            Token::Function(_)
-            | Token::ParenthesisBlock
-            | Token::SquareBracketBlock
-            | Token::CurlyBracketBlock => {
+            Token::Function(name) => {
+                let is_image_set = name.eq_ignore_ascii_case("image-set")
+                    || name.eq_ignore_ascii_case("-webkit-image-set");
                 let _: Result<(), ParseError<'i, ()>> = parser.parse_nested_block(|nested| {
-                    scan(nested, reference, changes, depth + 1);
+                    scan(nested, reference, changes, depth + 1, is_image_set);
+                    Ok(())
+                });
+            }
+            Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
+                let _: Result<(), ParseError<'i, ()>> = parser.parse_nested_block(|nested| {
+                    scan(nested, reference, changes, depth + 1, false);
                     Ok(())
                 });
             }

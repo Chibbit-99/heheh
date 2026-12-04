@@ -72,8 +72,12 @@ pub fn write_complete(path: &Path, snapshot: &str) -> io::Result<PathBuf> {
         {
             return Err(invalid());
         }
-        if let Some(id) = &part.id {
-            names.insert(format!("cid:{id}"), (index == 0, name));
+        if let Some(id) = &part.id
+            && names
+                .insert(format!("cid:{id}"), (index == 0, name))
+                .is_some()
+        {
+            return Err(invalid());
         }
     }
     let mut root_bytes = Vec::new();

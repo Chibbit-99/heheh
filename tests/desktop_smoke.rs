@@ -163,6 +163,7 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
                 || line.starts_with("SCB_SHORTCUT ")
                 || line.starts_with("SCB_NOTIFICATION ")
                 || line.starts_with("SCB_SIDEBAR ")
+                || line.starts_with("SCB_NOTICE ")
             {
                 let _ = send.send(line);
             } else {
@@ -224,7 +225,11 @@ fn focus_document(window: &str) {
 
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
-        "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
+        "/save-archive" => ("Archive snapshot fixture", r#"<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p><script>
+            addEventListener('load', () => {
+                if (location.protocol === 'file:') document.title = getComputedStyle(document.getElementById('saved-archive')).color === 'rgb(12, 34, 56)' ? 'Complete HTML offline' : 'Complete HTML missing style';
+            });
+        </script>"#.into()),
         "/import-style" => ("Waiting for imported site CSS", r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self'"><p id="saved-archive">An imported author stylesheet</p><p id="policy-sentinel">Page-owned inline CSS stays forbidden</p><script>
             const forbidden = document.createElement('style');
             forbidden.textContent = '#policy-sentinel { display: none !important; }';
@@ -1403,6 +1408,14 @@ fn native_complete_html_save_writes_captured_stylesheet_beside_rendered_html() {
     );
     assert!(html.contains(&relative), "rewritten HTML: {html}");
     assert!(!html.contains(&format!("http://127.0.0.1:{port}/saved.css")));
+    xdotool(&["windowfocus", &window, "key", "ctrl+o"]);
+    let dialog = wait_for("open saved complete HTML", || {
+        window_with_title("Open file")
+    });
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
+    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
+    xdotool(&["key", "Return"]);
+    expect_title(&window, "Complete HTML offline");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("complete HTML shutdown", || browser.0.try_wait().unwrap()).success());
 }
@@ -2365,7 +2378,7 @@ fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_rest
     profile.flush().unwrap();
     drop(profile);
 
-    let mut browser = launch(directory.path(), Some(&first));
+    let (mut browser, events) = launch_find(directory.path(), &first);
     let window = wait_for("bookmark-all first web page", || {
         window_with_title("Rust browser smoke")
     });
@@ -2379,6 +2392,7 @@ fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_rest
     enter("sc://settings/");
     expect_title(&window, "Settings");
     xdotool(&["key", "ctrl+shift+d"]);
+    find_trace(&events, "SCB_NOTICE Bookmarked 1 tab in");
     let expected = wait_for("native Bookmark all tabs persistence", || {
         let data = read_profile(directory.path())?;
         let entries = data.library.bookmarks.list();
@@ -2396,7 +2410,9 @@ fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_rest
         assert_eq!(data.bookmarks.len(), 2);
         Some(data.library.bookmarks)
     });
-    xdotool(&["key", "ctrl+shift+d", "ctrl+q"]);
+    xdotool(&["key", "ctrl+shift+d"]);
+    find_trace(&events, "SCB_NOTICE Every open page was already bookmarked");
+    xdotool(&["key", "ctrl+q"]);
     assert!(wait_for("bookmark-all shutdown", || browser.0.try_wait().unwrap()).success());
     assert_eq!(
         read_profile(directory.path()).unwrap().library.bookmarks,

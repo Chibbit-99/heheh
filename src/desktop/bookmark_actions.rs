@@ -40,21 +40,89 @@ pub(super) fn bookmark_all_tabs(window: &BrowserWindow) {
         )
     };
     let name = format!("Tabs, {}", jiff::Zoned::now().strftime("%-d %b"));
+    let total = pages
+        .iter()
+        .filter(|(url, _)| is_web(url))
+        .map(|(url, _)| url)
+        .collect::<HashSet<_>>()
+        .len();
+    let mut notice = None;
     if let Ok(mut profile) = profile.lock()
         && !profile.is_private()
     {
         profile.update_bookmarks(|bookmarks| {
-            bookmarks.bookmark_tabs(
+            let added = bookmarks.bookmark_tabs(
                 pages
                     .iter()
                     .map(|(url, title)| (url.as_str(), title.as_str())),
                 &name,
                 now_ms(),
             );
+            notice = Some(match added {
+                Some((id, added)) => {
+                    let name = bookmarks
+                        .groups()
+                        .into_iter()
+                        .find(|group| group.id == id)
+                        .map(|group| group.name)
+                        .unwrap_or(name);
+                    bookmark_all_notice(total, Some((&name, added)))
+                }
+                None => bookmark_all_notice(total, None),
+            });
         });
         flush(&mut profile);
     }
     refresh_profile_chrome(&profile);
+    let chrome = window.borrow().chrome.clone();
+    if let Some(notice) = notice
+        && let Some(chrome) = chrome
+    {
+        chrome.notice(&notice);
+    }
+}
+
+fn bookmark_all_notice(total: usize, added: Option<(&str, usize)>) -> String {
+    match added {
+        Some((name, added)) => {
+            let already = total.saturating_sub(added);
+            format!(
+                "Bookmarked {added} {} in “{name}”{}",
+                if added == 1 { "tab" } else { "tabs" },
+                if already > 0 {
+                    format!("; {already} already were")
+                } else {
+                    String::new()
+                }
+            )
+        }
+        None if total == 0 => "No web pages are open to bookmark".into(),
+        None => "Every open page was already bookmarked".into(),
+    }
+}
+
+#[cfg(test)]
+mod notice_tests {
+    use super::bookmark_all_notice;
+    #[test]
+    fn bookmark_all_result_messages_match_original_zero_duplicate_and_added_cases() {
+        assert_eq!(
+            bookmark_all_notice(0, None),
+            "No web pages are open to bookmark"
+        );
+        assert_eq!(
+            bookmark_all_notice(3, None),
+            "Every open page was already bookmarked"
+        );
+        assert_eq!(
+            bookmark_all_notice(1, Some(("Tabs, 3 Dec", 1))),
+            "Bookmarked 1 tab in “Tabs, 3 Dec”"
+        );
+        assert_eq!(
+            bookmark_all_notice(5, Some(("Tabs, 3 Dec (2)", 2))),
+            "Bookmarked 2 tabs in “Tabs, 3 Dec (2)”; 3 already were"
+        );
+    }
 }
 
 const PAGE: &str = "sc://bookmarks/";

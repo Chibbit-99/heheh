@@ -32,6 +32,9 @@ pub struct Chrome {
     pub find: Textfield,
     find_bar: Panel,
     permission_bar: Panel,
+    notice_bar: Panel,
+    notice_text: LabelButton,
+    notice_generation: Cell<u64>,
     permission_id: Cell<Option<u64>>,
     find_count: LabelButton,
     match_case: LabelButton,
@@ -176,6 +179,11 @@ impl Chrome {
         }
         find_bar.set_visible(0);
 
+        let (notice_bar, _) = panel(true, 6, 6);
+        let notice_text = button(id, "", "Browser message", Command::None);
+        notice_text.set_focusable(0);
+        add(&notice_bar, View::from(&notice_text));
+        notice_bar.set_visible(0);
         let (permission_bar, _) = panel(true, 6, 6);
         permission_bar.set_visible(0);
         add(&body, View::from(&side));
@@ -187,6 +195,7 @@ impl Chrome {
             &top,
             &toolbar,
             &permission_bar,
+            &notice_bar,
             &bookmarks,
             &find_bar,
             &body,
@@ -204,6 +213,9 @@ impl Chrome {
             find,
             find_bar,
             permission_bar,
+            notice_bar,
+            notice_text,
+            notice_generation: Cell::new(0),
             permission_id: Cell::new(None),
             find_count,
             match_case,
@@ -223,6 +235,28 @@ impl Chrome {
             reload,
             star,
         }
+    }
+
+    /// Native text only: page markup cannot select or replace this message.
+    pub(super) fn notice(self: &std::rc::Rc<Self>, text: &str) {
+        let generation = self.notice_generation.get().wrapping_add(1);
+        self.notice_generation.set(generation);
+        self.notice_text.set_text(Some(&CefString::from(text)));
+        self.notice_text
+            .set_accessible_name(Some(&CefString::from(text)));
+        self.notice_bar.set_visible(1);
+        self.root.layout();
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            eprintln!("SCB_NOTICE {text}");
+        }
+        post_delayed_task(
+            ThreadId::UI,
+            Some(&mut HideNotice::new(
+                std::rc::Rc::downgrade(self),
+                generation,
+            )),
+            6000,
+        );
     }
 
     // CEF discards custom colors before its theme callback, even when dark
@@ -272,6 +306,7 @@ impl Chrome {
             &self.bookmarks,
             &self.suggestions,
             &self.find_bar,
+            &self.notice_bar,
         ] {
             panel.set_background_color(colors.background);
         }
@@ -701,6 +736,19 @@ fn truncate(text: &str, maximum: usize) -> String {
         format!("{}…", &text[..offset])
     } else {
         text.into()
+    }
+}
+
+wrap_task! {
+    struct HideNotice { chrome: std::rc::Weak<Chrome>, generation: u64 }
+    impl Task {
+        fn execute(&self) {
+            if let Some(chrome) = self.chrome.upgrade()
+                && chrome.notice_generation.get() == self.generation {
+                chrome.notice_bar.set_visible(0);
+                chrome.root.layout();
+            }
+        }
     }
 }
 

@@ -27,7 +27,7 @@ fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_bas
 <img src="pic.png" srcset="pic.png 1x, pic.png 2x"><div style="background:url(pic.png)">Rendered content</div>
 <iframe src="cid:frame@example"></iframe><a href="/not-captured">Remote link</a><a href="#local">Local</a>
 <script>const untouched = 'https://site.test/assets/pic.png';</script></body></html>"##;
-    let css = br#"@import "extra.css"; .pic{background:url("pic.png")} .text:after{content:"url(pic.png)"} /* url(pic.png) */"#;
+    let css = br#"@import "extra.css"; .pic{background:url("pic.png")} .text:after{content:"url(pic.png)"} /* url(pic.png) */ .set{background:image-set("pic.png" 1x, url(pic.png) 2x)}"#;
     let data = archive(&[
         (
             "https://site.test/page",
@@ -72,6 +72,10 @@ fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_bas
     assert!(css.contains("url(\"resource-3.png\")"), "{css}");
     assert!(css.contains("content:\"url(pic.png)\""));
     assert!(css.contains("/* url(pic.png) */"));
+    assert!(
+        css.contains("image-set(\"resource-3.png\" 1x, url(\"resource-3.png\") 2x)"),
+        "{css}"
+    );
     assert_eq!(
         fs::read(assets.join("resource-3.png")).unwrap(),
         b"\0\xffPNGbytes"
@@ -155,4 +159,32 @@ fn resource_locations_and_content_ids_never_become_filesystem_paths() {
         fs::read_to_string(assets.join("user-file")).unwrap(),
         "Keep"
     );
+}
+
+#[test]
+fn deep_documents_and_excess_parts_fail_without_replacing_existing_files() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("page.html");
+    fs::write(&output, "Original").unwrap();
+    let deep = format!("{}text{}", "<div>".repeat(260), "</div>".repeat(260));
+    let snapshot = archive(&[("https://site.test/", "text/html", None, deep.as_bytes())]);
+    assert!(write_complete(&output, &snapshot).is_err());
+    let mut snapshot = String::from("Content-Type: multipart/related; boundary=b\r\n\r\n");
+    for index in 0..2049 {
+        snapshot.push_str(&format!("--b\r\nContent-Type: text/html\r\nContent-Location: https://site.test/{index}\r\n\r\nBody\r\n"));
+    }
+    snapshot.push_str("--b--\r\n");
+    assert!(write_complete(&output, &snapshot).is_err());
+    let duplicate_id = archive(&[
+        ("https://site.test/", "text/html", Some("same"), b"root"),
+        (
+            "https://site.test/image.png",
+            "image/png",
+            Some("same"),
+            b"image",
+        ),
+    ]);
+    assert!(write_complete(&output, &duplicate_id).is_err());
+    assert_eq!(fs::read_to_string(output).unwrap(), "Original");
+    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
 }
