@@ -294,9 +294,11 @@ fn submit(window: &BrowserWindow, token: u64, route: &Url) {
                 dialog.problem = None;
                 Ok((id, dialog.directory.clone(), plan, dialog.choice.clone()))
             }
-            Err(problem) if dialog.preview.pages.is_none() && problem.starts_with("Pages must") => {
-                Err("Use page numbers such as 1-3, 5.".into())
-            }
+            // The original's words for a page list it can't read.
+            Err(problem) if problem.starts_with("Pages must") => Err(match dialog.preview.pages {
+                Some(count) => format!("Use page numbers from 1 to {count}, like 1-3, 5."),
+                None => "Use page numbers such as 1-3, 5.".into(),
+            }),
             Err(problem) => Err(problem),
         }
     };

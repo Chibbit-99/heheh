@@ -204,9 +204,18 @@
       } else if (name.dataset.escapeHref) go(name.dataset.escapeHref, true)
     }
   })
+  // A setting typed in, as the original's Home page: leaving the box saves what changed, even
+  // nothing, which puts the setting back.
+  document.addEventListener('focusout', (event) => {
+    const box = event.target.closest?.('input[data-save-on-blur]')
+    if (!box || box.dataset.done || box.value.trim() === box.defaultValue.trim()) return
+    box.dataset.done = '1'
+    remember()
+    box.form?.requestSubmit()
+  })
   document.addEventListener('submit', (event) => {
     if (event.target.action?.includes('/change')) remember()
-    for (const name of event.target.querySelectorAll?.('input[data-submit-on-blur]') ?? []) name.dataset.done = '1'
+    for (const name of event.target.querySelectorAll?.('input[data-submit-on-blur], input[data-save-on-blur]') ?? []) name.dataset.done = '1'
   })
   document.addEventListener('change', (event) => {
     if (event.target.matches?.('[data-submit-on-change]')) {
@@ -232,7 +241,7 @@
     const empty = [...form.querySelectorAll('input[required]:not([type=hidden]):not([type=checkbox])')].some((box) => !box.value.trim())
     const days = form.querySelectorAll('[role=group] input[type=checkbox]')
     const noDay = days.length > 0 && ![...days].some((day) => day.checked)
-    submit.disabled = empty || noDay
+    submit.disabled = submit.hasAttribute('data-always-disabled') || empty || noDay
   }
   const syncFrom = (event) => {
     const form = event.target.closest?.('form')

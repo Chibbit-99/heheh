@@ -80,6 +80,8 @@ enum Command {
     NumberTab(usize),
     MoveTab(i32),
     Go(String),
+    /// The home page, or the new tab page when there is none, as the original's goHome.
+    Home,
     OpenLink(String, bool),
     InternalAction(TabId, Url),
     TabError(TabId, String, String),
@@ -298,7 +300,19 @@ wrap_browser_process_handler! {
                 if profile.data.settings.restore_session { profile.data.windows.clone() } else { Vec::new() }
             });
             if sessions.is_empty() {
-                sessions.push(Session::default());
+                // "Open these pages", unless something else was asked for, like a link from another app.
+                let startup_pages = profile.lock().map_or_else(|_| Vec::new(), |profile| {
+                    let settings = &profile.data.settings;
+                    if settings.open_startup_pages && !settings.restore_session && urls.is_empty() {
+                        settings.startup_pages.clone()
+                    } else {
+                        Vec::new()
+                    }
+                });
+                sessions.push(Session {
+                    tabs: startup_pages.into_iter().map(|url| SavedTab { url, ..SavedTab::default() }).collect(),
+                    ..Session::default()
+                });
             }
             if !urls.is_empty() {
                 let first = &mut sessions[0];
@@ -453,7 +467,7 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (116, true, false, false, Command::Reload(true)),
     (37, false, false, true, Command::Back),
     (39, false, false, true, Command::Forward),
-    (36, false, false, true, Command::Page(NEW_TAB)),
+    (36, false, false, true, Command::Home),
     (9, false, true, false, Command::NextTab(1)),
     (9, true, true, false, Command::NextTab(-1)),
     (33, false, true, false, Command::NextTab(-1)),
@@ -1685,15 +1699,51 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     let key = pages::parameter(route, "set");
     let reset = pages::parameter(route, "reset");
     let group = pages::parameter(route, "reset-group");
+    let startup_add = pages::parameter(route, "startup-add");
+    let startup_remove = pages::parameter(route, "startup-remove");
+    // "Use open tabs": the web pages open in this window, in their order.
+    let open_tabs = (pages::parameter(route, "startup-open-tabs") == "1").then(|| {
+        window
+            .borrow()
+            .tabs
+            .iter()
+            .map(|tab| tab.saved.url.clone())
+            .filter(|url| scterra::settings::is_web_address(url))
+            .collect::<Vec<_>>()
+    });
     let Ok(mut locked) = profile.lock() else {
         return;
     };
     let values = &mut locked.data.settings;
-    let (changed, back) = if !key.is_empty() {
+    let browsing = format!("{}#browsing", settings::PAGE);
+    // A page not kept goes back with what was typed and why, as the original's warnings.
+    let refused = |problem: &str, draft: &str| {
+        pages::make_url(settings::PAGE, &[("problem", problem), ("draft", draft)]) + "#browsing"
+    };
+    let (changed, back) = if key == "home-page" {
+        let typed = pages::parameter(route, "value");
+        if settings::set(values, &key, &typed) {
+            (true, browsing)
+        } else {
+            (false, refused("home-page", &typed))
+        }
+    } else if !key.is_empty() {
         (
             settings::set(values, &key, &pages::parameter(route, "value")),
             settings::page_for(&key),
         )
+    } else if !startup_add.is_empty() {
+        match settings::add_startup_page(values, &startup_add) {
+            Ok(()) => (true, browsing),
+            Err(problem) if problem == settings::ALREADY_LISTED => {
+                (false, refused("startup-listed", &startup_add))
+            }
+            Err(_) => (false, refused("startup-address", &startup_add)),
+        }
+    } else if !startup_remove.is_empty() {
+        (settings::remove_startup_page(values, &startup_remove), browsing)
+    } else if let Some(open_tabs) = open_tabs {
+        (settings::add_open_tabs(values, &open_tabs), browsing)
     } else if !reset.is_empty() {
         (settings::reset(values, &reset), settings::page_for(&reset))
     } else if SETTINGS_GROUPS.iter().any(|known| known.0 == group) {
@@ -1862,6 +1912,15 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::MoveTab(step) => move_tab(&window, step),
+        Command::Home => {
+            let home = window
+                .borrow()
+                .profile
+                .lock()
+                .map(|profile| profile.data.settings.home_page.clone())
+                .unwrap_or_default();
+            navigate(&window, if home.is_empty() { NEW_TAB } else { &home });
+        }
         Command::Go(url) => {
             let clean = window
                 .borrow()
