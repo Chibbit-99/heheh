@@ -122,6 +122,7 @@ enum Command {
     ExportBookmarks(TabId, PathBuf),
     BookmarksBar,
     BookmarkFolder(u64),
+    BookmarkOverflow(usize),
     SaveToReadingList,
     Pin,
     Mute,
@@ -596,6 +597,7 @@ wrap_window_delegate! {
                 if let Some(chrome) = active_chrome(&state) {
                     chrome.layout_suggestions();
                     chrome.fit_site_panel(native.size().width);
+                    refresh_bookmarks(&state);
                 }
                 if let Some(bounds) = bounds {
                     print_dialog::resize(&state, bounds);
@@ -1022,7 +1024,12 @@ fn refresh_bookmarks(window: &BrowserWindow) {
         let bookmarks = profile.data.library.bookmarks.list();
         let folders = profile.data.library.bookmarks.groups();
         drop(profile);
-        chrome.bookmarks(id, &settings, &bookmarks, &folders);
+        let width = window
+            .borrow()
+            .window
+            .as_ref()
+            .map_or(1320, |window| window.size().width);
+        chrome.bookmarks(id, &settings, &bookmarks, &folders, width);
     }
 }
 
@@ -2259,10 +2266,8 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::BookmarksBar => toggle_setting(&window, "bookmarks-bar"),
-        Command::BookmarkFolder(id) => navigate(
-            &window,
-            &pages::make_url("sc://bookmarks/", &[("folder", &id.to_string())]),
-        ),
+        Command::BookmarkFolder(id) => bookmark_actions::show_folder_menu(&window, Some(id), 0),
+        Command::BookmarkOverflow(skip) => bookmark_actions::show_folder_menu(&window, None, skip),
         Command::Pin => toggle_pin(&window),
         Command::Mute => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {

@@ -43,6 +43,7 @@ pub struct Chrome {
     sidebar_width: Arc<AtomicI32>,
     top: Panel,
     bookmarks: Panel,
+    bookmark_groups: RefCell<Vec<(u64, LabelButton)>>,
     suggestions: Panel,
     suggestion_overlay: RefCell<Option<OverlayController>>,
     back: LabelButton,
@@ -214,6 +215,7 @@ impl Chrome {
             sidebar_width,
             top,
             bookmarks,
+            bookmark_groups: RefCell::new(Vec::new()),
             suggestions,
             suggestion_overlay: RefCell::new(None),
             back,
@@ -400,36 +402,89 @@ impl Chrome {
         settings: &Settings,
         entries: &[LibraryBookmark],
         groups: &[BookmarkGroup],
+        available: i32,
     ) {
         let items = bar_items(entries, groups);
         self.bookmarks
             .set_visible(i32::from(settings.bookmarks_bar && !items.is_empty()));
         self.bookmarks.remove_all_child_views();
+        self.bookmark_groups.borrow_mut().clear();
         if settings.bookmarks_bar {
-            for item in items.into_iter().take(8) {
-                let control = match item {
-                    FolderEntry::Bookmark(bookmark) => {
-                        let title = if bookmark.title.is_empty() {
-                            &bookmark.url
-                        } else {
-                            &bookmark.title
-                        };
-                        button(
+            let controls = items
+                .into_iter()
+                .map(|item| {
+                    let control = match item {
+                        FolderEntry::Bookmark(bookmark) => {
+                            let title = if bookmark.title.is_empty() {
+                                &bookmark.url
+                            } else {
+                                &bookmark.title
+                            };
+                            button(
+                                id,
+                                &truncate(title, 18),
+                                &bookmark.url,
+                                Command::Go(bookmark.url.clone()),
+                            )
+                        }
+                        FolderEntry::Group(group) => button(
                             id,
-                            &truncate(title, 18),
-                            &bookmark.url,
-                            Command::Go(bookmark.url.clone()),
-                        )
-                    }
-                    FolderEntry::Group(group) => {
-                        let title = format!("▸ {}", truncate(&group.name, 16));
-                        button(id, &title, &group.name, Command::BookmarkFolder(group.id))
-                    }
-                };
-                add(&self.bookmarks, View::from(&control));
+                            &format!("▸ {}", truncate(&group.name, 16)),
+                            &group.name,
+                            Command::BookmarkFolder(group.id),
+                        ),
+                    };
+                    (item, control)
+                })
+                .collect::<Vec<_>>();
+            let widths = controls
+                .iter()
+                .map(|(_, control)| control.preferred_size().width.max(0) as usize)
+                .collect::<Vec<_>>();
+            let overflow = button(id, "»", "More bookmarks", Command::None);
+            let visible = scterra::library::visible_bar_items(
+                &widths,
+                available.saturating_sub(12).max(0) as usize,
+                4,
+                overflow.preferred_size().width.max(0) as usize,
+            );
+            for (item, control) in controls.iter().take(visible) {
+                add(&self.bookmarks, View::from(control));
+                if let FolderEntry::Group(group) = item {
+                    self.bookmark_groups
+                        .borrow_mut()
+                        .push((group.id, control.clone()));
+                }
+            }
+            if visible < controls.len() {
+                add(
+                    &self.bookmarks,
+                    View::from(&button(
+                        id,
+                        "»",
+                        "More bookmarks",
+                        Command::BookmarkOverflow(visible),
+                    )),
+                );
             }
         }
         self.root.layout();
+    }
+
+    pub(super) fn bookmark_menu_anchor(&self, group: Option<u64>) -> Point {
+        let bounds = group
+            .and_then(|id| {
+                self.bookmark_groups
+                    .borrow()
+                    .iter()
+                    .find(|(saved, _)| *saved == id)
+                    .map(|(_, button)| button.bounds_in_screen())
+            })
+            .unwrap_or_else(|| self.bookmarks.bounds_in_screen());
+        Point {
+            x: bounds.x,
+            y: bounds.y + bounds.height,
+        }
     }
 
     pub fn location(

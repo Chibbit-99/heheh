@@ -644,3 +644,116 @@ mod link_check_tests {
         checks().lock().unwrap().retain(|(key, _)| key != token);
     }
 }
+
+/// Inline native folders and measured overflow use the exact same ordering as
+/// the bar/library. Menus retain an immutable snapshot until they are closed.
+pub(super) fn show_folder_menu(window: &BrowserWindow, folder: Option<u64>, skip: usize) {
+    let (id, native, chrome, profile) = {
+        let state = window.borrow();
+        (
+            state.id,
+            state.window.clone(),
+            state.chrome.clone(),
+            state.profile.clone(),
+        )
+    };
+    let (Some(native), Some(chrome)) = (native, chrome) else {
+        return;
+    };
+    let Ok(profile) = profile.lock() else { return };
+    let entries = profile.data.library.bookmarks.list();
+    let groups = profile.data.library.bookmarks.groups();
+    drop(profile);
+    if folder.is_some_and(|id| !groups.iter().any(|group| group.id == id)) {
+        return;
+    }
+    let mut builder = FolderMenu {
+        entries: &entries,
+        groups: &groups,
+        actions: Vec::new(),
+        seen: HashSet::new(),
+    };
+    // Build the model before installing the delegate's immutable action list.
+    // CEF models permit changing their delegate after creation only via a new
+    // model, so share the action list with the construction-time delegate.
+    let actions = Rc::new(RefCell::new(Vec::new()));
+    let Some(mut menu) = menu_model_create(Some(&mut FolderMenuEvents::new(id, actions.clone())))
+    else {
+        return;
+    };
+    builder.fill(&menu, folder, skip, 0);
+    menu.add_separator();
+    let page = if let Some(id) = folder {
+        make_url(PAGE, &[("folder", &id.to_string())])
+    } else {
+        PAGE.to_owned()
+    };
+    builder.actions.push(Command::Go(page));
+    menu.add_item(
+        builder.actions.len() as i32,
+        Some(&CefString::from("Open in bookmarks")),
+    );
+    *actions.borrow_mut() = builder.actions;
+    native.show_menu(
+        Some(&mut menu),
+        Some(&chrome.bookmark_menu_anchor(folder)),
+        MenuAnchorPosition::TOPLEFT,
+    );
+}
+
+struct FolderMenu<'a> {
+    entries: &'a [library::LibraryBookmark],
+    groups: &'a [library::BookmarkGroup],
+    actions: Vec<Command>,
+    seen: HashSet<u64>,
+}
+impl FolderMenu<'_> {
+    fn fill(&mut self, menu: &MenuModel, parent: Option<u64>, skip: usize, depth: usize) {
+        if depth > 32 || parent.is_some_and(|id| !self.seen.insert(id)) {
+            return;
+        }
+        for item in library::folder_items(self.entries, self.groups, parent)
+            .into_iter()
+            .skip(skip)
+        {
+            // Corrupt/cyclic imports and huge folders must not block Chromium.
+            // The complete hierarchy remains available via Open in bookmarks.
+            if self.actions.len() >= 1000 {
+                break;
+            }
+            match item {
+                library::FolderEntry::Bookmark(bookmark) => {
+                    self.actions.push(Command::Go(bookmark.url.clone()));
+                    let title = if bookmark.title.is_empty() {
+                        &bookmark.url
+                    } else {
+                        &bookmark.title
+                    };
+                    menu.add_item(
+                        self.actions.len() as i32,
+                        Some(&CefString::from(title.as_str())),
+                    );
+                }
+                library::FolderEntry::Group(group) => {
+                    self.actions.push(Command::None);
+                    if let Some(submenu) = menu.add_sub_menu(
+                        self.actions.len() as i32,
+                        Some(&CefString::from(group.name.as_str())),
+                    ) {
+                        self.fill(&submenu, Some(group.id), 0, depth + 1);
+                    }
+                }
+            }
+        }
+    }
+}
+wrap_menu_model_delegate! {
+    struct FolderMenuEvents { window: WindowId, actions: Rc<RefCell<Vec<Command>>> }
+    impl MenuModelDelegate {
+        fn execute_command(&self, _model: Option<&mut MenuModel>, command: i32, _flags: EventFlags) {
+            if let Some(action) = self.actions.borrow().get(command.saturating_sub(1) as usize).cloned() {
+                enqueue(self.window, action);
+            }
+        }
+    }
+}

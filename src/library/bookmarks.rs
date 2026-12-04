@@ -65,6 +65,29 @@ pub fn bar_items<'a>(
     folder_items(bookmarks, groups, None)
 }
 
+/// Largest prefix that fits the measured native controls. Reserve an overflow
+/// control only when needed; never silently drop bookmarks at a fixed count.
+pub fn visible_bar_items(widths: &[usize], available: usize, gap: usize, overflow: usize) -> usize {
+    let total = widths
+        .iter()
+        .fold(0usize, |total, width| total.saturating_add(*width))
+        .saturating_add(gap.saturating_mul(widths.len().saturating_sub(1)));
+    if total <= available {
+        return widths.len();
+    }
+    let mut used = overflow;
+    let mut visible = 0;
+    for &width in widths {
+        let next = used.saturating_add(gap).saturating_add(width);
+        if next > available {
+            break;
+        }
+        used = next;
+        visible += 1;
+    }
+    visible
+}
+
 pub fn folder_tree(groups: &[BookmarkGroup]) -> Vec<(&BookmarkGroup, usize, String)> {
     let mut by_parent = HashMap::<Option<u64>, Vec<&BookmarkGroup>>::new();
     for group in groups {

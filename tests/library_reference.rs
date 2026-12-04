@@ -234,3 +234,18 @@ fn permissions_keep_false_distinct_from_missing_and_revoke_only_one_pair() {
     assert_eq!(permissions.get("https://a.dev", "microphone"), Some(true));
     assert_eq!(permissions.get("https://b.dev", "camera"), Some(true));
 }
+
+#[test]
+fn measured_bookmark_overflow_uses_real_widths_and_keeps_every_item_reachable() {
+    use scterra::library::visible_bar_items;
+    assert_eq!(visible_bar_items(&[], 0, 4, 30), 0);
+    assert_eq!(visible_bar_items(&[50, 50], 104, 4, 30), 2);
+    assert_eq!(visible_bar_items(&[50, 50], 103, 4, 30), 1);
+    assert_eq!(visible_bar_items(&[1000, 50], 400, 4, 30), 0);
+    assert_eq!(
+        visible_bar_items(&[20; 20], 500, 4, 30),
+        20,
+        "no fixed eight-item cap"
+    );
+    assert_eq!(visible_bar_items(&[usize::MAX, 20], 400, 4, 30), 0);
+}
