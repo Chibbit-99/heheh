@@ -23,7 +23,10 @@ fn baseline_change_seen_and_remove_survive_real_profile_reopen() {
     let mut service = WatchService::new(&mut profile).unwrap();
     let watch = service.add(ADDRESS, "Widget", Some("#stock")).unwrap();
     assert_eq!(watch.every_minutes, WatchInterval::Hourly);
-    assert_eq!(service.due_ids(0).unwrap(), [watch.id.clone()]);
+    assert_eq!(
+        service.due_ids(0).unwrap().as_slice(),
+        std::slice::from_ref(&watch.id)
+    );
     assert_eq!(
         service
             .add(ADDRESS, "Changed title", Some("#stock"))
@@ -48,7 +51,10 @@ fn baseline_change_seen_and_remove_survive_real_profile_reopen() {
         Some(Reading::Unchanged)
     );
     assert!(service.due_ids(3_600_099).unwrap().is_empty());
-    assert_eq!(service.due_ids(3_600_100).unwrap(), [watch.id.clone()]);
+    assert_eq!(
+        service.due_ids(3_600_100).unwrap().as_slice(),
+        std::slice::from_ref(&watch.id)
+    );
     drop(profile);
 
     let mut profile = Profile::open(path.to_path_buf()).unwrap();
