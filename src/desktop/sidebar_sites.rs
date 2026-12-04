@@ -317,6 +317,7 @@ impl SidebarSites {
     }
 
     fn refresh(&self, sites: &[SidebarSite], icons: &BTreeMap<String, String>) {
+        eprintln!("AGENT4DBG rail refresh sites={} loaded={}", sites.len(), self.rail_view.borrow().as_ref().and_then(|view| view.view.browser()).and_then(|browser| browser.main_frame()).map(|frame| CefString::from(&frame.url()).to_string().chars().take(30).collect::<String>()).unwrap_or_default());
         self.prune(sites);
         let state = self.state();
         let dark = self.dark.get();

@@ -811,6 +811,7 @@ wrap_load_handler! {
     struct SidebarLoad { window: WindowId }
     impl LoadHandler {
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
+            eprintln!("AGENT4DBG sidebar doc load end");
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
                 && let Some(chrome) = active_chrome(&window)
@@ -831,6 +832,7 @@ wrap_request_handler! {
             }
             let raw = CefString::from(&request.url()).to_string();
             let current = CefString::from(&frame.url()).to_string();
+            eprintln!("AGENT4DBG browse gesture={gesture} raw={} current={}", raw.chars().take(80).collect::<String>(), current.chars().take(30).collect::<String>());
             if matches!(current.as_str(), "" | "about:blank") && raw.starts_with("data:text/html;base64,") {
                 return 0;
             }

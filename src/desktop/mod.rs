@@ -2005,7 +2005,10 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
-        Command::SidebarSites(action) => sidebar_sites::run(&window, action),
+        Command::SidebarSites(action) => {
+            eprintln!("AGENT4DBG site command");
+            sidebar_sites::run(&window, action);
+        }
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::EditWorkspace(target) => {
