@@ -763,17 +763,16 @@ fn show_tabs(window: &BrowserWindow) {
     for id in &ids {
         attach(window, *id);
     }
-    let (chrome, views) = {
+    let views = {
         let window = window.borrow();
-        let Some(chrome) = window.chrome.clone() else {
+        if window.chrome.is_none() {
             return;
-        };
-        let views = window
+        }
+        window
             .tabs
             .iter()
             .filter_map(|tab| Some((tab.id, tab.view.clone()?)))
-            .collect::<Vec<_>>();
-        (chrome, views)
+            .collect::<Vec<_>>()
     };
     for (id, view) in views {
         view.set_visible(i32::from(ids.contains(&id)));
@@ -1850,6 +1849,10 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     let group = pages::parameter(route, "reset-group");
     let startup_add = pages::parameter(route, "startup-add");
     let startup_remove = pages::parameter(route, "startup-remove");
+    // Page tweaks: a site typed to write CSS for, CSS saved for one, or its hidden parts shown.
+    let css_add = pages::parameter(route, "css-add");
+    let css_site = scterra::site_tweaks::typed_site(&pages::parameter(route, "css-site"));
+    let css_show = scterra::site_tweaks::typed_site(&pages::parameter(route, "css-show"));
     // "Use open tabs": the web pages open in this window, in their order.
     let open_tabs = (pages::parameter(route, "startup-open-tabs") == "1").then(|| {
         window
@@ -1865,6 +1868,8 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     };
     let values = &mut locked.data.settings;
     let browsing = format!("{}#browsing", settings::PAGE);
+    let appearance = format!("{}#appearance", settings::PAGE);
+    let tweaked = css_site.clone().or_else(|| css_show.clone());
     // A page not kept goes back with what was typed and why, as the original's warnings.
     let refused = |problem: &str, draft: &str| {
         pages::make_url(settings::PAGE, &[("problem", problem), ("draft", draft)]) + "#browsing"
@@ -1889,6 +1894,24 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
             }
             Err(_) => (false, refused("startup-address", &startup_add)),
         }
+    } else if !css_add.is_empty() {
+        match scterra::site_tweaks::typed_site(&css_add) {
+            Some(site) => (false, settings::css_editor_url(&site)),
+            None => (
+                false,
+                pages::make_url(settings::PAGE, &[("problem", "css-site"), ("draft", &css_add)])
+                    + "#appearance",
+            ),
+        }
+    } else if let Some(site) = css_site.as_deref() {
+        (
+            settings::save_site_css(values, site, &pages::parameter(route, "css")),
+            appearance.clone(),
+        )
+    } else if let Some(site) = css_show.as_deref() {
+        let shown = values.site_appearance.hidden_count(site) > 0;
+        values.site_appearance.show_all(site);
+        (shown, appearance.clone())
     } else if !startup_remove.is_empty() {
         (
             settings::remove_startup_page(values, &startup_remove),
@@ -1910,9 +1933,13 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
         locked.changed();
         flush(&mut locked);
     }
+    let tweaks = locked.data.settings.site_appearance.clone();
     drop(locked);
     if changed {
         refresh_profile_chrome(&profile);
+        if let Some(site) = tweaked {
+            site_appearance::update_tabs(&profile, &site, &tweaks);
+        }
     }
     show_again(window, id, &back);
 }

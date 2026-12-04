@@ -6,7 +6,7 @@ shot split
 click 622 98
 sleep 1
 shot split-linked
-click 300 216
+click 300 202
 sleep 2
 shot split-link-opened
 click 1149 98

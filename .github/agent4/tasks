@@ -4,3 +4,4 @@ test
 shots chrome.steps
 shots strip.steps
 shots split.steps
+shots tweaks.steps

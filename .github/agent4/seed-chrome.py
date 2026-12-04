@@ -17,7 +17,8 @@ data = {
     "settings": {"theme": "light", "vertical_tabs": not strip,
                  "sidebar_sites": [{"url": site + "b.html", "title": "Notes"}, {"url": "https://unreachable.invalid/", "title": ""}]},
     "library": {"bookmarks": {"next_id": 20, "groups": [], "entries": [
-        {"id": 10, "url": site + "b.html", "title": "Page B", "createdAt": now, "groupId": None, "position": 0, "icon": dot}]}},
+        {"id": 10, "url": site + "b.html", "title": "Page B", "createdAt": now, "groupId": None, "position": 0, "icon": None}],
+        "icons": {"127.0.0.1:8765": dot}}},
     "workspaces": [{"id": 0, "name": "Personal"}, {"id": 1, "name": "Study"}],
     "windows": [{"tabs": tabs, "active": 0 if split else 1, "split": [0, 2] if split else None, "size": [1280, 860]}],
 }
