@@ -2272,3 +2272,80 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     });
     assert!(exit.success());
 }
+
+#[test]
+#[ignore = "requires a real CEF runtime and private Xvfb display"]
+fn native_bookmark_all_tabs_groups_only_new_distinct_web_pages_and_survives_restart() {
+    let port = fixture_server();
+    let directory = tempfile::tempdir().unwrap();
+    let first = format!("http://127.0.0.1:{port}/first");
+    let second = format!("http://127.0.0.1:{port}/second");
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    let mut existing_group = None;
+    profile.update_bookmarks(|bookmarks| {
+        existing_group = bookmarks.add_group("Existing folder", None);
+        bookmarks.import_many([(first.as_str(), "Do not change")], 1);
+        bookmarks.set_group(bookmarks.list()[0].id, existing_group);
+    });
+    profile.flush().unwrap();
+    drop(profile);
+
+    let mut browser = launch(directory.path(), Some(&first));
+    let window = wait_for("bookmark-all first web page", || {
+        window_with_title("Rust browser smoke")
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+t"]);
+    enter(&second);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "ctrl+t"]);
+    enter(&second);
+    expect_title(&window, "Second smoke page");
+    xdotool(&["key", "ctrl+t"]);
+    enter("sc://settings/");
+    expect_title(&window, "Settings");
+    xdotool(&["key", "ctrl+shift+d"]);
+    let expected = wait_for("native Bookmark all tabs persistence", || {
+        let data = read_profile(directory.path())?;
+        let entries = data.library.bookmarks.list();
+        let groups = data.library.bookmarks.groups();
+        if entries.len() != 2 || groups.len() != 2 {
+            return None;
+        }
+        assert_eq!(entries[0].url, first);
+        assert_eq!(entries[0].title, "Do not change");
+        assert_eq!(entries[0].group_id, existing_group);
+        assert_eq!(entries[1].url, second);
+        assert_eq!(entries[1].title, "Second smoke page");
+        assert_eq!(entries[1].group_id, Some(groups[1].id));
+        assert!(groups[1].name.starts_with("Tabs, "));
+        assert_eq!(data.bookmarks.len(), 2);
+        Some(data.library.bookmarks)
+    });
+    xdotool(&["key", "ctrl+shift+d", "ctrl+q"]);
+    assert!(wait_for("bookmark-all shutdown", || browser.0.try_wait().unwrap()).success());
+    assert_eq!(
+        read_profile(directory.path()).unwrap().library.bookmarks,
+        expected
+    );
+
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("bookmark-all restored active page", || {
+        window_with_title("Settings")
+    });
+    assert_eq!(
+        read_profile(directory.path()).unwrap().library.bookmarks,
+        expected
+    );
+    xdotool(&["windowfocus", &window, "key", "ctrl+shift+d", "ctrl+q"]);
+    assert!(
+        wait_for("bookmark-all restart shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+    assert_eq!(
+        read_profile(directory.path()).unwrap().library.bookmarks,
+        expected
+    );
+}

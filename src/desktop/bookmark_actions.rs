@@ -27,6 +27,36 @@ use super::{
     refresh_profile_chrome, state,
 };
 
+pub(super) fn bookmark_all_tabs(window: &BrowserWindow) {
+    let (profile, pages) = {
+        let state = window.borrow();
+        (
+            state.profile.clone(),
+            state
+                .tabs
+                .iter()
+                .map(|tab| (tab.saved.url.clone(), tab.saved.title.clone()))
+                .collect::<Vec<_>>(),
+        )
+    };
+    let name = format!("Tabs, {}", jiff::Zoned::now().strftime("%-d %b"));
+    if let Ok(mut profile) = profile.lock()
+        && !profile.is_private()
+    {
+        profile.update_bookmarks(|bookmarks| {
+            bookmarks.bookmark_tabs(
+                pages
+                    .iter()
+                    .map(|(url, title)| (url.as_str(), title.as_str())),
+                &name,
+                now_ms(),
+            );
+        });
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
+}
+
 const PAGE: &str = "sc://bookmarks/";
 type CheckCache = Vec<(String, Option<Vec<LinkCheck>>)>;
 static CHECKS: OnceLock<Mutex<CheckCache>> = OnceLock::new();

@@ -138,6 +138,7 @@ fn command(id: &str) -> Option<Command> {
         "palette" => Command::Menu,
         "open-file" => Command::OpenFile,
         "bookmark" => Command::Bookmark,
+        "bookmark-all-tabs" => Command::BookmarkAllTabs,
         "bookmarks-bar" => Command::BookmarksBar,
         "bookmarks" => Command::Page("sc://bookmarks/"),
         "history" => Command::Page("sc://history/"),
@@ -214,6 +215,14 @@ pub(super) fn recording(window: &BrowserWindow) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn bookmark_all_tabs_shortcut_dispatches_the_native_action() {
+        assert!(matches!(
+            command("bookmark-all-tabs"),
+            Some(Command::BookmarkAllTabs)
+        ));
+    }
+
     #[test]
     fn native_keys_cover_all_default_combos_and_expected_virtual_codes() {
         for definition in shortcuts::SHORTCUTS {

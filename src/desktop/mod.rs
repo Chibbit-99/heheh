@@ -126,6 +126,7 @@ enum Command {
     CloseFind,
     Zoom(Option<f64>),
     Bookmark,
+    BookmarkAllTabs,
     ImportBookmarks(TabId, Option<String>, Option<scterra::library::BrowserData>),
     ExportBookmarks(TabId, PathBuf),
     BookmarksBar,
@@ -2347,6 +2348,7 @@ fn dispatch(id: WindowId, command: Command) {
                 persist_sessions();
             }
         }
+        Command::BookmarkAllTabs => bookmark_actions::bookmark_all_tabs(&window),
         Command::Bookmark => {
             let saved = active_saved(&window);
             let profile = window.borrow().profile.clone();
