@@ -10,6 +10,7 @@ mod print_dialog;
 mod qr_actions;
 mod reader_actions;
 mod reading_page;
+mod reporting;
 mod sidebar_sites;
 mod site_appearance;
 mod tab_utility_actions;
@@ -52,6 +53,7 @@ struct Application {
     windows: BTreeMap<WindowId, BrowserWindow>,
     browsers: HashSet<i32>,
     transfers: downloads::Transfers,
+    reporting: Option<reporting::Reporting>,
     next_window: WindowId,
     startup_urls: Vec<String>,
     quitting: bool,
@@ -219,6 +221,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             windows: BTreeMap::new(),
             browsers: HashSet::new(),
             transfers: downloads::Transfers::seed(last_download),
+            reporting: None,
             next_window: 1,
             startup_urls,
             quitting: false,
@@ -242,6 +245,15 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
         return Err("Chromium could not initialize".into());
     }
     run_message_loop();
+    APP.with(|state| {
+        if let Some(reporting) = state
+            .borrow()
+            .as_ref()
+            .and_then(|app| app.reporting.as_ref())
+        {
+            reporting.finish();
+        }
+    });
     APP.with(|state| {
         state.borrow_mut().take();
     });
@@ -290,6 +302,12 @@ wrap_browser_process_handler! {
                 quit_message_loop();
                 return;
             }
+            let reporting = reporting::Reporting::start(profile.clone());
+            APP.with(|state| {
+                if let Some(app) = state.borrow_mut().as_mut() {
+                    app.reporting = Some(reporting);
+                }
+            });
             let mut sessions = profile.lock().map_or_else(|_| Vec::new(), |profile| {
                 if profile.data.settings.restore_session { profile.data.windows.clone() } else { Vec::new() }
             });
@@ -1447,6 +1465,8 @@ fn toggle_setting(window: &BrowserWindow, setting: &str) {
             "sidebar-collapsed" => settings.sidebar_collapsed = !settings.sidebar_collapsed,
             "bookmarks-bar" => settings.bookmarks_bar = !settings.bookmarks_bar,
             "restore-session" => settings.restore_session = !settings.restore_session,
+            "crash-reports" => settings.crash_reports = !settings.crash_reports,
+            "usage-stats" => settings.usage_stats = !settings.usage_stats,
             "strip-tracking" => settings.strip_tracking = !settings.strip_tracking,
             "https-only" => settings.privacy.https_only = !settings.privacy.https_only,
             "privacy-signal" => settings.global_privacy_control = !settings.global_privacy_control,
@@ -1639,6 +1659,16 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         return;
     }
     let profile = window.borrow().profile.clone();
+    if section == "reports" {
+        if pages::parameter(route, "clear") == "1"
+            && let Ok(mut profile) = profile.lock()
+            && let Err(error) = scterra::reports::runtime::clear(&mut profile)
+        {
+            eprintln!("Could not clear diagnostic log: {error}");
+        }
+        load_tab(window, id, "sc://reports/");
+        return;
+    }
     if section == "settings" {
         let source = pages::parameter(route, "import");
         if !source.is_empty() {

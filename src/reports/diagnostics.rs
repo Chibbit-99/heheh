@@ -44,7 +44,7 @@ pub fn scrub_stack(stack: Option<&str>) -> Option<String> {
     (!frames.is_empty()).then_some(frames)
 }
 
-#[derive(Debug, Clone, Default, Serialize, Deserialize)]
+#[derive(Debug, Clone, Default, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(default)]
 pub struct Reporter {
     crashes: Vec<CrashEntry>,
@@ -53,6 +53,10 @@ pub struct Reporter {
 }
 
 impl Reporter {
+    pub fn is_running(&self) -> bool {
+        self.running
+    }
+
     pub fn list(&self) -> &[CrashEntry] {
         &self.crashes
     }

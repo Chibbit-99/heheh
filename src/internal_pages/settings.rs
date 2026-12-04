@@ -152,6 +152,24 @@ pub const SETTINGS: &[Setting] = &[
         keywords: "gpc do not track dnt sell share",
         control: Control::Switch,
     },
+    Setting {
+        key: "crash-reports",
+        group: "privacy",
+        section: "Reports",
+        label: "Share crash reports",
+        hint: "Off by default. Shares scrubbed crash details only when enabled; the local log stays on this device otherwise.",
+        keywords: "crash telemetry diagnostics consent",
+        control: Control::Switch,
+    },
+    Setting {
+        key: "usage-stats",
+        group: "privacy",
+        section: "Reports",
+        label: "Share daily usage statistics",
+        hint: "Off by default. Sends at most one usage report per UTC day, without browsing history.",
+        keywords: "usage telemetry statistics consent",
+        control: Control::Switch,
+    },
 ];
 
 pub fn setting(key: &str) -> Option<&'static Setting> {
@@ -192,6 +210,8 @@ pub fn value(settings: &Settings, key: &str) -> Option<String> {
         "https-only" => on_off(settings.privacy.https_only).into(),
         "clean-links" => on_off(settings.strip_tracking).into(),
         "privacy-signal" => on_off(settings.global_privacy_control).into(),
+        "crash-reports" => on_off(settings.crash_reports).into(),
+        "usage-stats" => on_off(settings.usage_stats).into(),
         _ => return None,
     })
 }
@@ -222,6 +242,8 @@ pub fn set(settings: &mut Settings, key: &str, value: &str) -> bool {
         ("https-only", _, Some(on)) => settings.privacy.https_only = on,
         ("clean-links", _, Some(on)) => settings.strip_tracking = on,
         ("privacy-signal", _, Some(on)) => settings.global_privacy_control = on,
+        ("crash-reports", _, Some(on)) => settings.crash_reports = on,
+        ("usage-stats", _, Some(on)) => settings.usage_stats = on,
         _ => return false,
     }
     true
@@ -584,6 +606,14 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                     &clear_data_panel(title, view.cleared)
                 )
             ) + &settings_section(view, group, "Protection", "", "", "")
+                + &settings_section(
+                    view,
+                    group,
+                    "Reports",
+                    "Sharing is optional. Private windows neither log nor send reports.",
+                    "telemetry diagnostics consent",
+                    r#"<a href="sc://reports/">View local crash log</a>"#,
+                )
         }
         "data" => {
             let sources = view.imports.as_ref()?;

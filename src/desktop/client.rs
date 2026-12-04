@@ -252,7 +252,8 @@ wrap_request_handler! {
             1
         }
 
-        fn on_render_process_terminated(&self, _browser: Option<&mut Browser>, _status: TerminationStatus, _code: i32, _error: Option<&CefString>) {
+        fn on_render_process_terminated(&self, _browser: Option<&mut Browser>, status: TerminationStatus, _code: i32, _error: Option<&CefString>) {
+            super::reporting::page_stopped(&self.profile, status);
             if let Some(window) = state(self.window) {
                 let url = window.borrow().tabs.iter().find(|tab| tab.id == self.tab).map(|tab| tab.saved.url.clone());
                 if let Some(url) = url {
