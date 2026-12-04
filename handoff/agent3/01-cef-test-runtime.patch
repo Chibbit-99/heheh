@@ -1,0 +1,22 @@
+diff --git a/.github/workflows/desktop-ci.yml b/.github/workflows/desktop-ci.yml
+--- a/.github/workflows/desktop-ci.yml
++++ b/.github/workflows/desktop-ci.yml
+@@ -59,7 +59,17 @@
+           key: scbrowser-cef-v1-ubuntu-22.04-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+ 
+       - name: Run desktop-enabled tests
+-        run: cargo test --locked --features desktop
++        shell: bash
++        run: |
++          cargo test --locked --features desktop --no-run
++          library="$(find "$CEF_PATH" -type f -name libcef.so -print -quit)"
++          if [ -z "$library" ]; then
++            echo "CEF build completed without an extracted libcef.so"
++            exit 1
++          fi
++          export LD_LIBRARY_PATH="$(dirname "$library"):${LD_LIBRARY_PATH:-}"
++          printf 'LD_LIBRARY_PATH=%s\n' "$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
++          cargo test --locked --features desktop
+ 
+       # The test launches the Linux browser against loopback fixtures and a throwaway profile.
+       # Keep the Chromium namespace sandbox enabled.

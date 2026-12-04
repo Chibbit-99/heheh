@@ -1,0 +1,968 @@
+diff --git a/Cargo.lock b/Cargo.lock
+index 0afdd9c..459aa31 100644
+--- a/Cargo.lock
++++ b/Cargo.lock
+@@ -388,11 +388,23 @@ version = "0.38.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "11119743ad110e8c1bdccd930d7f5c30c99e5fc76a7b63ec9807e84eef0c5f59"
+ dependencies = [
++ "cssparser-macros",
+  "dtoa-short",
+  "itoa",
++ "phf 0.14.0",
+  "smallvec",
+ ]
+ 
++[[package]]
++name = "cssparser-macros"
++version = "0.7.1"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "d045de693cb712d0b22c6a64be5b953f67b3ce00ab5ad3dd5d8b441886ab8e1a"
++dependencies = [
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "deranged"
+ version = "0.5.9"
+@@ -1313,6 +1325,7 @@ version = "0.14.0"
+ source = "registry+https://github.com/rust-lang/crates.io-index"
+ checksum = "010378780309880b08997fae13be7834dba947d36393bd372f2b1556deb2a2f6"
+ dependencies = [
++ "phf_macros",
+  "phf_shared 0.14.0",
+  "serde",
+ ]
+@@ -1367,6 +1380,19 @@ dependencies = [
+  "phf_shared 0.14.0",
+ ]
+ 
++[[package]]
++name = "phf_macros"
++version = "0.14.0"
++source = "registry+https://github.com/rust-lang/crates.io-index"
++checksum = "5fa8d0ca26d424d27630da600c6624696e7dec8bf7b3b492b383c5dc49e5e085"
++dependencies = [
++ "phf_generator 0.14.0",
++ "phf_shared 0.14.0",
++ "proc-macro2",
++ "quote",
++ "syn 2.0.119",
++]
++
+ [[package]]
+ name = "phf_shared"
+ version = "0.10.0"
+@@ -1841,10 +1867,13 @@ dependencies = [
+  "base64 0.23.1",
+  "cef",
+  "crc32fast",
++ "cssparser",
+  "directories",
+  "flate2",
+  "futures-util",
++ "html5ever 0.26.0",
+  "jiff",
++ "markup5ever_rcdom",
+  "percent-encoding",
+  "qrcodegen",
+  "rand 0.9.5",
+diff --git a/Cargo.toml b/Cargo.toml
+index 0292def..54abb6d 100644
+--- a/Cargo.toml
++++ b/Cargo.toml
+@@ -16,6 +16,9 @@ axum = "0.8"
+ crc32fast = "1"
+ flate2 = { version = "1", default-features = false, features = ["rust_backend"] }
+ futures-util = "0.3"
++html5ever = "0.26"
++markup5ever_rcdom = "0.2"
++cssparser = "0.38"
+ rand = "0.9"
+ qrcodegen = "1.8"
+ readability = { version = "0.3", default-features = false, optional = true }
+diff --git a/src/page_tools/complete_save.rs b/src/page_tools/complete_save.rs
+new file mode 100644
+index 0000000..2023574
+--- /dev/null
++++ b/src/page_tools/complete_save.rs
+@@ -0,0 +1,335 @@
++//! Complete HTML from Chromium's rendered MHTML snapshot, not a second fetch.
++//! Only captured resources are written. Remote headers never supply filenames.
++mod css;
++mod mime;
++
++use html5ever::{parse_document, serialize, tendril::TendrilSink};
++use markup5ever_rcdom::{Handle, NodeData, RcDom, SerializableHandle};
++use std::{
++    collections::BTreeMap,
++    fs,
++    io::{self, Write},
++    path::{Path, PathBuf},
++};
++use url::Url;
++
++pub const MAX_SNAPSHOT: usize = 128 * 1024 * 1024;
++const MAX_DECODED: usize = 64 * 1024 * 1024;
++const MAX_PARTS: usize = 2048;
++
++pub(super) fn invalid() -> io::Error {
++    io::Error::new(
++        io::ErrorKind::InvalidData,
++        "Invalid or unsupported rendered page snapshot",
++    )
++}
++
++struct Resource {
++    location: Url,
++    id: Option<String>,
++    kind: String,
++    bytes: Vec<u8>,
++}
++
++/// Returns the new sibling resource directory. On failure the old HTML is
++/// untouched and staging resources are removed. A successful replacement does
++/// not delete an older directory: it may be shared with a user's other files.
++pub fn write_complete(path: &Path, snapshot: &str) -> io::Result<PathBuf> {
++    let resources = mime::parse(snapshot)?;
++    if resources
++        .first()
++        .is_none_or(|part| part.kind != "text/html")
++    {
++        return Err(invalid());
++    }
++    let parent = path
++        .parent()
++        .filter(|parent| parent.is_dir())
++        .ok_or_else(invalid)?;
++    let filename = path
++        .file_name()
++        .and_then(|name| name.to_str())
++        .ok_or_else(invalid)?;
++    let directory = tempfile::Builder::new()
++        .prefix("page_files-")
++        .tempdir_in(parent)?;
++    let folder = directory
++        .path()
++        .file_name()
++        .and_then(|name| name.to_str())
++        .ok_or_else(invalid)?;
++    let root = encoded(filename);
++    let mut names = BTreeMap::new();
++    for (index, part) in resources.iter().enumerate() {
++        let name = if index == 0 {
++            root.clone()
++        } else {
++            format!("resource-{index}.{}", extension(&part.kind))
++        };
++        if names
++            .insert(without_fragment(&part.location), (index == 0, name.clone()))
++            .is_some()
++        {
++            return Err(invalid());
++        }
++        if let Some(id) = &part.id
++            && names
++                .insert(format!("cid:{id}"), (index == 0, name))
++                .is_some()
++        {
++            return Err(invalid());
++        }
++    }
++    let mut root_bytes = Vec::new();
++    for (index, part) in resources.iter().enumerate() {
++        let rewrite = Rewriter {
++            names: &names,
++            folder,
++            root: index == 0,
++        };
++        let bytes = match part.kind.as_str() {
++            "text/html" => rewrite.html(&part.bytes, &part.location)?,
++            "text/css" => rewrite
++                .css(
++                    std::str::from_utf8(&part.bytes).map_err(|_| invalid())?,
++                    &part.location,
++                )
++                .into_bytes(),
++            _ => part.bytes.clone(),
++        };
++        if index == 0 {
++            root_bytes = bytes;
++        } else {
++            let (_, name) = names
++                .get(&without_fragment(&part.location))
++                .ok_or_else(invalid)?;
++            let mut file = fs::OpenOptions::new()
++                .create_new(true)
++                .write(true)
++                .open(directory.path().join(name))?;
++            file.write_all(&bytes)?;
++            file.sync_all()?;
++        }
++    }
++    let mut output = tempfile::NamedTempFile::new_in(parent)?;
++    output.write_all(&root_bytes)?;
++    output.as_file().sync_all()?;
++    output.persist(path)?;
++    Ok(directory.keep())
++}
++
++fn extension(kind: &str) -> &'static str {
++    match kind {
++        "text/html" => "html",
++        "text/css" => "css",
++        "text/javascript" | "application/javascript" | "application/ecmascript" => "js",
++        "application/json" => "json",
++        "image/png" => "png",
++        "image/jpeg" => "jpg",
++        "image/gif" => "gif",
++        "image/svg+xml" => "svg",
++        "image/webp" => "webp",
++        "image/avif" => "avif",
++        "font/woff" | "application/font-woff" => "woff",
++        "font/woff2" => "woff2",
++        "font/ttf" | "application/x-font-ttf" => "ttf",
++        "font/otf" => "otf",
++        "image/x-icon" | "image/vnd.microsoft.icon" => "ico",
++        "audio/mpeg" => "mp3",
++        "audio/ogg" => "ogg",
++        "audio/wav" => "wav",
++        "video/mp4" => "mp4",
++        "video/webm" => "webm",
++        _ => "bin",
++    }
++}
++fn encoded(value: &str) -> String {
++    percent_encoding::utf8_percent_encode(value, percent_encoding::NON_ALPHANUMERIC).to_string()
++}
++fn without_fragment(url: &Url) -> String {
++    let mut url = url.clone();
++    url.set_fragment(None);
++    url.to_string()
++}
++
++struct Rewriter<'a> {
++    names: &'a BTreeMap<String, (bool, String)>,
++    folder: &'a str,
++    root: bool,
++}
++impl Rewriter<'_> {
++    fn reference(&self, value: &str, base: &Url) -> Option<String> {
++        if value.trim_start().starts_with('#') {
++            return None;
++        }
++        let url = base.join(value.trim()).ok()?;
++        let Some((root, name)) = self.names.get(&without_fragment(&url)) else {
++            return matches!(url.scheme(), "http" | "https").then(|| url.to_string());
++        };
++        let prefix = match (self.root, root) {
++            (true, false) => format!("{}/", self.folder),
++            (false, true) => "../".into(),
++            _ => String::new(),
++        };
++        Some(format!(
++            "{prefix}{name}{}",
++            url.fragment()
++                .map_or(String::new(), |fragment| format!("#{fragment}"))
++        ))
++    }
++    fn css(&self, text: &str, base: &Url) -> String {
++        css::rewrite(text, |value| self.reference(value, base))
++    }
++    fn html(&self, bytes: &[u8], location: &Url) -> io::Result<Vec<u8>> {
++        let text = std::str::from_utf8(bytes).map_err(|_| invalid())?;
++        let dom = parse_document(RcDom::default(), Default::default()).one(text);
++        let base = document_base(&dom.document, location).unwrap_or_else(|| location.clone());
++        self.walk(&dom.document, &base, 0)?;
++        let mut bytes = Vec::new();
++        serialize(
++            &mut bytes,
++            &SerializableHandle::from(dom.document),
++            Default::default(),
++        )?;
++        Ok(bytes)
++    }
++    fn walk(&self, node: &Handle, base: &Url, depth: usize) -> io::Result<()> {
++        if depth > 256 {
++            return Err(invalid());
++        }
++        if let NodeData::Element { name, attrs, .. } = &node.data {
++            let captured_stylesheet = if name.local.as_ref() == "link" {
++                let attrs = attrs.borrow();
++                let stylesheet = attrs.iter().any(|attr| {
++                    attr.name.local.as_ref() == "rel"
++                        && attr
++                            .value
++                            .split_ascii_whitespace()
++                            .any(|rel| rel.eq_ignore_ascii_case("stylesheet"))
++                });
++                stylesheet
++                    && attrs
++                        .iter()
++                        .find(|attr| attr.name.local.as_ref() == "href")
++                        .and_then(|attr| base.join(&attr.value).ok())
++                        .and_then(|url| self.names.get(&without_fragment(&url)))
++                        .is_some_and(|(_, name)| name.ends_with(".css"))
++            } else {
++                false
++            };
++            if captured_stylesheet {
++                // URL rewriting changes CSS bytes, invalidating the remote
++                // response's SRI digest. Drop it only for captured local CSS;
++                // leave checks on all still-remote resources intact.
++                attrs.borrow_mut().retain(|attr| {
++                    !matches!(attr.name.local.as_ref(), "integrity" | "crossorigin")
++                });
++            }
++            for attr in attrs.borrow_mut().iter_mut() {
++                let key = attr.name.local.as_ref();
++                let replacement = match key {
++                    "src" | "href" | "poster" | "data" | "background" => {
++                        self.reference(&attr.value, base)
++                    }
++                    "style" => Some(self.css(&attr.value, base)),
++                    "srcset" | "imagesrcset" => Some(self.srcset(&attr.value, base)),
++                    _ => None,
++                };
++                if let Some(value) = replacement {
++                    attr.value = value.into();
++                }
++            }
++            if name.local.as_ref() == "style" {
++                for child in node.children.borrow().iter() {
++                    if let NodeData::Text { contents } = &child.data {
++                        let next = self.css(&contents.borrow(), base);
++                        *contents.borrow_mut() = next.into();
++                    }
++                }
++            }
++        }
++        // A remote base URL would redirect rewritten local resource paths back
++        // to the network. Resolve against the original base before removing it.
++        node.children.borrow_mut().retain(|child| !matches!(&child.data, NodeData::Element{name, ..} if name.local.as_ref() == "base"));
++        for child in node.children.borrow().iter() {
++            self.walk(child, base, depth + 1)?;
++        }
++        if let NodeData::Element {
++            template_contents, ..
++        } = &node.data
++            && let Some(contents) = template_contents.borrow().as_ref()
++        {
++            self.walk(contents, base, depth + 1)?;
++        }
++        Ok(())
++    }
++    fn srcset(&self, text: &str, base: &Url) -> String {
++        let bytes = text.as_bytes();
++        let mut changes = Vec::new();
++        let mut i = 0;
++        while i < bytes.len() {
++            while i < bytes.len() && (bytes[i].is_ascii_whitespace() || bytes[i] == b',') {
++                i += 1;
++            }
++            let start = i;
++            while i < bytes.len() && !bytes[i].is_ascii_whitespace() {
++                i += 1;
++            }
++            let mut end = i;
++            while end > start && bytes[end - 1] == b',' {
++                end -= 1;
++            }
++            if let Some(value) = self.reference(&text[start..end], base) {
++                changes.push((start, end, value));
++            }
++            if end != i {
++                continue;
++            }
++            let mut depth = 0u32;
++            while i < bytes.len() {
++                match bytes[i] {
++                    b'(' => depth += 1,
++                    b')' => depth = depth.saturating_sub(1),
++                    b',' if depth == 0 => {
++                        i += 1;
++                        break;
++                    }
++                    _ => {}
++                }
++                i += 1;
++            }
++        }
++        apply_changes(text, changes)
++    }
++}
++fn document_base(node: &Handle, location: &Url) -> Option<Url> {
++    let mut pending = vec![node.clone()];
++    while let Some(node) = pending.pop() {
++        if let NodeData::Element { name, attrs, .. } = &node.data
++            && name.local.as_ref() == "base"
++            && let Some(attr) = attrs
++                .borrow()
++                .iter()
++                .find(|attr| attr.name.local.as_ref() == "href")
++        {
++            return location.join(&attr.value).ok();
++        }
++        pending.extend(node.children.borrow().iter().rev().cloned());
++    }
++    None
++}
++fn apply_changes(text: &str, mut changes: Vec<(usize, usize, String)>) -> String {
++    changes.sort_by_key(|change| change.0);
++    let mut output = String::new();
++    let mut last = 0;
++    for (start, end, value) in changes {
++        if start < last {
++            continue;
++        }
++        output.push_str(&text[last..start]);
++        output.push_str(&value);
++        last = end;
++    }
++    output.push_str(&text[last..]);
++    output
++}
+diff --git a/src/page_tools/complete_save/css.rs b/src/page_tools/complete_save/css.rs
+new file mode 100644
+index 0000000..d72b8bd
+--- /dev/null
++++ b/src/page_tools/complete_save/css.rs
+@@ -0,0 +1,84 @@
++use cssparser::{ParseError, Parser, Token};
++
++pub(super) fn rewrite(text: &str, reference: impl Fn(&str) -> Option<String>) -> String {
++    let mut parser = Parser::new(text);
++    let mut changes = Vec::new();
++    scan(&mut parser, &reference, &mut changes, 0, false);
++    super::apply_changes(text, changes)
++}
++fn quoted(value: &str) -> String {
++    format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
++}
++fn scan<'i>(
++    parser: &mut Parser<'i>,
++    reference: &impl Fn(&str) -> Option<String>,
++    changes: &mut Vec<(usize, usize, String)>,
++    depth: usize,
++    image_set: bool,
++) {
++    // Bound nested CSS functions/blocks from hostile documents.
++    if depth > 128 {
++        return;
++    }
++    let mut import = false;
++    loop {
++        let start = parser.position().byte_index();
++        let token = match parser.next_including_whitespace_and_comments() {
++            Ok(token) => token.clone(),
++            Err(_) => break,
++        };
++        match token {
++            Token::WhiteSpace(_) | Token::Comment(_) => continue,
++            Token::AtKeyword(name) => {
++                import = name.eq_ignore_ascii_case("import");
++                continue;
++            }
++            Token::UnquotedUrl(value) => {
++                if let Some(next) = reference(&value) {
++                    changes.push((
++                        start,
++                        parser.position().byte_index(),
++                        format!("url({})", quoted(&next)),
++                    ));
++                }
++            }
++            Token::QuotedString(value) if import || image_set => {
++                if let Some(next) = reference(&value) {
++                    changes.push((start, parser.position().byte_index(), quoted(&next)));
++                }
++            }
++            Token::Function(name) if name.eq_ignore_ascii_case("url") => {
++                let result: Result<String, ParseError<()>> = parser.parse_nested_block(|nested| {
++                    let value = nested.expect_string_cloned()?.to_string();
++                    nested.expect_exhausted()?;
++                    Ok(value)
++                });
++                if let Ok(value) = result
++                    && let Some(next) = reference(&value)
++                {
++                    changes.push((
++                        start,
++                        parser.position().byte_index(),
++                        format!("url({})", quoted(&next)),
++                    ));
++                }
++            }
++            Token::Function(name) => {
++                let is_image_set = name.eq_ignore_ascii_case("image-set")
++                    || name.eq_ignore_ascii_case("-webkit-image-set");
++                let _: Result<(), ParseError<()>> = parser.parse_nested_block(|nested| {
++                    scan(nested, reference, changes, depth + 1, is_image_set);
++                    Ok(())
++                });
++            }
++            Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
++                let _: Result<(), ParseError<()>> = parser.parse_nested_block(|nested| {
++                    scan(nested, reference, changes, depth + 1, false);
++                    Ok(())
++                });
++            }
++            _ => {}
++        }
++        import = false;
++    }
++}
+diff --git a/src/page_tools/complete_save/mime.rs b/src/page_tools/complete_save/mime.rs
+new file mode 100644
+index 0000000..f4f1bc5
+--- /dev/null
++++ b/src/page_tools/complete_save/mime.rs
+@@ -0,0 +1,187 @@
++use super::{MAX_DECODED, MAX_PARTS, MAX_SNAPSHOT, Resource, invalid};
++use base64::Engine;
++use std::{collections::BTreeMap, io};
++use url::Url;
++
++fn headers(text: &str) -> io::Result<(BTreeMap<String, String>, &str)> {
++    let (raw, body) = text
++        .split_once("\r\n\r\n")
++        .or_else(|| text.split_once("\n\n"))
++        .ok_or_else(invalid)?;
++    if raw.len() > 64 * 1024 {
++        return Err(invalid());
++    }
++    let mut entries = BTreeMap::<String, String>::new();
++    let mut last = String::new();
++    for line in raw.lines() {
++        if line.starts_with([' ', '\t']) {
++            entries
++                .get_mut(&last)
++                .ok_or_else(invalid)?
++                .push_str(&format!(" {}", line.trim()));
++        } else {
++            let (name, value) = line.split_once(':').ok_or_else(invalid)?;
++            last = name.trim().to_ascii_lowercase();
++            if entries
++                .insert(last.clone(), value.trim().to_owned())
++                .is_some()
++            {
++                return Err(invalid());
++            }
++        }
++    }
++    Ok((entries, body))
++}
++
++pub(super) fn parse(snapshot: &str) -> io::Result<Vec<Resource>> {
++    if snapshot.len() > MAX_SNAPSHOT {
++        return Err(invalid());
++    }
++    let (top, body) = headers(snapshot)?;
++    let content_type = top.get("content-type").ok_or_else(invalid)?;
++    if !content_type
++        .split(';')
++        .next()
++        .is_some_and(|kind| kind.trim().eq_ignore_ascii_case("multipart/related"))
++    {
++        return Err(invalid());
++    }
++    let boundary = content_type
++        .split(';')
++        .skip(1)
++        .find_map(|parameter| {
++            let (key, value) = parameter.trim().split_once('=')?;
++            key.eq_ignore_ascii_case("boundary")
++                .then(|| value.trim().trim_matches('"'))
++        })
++        .filter(|boundary| !boundary.is_empty() && boundary.len() <= 200 && boundary.is_ascii())
++        .ok_or_else(invalid)?;
++    let marker = format!("--{boundary}");
++    let end_marker = format!("{marker}--");
++    let mut ranges = Vec::new();
++    let mut start = None;
++    let mut offset = 0;
++    let mut closed = false;
++    for line in body.split_inclusive('\n') {
++        let value = line.trim_end_matches(['\r', '\n', ' ', '\t']);
++        if value == marker || value == end_marker {
++            if let Some(start) = start.take() {
++                ranges.push((start, offset));
++            }
++            if ranges.len() > MAX_PARTS {
++                return Err(invalid());
++            }
++            if value == end_marker {
++                closed = true;
++                break;
++            }
++            start = Some(offset + line.len());
++        }
++        offset += line.len();
++    }
++    if !closed || ranges.is_empty() {
++        return Err(invalid());
++    }
++    let mut parts = Vec::new();
++    let mut total = 0usize;
++    for (start, end) in ranges {
++        let part = &body[start..end];
++        let part = part
++            .strip_suffix("\r\n")
++            .or_else(|| part.strip_suffix('\n'))
++            .unwrap_or(part);
++        let (headers, body) = headers(part)?;
++        let location = headers
++            .get("content-location")
++            .and_then(|address| Url::parse(address).ok())
++            .ok_or_else(invalid)?;
++        let kind = headers
++            .get("content-type")
++            .and_then(|value| value.split(';').next())
++            .ok_or_else(invalid)?
++            .trim()
++            .to_ascii_lowercase();
++        // Page.captureSnapshot emits UTF-8 text. Refuse legacy text encodings
++        // rather than silently corrupting them while rewriting resource URLs.
++        if matches!(kind.as_str(), "text/html" | "text/css")
++            && headers.get("content-type").is_some_and(|value| {
++                value.split(';').skip(1).any(|part| {
++                    part.trim().split_once('=').is_some_and(|(key, value)| {
++                        key.trim().eq_ignore_ascii_case("charset")
++                            && !matches!(
++                                value.trim().trim_matches('"').to_ascii_lowercase().as_str(),
++                                "utf-8" | "utf8" | "us-ascii"
++                            )
++                    })
++                })
++            })
++        {
++            return Err(invalid());
++        }
++        let bytes = match headers
++            .get("content-transfer-encoding")
++            .map(|encoding| encoding.to_ascii_lowercase())
++            .as_deref()
++        {
++            Some("base64") => base64::engine::general_purpose::STANDARD
++                .decode(
++                    body.bytes()
++                        .filter(|byte| !byte.is_ascii_whitespace())
++                        .collect::<Vec<_>>(),
++                )
++                .map_err(|_| invalid())?,
++            Some("quoted-printable") => quoted_printable(body.as_bytes())?,
++            Some("7bit" | "8bit" | "binary") | None => body.as_bytes().to_vec(),
++            _ => return Err(invalid()),
++        };
++        total = total.checked_add(bytes.len()).ok_or_else(invalid)?;
++        if total > MAX_DECODED {
++            return Err(invalid());
++        }
++        let id = headers.get("content-id").map(|id| {
++            id.trim()
++                .trim_start_matches('<')
++                .trim_end_matches('>')
++                .to_owned()
++        });
++        parts.push(Resource {
++            location,
++            id,
++            kind,
++            bytes,
++        });
++    }
++    Ok(parts)
++}
++
++fn quoted_printable(body: &[u8]) -> io::Result<Vec<u8>> {
++    let mut output = Vec::new();
++    let mut i = 0;
++    while i < body.len() {
++        if body[i] != b'=' {
++            output.push(body[i]);
++            i += 1;
++            continue;
++        }
++        if body.get(i + 1..i + 3) == Some(b"\r\n") {
++            i += 3;
++            continue;
++        }
++        if body.get(i + 1) == Some(&b'\n') {
++            i += 2;
++            continue;
++        }
++        let digit = |byte: u8| (byte as char).to_digit(16).map(|digit| digit as u8);
++        let high = body
++            .get(i + 1)
++            .and_then(|byte| digit(*byte))
++            .ok_or_else(invalid)?;
++        let low = body
++            .get(i + 2)
++            .and_then(|byte| digit(*byte))
++            .ok_or_else(invalid)?;
++        output.push(high * 16 + low);
++        i += 3;
++    }
++    Ok(output)
++}
+diff --git a/tests/complete_save.rs b/tests/complete_save.rs
+new file mode 100644
+index 0000000..12a73a1
+--- /dev/null
++++ b/tests/complete_save.rs
+@@ -0,0 +1,245 @@
++use base64::Engine;
++use scterra::page_tools::complete_save::write_complete;
++use std::fs;
++
++fn archive(parts: &[(&str, &str, Option<&str>, &[u8])]) -> String {
++    let mut result = "MIME-Version: 1.0\r\nContent-Type: multipart/related;\r\n boundary=\"test-boundary\"\r\n\r\n".to_owned();
++    for (location, kind, id, bytes) in parts {
++        result.push_str(&format!("--test-boundary\r\nContent-Type: {kind}\r\nContent-Location: {location}\r\nContent-Transfer-Encoding: base64\r\n"));
++        if let Some(id) = id {
++            result.push_str(&format!("Content-ID: <{id}>\r\n"));
++        }
++        result.push_str(&format!(
++            "\r\n{}\r\n",
++            base64::engine::general_purpose::STANDARD.encode(bytes)
++        ));
++    }
++    result.push_str("--test-boundary--\r\n");
++    result
++}
++
++#[test]
++fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_base_urls() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("Saved #1.html");
++    let html = br##"<!doctype html><html><head><base href="https://site.test/assets/">
++<link rel="stylesheet" href="style.css"><style>.inline { background: url(pic.png); }</style></head><body>
++<img src="pic.png" srcset="pic.png 1x, pic.png 2x"><img srcset="data:image/png;base64,AAAA 1x, pic.png 2x"><div style="background:url(pic.png)">Rendered content</div>
++<iframe src="cid:frame@example"></iframe><a href="/not-captured">Remote link</a><a href="#local">Local</a>
++<script>const untouched = 'https://site.test/assets/pic.png';</script></body></html>"##;
++    let css = br#"@import "extra.css"; .pic{background:url("pic.png")} .text:after{content:"url(pic.png)"} /* url(pic.png) */ .fragment{background:url(pic.png#part)} .escaped{background:url(p\69 c.png)} .set{background:image-set("pic.png" 1x, url(pic.png) 2x)}"#;
++    let data = archive(&[
++        (
++            "https://site.test/page",
++            "text/html; charset=utf-8",
++            None,
++            html,
++        ),
++        ("https://site.test/assets/style.css", "text/css", None, css),
++        (
++            "https://site.test/assets/extra.css",
++            "text/css",
++            None,
++            b".extra { color: red }",
++        ),
++        (
++            "https://site.test/assets/pic.png",
++            "image/png",
++            None,
++            b"\0\xffPNGbytes",
++        ),
++        (
++            "https://site.test/frame",
++            "text/html",
++            Some("frame@example"),
++            br#"<img src="/assets/pic.png"><a href="/page">Back</a>"#,
++        ),
++    ]);
++    let assets = write_complete(&output, &data).unwrap();
++    assert_eq!(assets.parent(), Some(directory.path()));
++    let folder = assets.file_name().unwrap().to_str().unwrap();
++    let html = fs::read_to_string(output).unwrap();
++    assert!(html.contains(&format!("{folder}/resource-1.css")), "{html}");
++    assert!(html.contains(&format!("{folder}/resource-3.png")));
++    assert!(html.contains(&format!("{folder}/resource-4.html")));
++    assert!(html.contains("Rendered content"));
++    assert!(html.contains("data:image/png;base64,AAAA 1x,"));
++    assert!(!html.contains("<base"));
++    assert!(html.contains("href=\"https://site.test/not-captured\""));
++    assert!(html.contains("href=\"#local\""));
++    assert!(html.contains("const untouched = 'https://site.test/assets/pic.png'"));
++    let css = fs::read_to_string(assets.join("resource-1.css")).unwrap();
++    assert!(css.contains("@import \"resource-2.css\""), "{css}");
++    assert!(css.contains("url(\"resource-3.png\")"), "{css}");
++    assert!(css.contains("content:\"url(pic.png)\""));
++    assert!(css.contains("/* url(pic.png) */"));
++    assert!(css.contains("url(\"resource-3.png#part\")"), "{css}");
++    assert!(
++        css.contains(".escaped{background:url(\"resource-3.png\")}"),
++        "{css}"
++    );
++    assert!(
++        css.contains("image-set(\"resource-3.png\" 1x, url(\"resource-3.png\") 2x)"),
++        "{css}"
++    );
++    assert_eq!(
++        fs::read(assets.join("resource-3.png")).unwrap(),
++        b"\0\xffPNGbytes"
++    );
++    let frame = fs::read_to_string(assets.join("resource-4.html")).unwrap();
++    assert!(frame.contains("src=\"resource-3.png\""), "{frame}");
++    assert!(frame.contains("../Saved%20%231%2Ehtml"), "{frame}");
++}
++
++#[test]
++fn quoted_printable_unicode_and_soft_breaks_are_decoded_without_fetching() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    let data = "Content-Type: multipart/related; boundary=b\r\n\r\n--b\r\nContent-Type: text/html; charset=UTF-8\r\nContent-Location: https://example.test/\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p>caf=C3=A9 ren=\r\ndered</p>\r\n--b--\r\n";
++    write_complete(&output, data).unwrap();
++    assert!(
++        fs::read_to_string(output)
++            .unwrap()
++            .contains("café rendered")
++    );
++}
++
++#[test]
++fn malformed_snapshots_do_not_replace_html_or_leave_resource_directories() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    fs::write(&output, "Keep old file").unwrap();
++    let valid = archive(&[("https://site.test/", "text/html", None, b"<p>Saved</p>")]);
++    let cases = [
++        String::from("not MIME"),
++        valid.replace("--test-boundary--", "missing-close"),
++        valid.replace(
++            "Content-Transfer-Encoding: base64",
++            "Content-Transfer-Encoding: unsupported",
++        ),
++        valid.replace(
++            "Content-Type: text/html",
++            "Content-Type: text/html; charset=windows-1252",
++        ),
++        valid.replace("Content-Location:", "Ignored:"),
++        archive(&[
++            ("https://site.test/", "text/html", None, b"one"),
++            ("https://site.test/", "text/css", None, b"two"),
++        ]),
++    ];
++    for data in cases {
++        assert!(write_complete(&output, &data).is_err());
++        assert_eq!(fs::read_to_string(&output).unwrap(), "Keep old file");
++        assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
++    }
++}
++
++#[test]
++fn resource_locations_and_content_ids_never_become_filesystem_paths() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    let data = archive(&[
++        (
++            "https://site.test/",
++            "text/html",
++            None,
++            br#"<img src="https://host.test/../../escape.png">"#,
++        ),
++        (
++            "https://host.test/../../escape.png",
++            "image/png",
++            Some("../../outside"),
++            b"binary",
++        ),
++    ]);
++    let assets = write_complete(&output, &data).unwrap();
++    assert_eq!(fs::read_dir(&assets).unwrap().count(), 1);
++    assert_eq!(fs::read(assets.join("resource-1.png")).unwrap(), b"binary");
++    assert!(!directory.path().join("escape.png").exists());
++    // Replacing the root creates a fresh directory rather than deleting or
++    // overwriting another folder (including a symlink chosen by a site).
++    fs::write(assets.join("user-file"), "Keep").unwrap();
++    let second = write_complete(&output, &data).unwrap();
++    assert_ne!(assets, second);
++    assert_eq!(
++        fs::read_to_string(assets.join("user-file")).unwrap(),
++        "Keep"
++    );
++}
++
++#[test]
++fn deep_documents_and_excess_parts_fail_without_replacing_existing_files() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    fs::write(&output, "Original").unwrap();
++    let deep = format!("{}text{}", "<div>".repeat(260), "</div>".repeat(260));
++    let snapshot = archive(&[("https://site.test/", "text/html", None, deep.as_bytes())]);
++    assert!(write_complete(&output, &snapshot).is_err());
++    let mut snapshot = String::from("Content-Type: multipart/related; boundary=b\r\n\r\n");
++    for index in 0..2049 {
++        snapshot.push_str(&format!("--b\r\nContent-Type: text/html\r\nContent-Location: https://site.test/{index}\r\n\r\nBody\r\n"));
++    }
++    snapshot.push_str("--b--\r\n");
++    assert!(write_complete(&output, &snapshot).is_err());
++    let duplicate_id = archive(&[
++        ("https://site.test/", "text/html", Some("same"), b"root"),
++        (
++            "https://site.test/image.png",
++            "image/png",
++            Some("same"),
++            b"image",
++        ),
++    ]);
++    assert!(write_complete(&output, &duplicate_id).is_err());
++    assert_eq!(fs::read_to_string(output).unwrap(), "Original");
++    assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
++}
++
++#[test]
++fn failed_root_replacement_cleans_staged_resources_and_keeps_existing_directory() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    fs::create_dir(&output).unwrap();
++    fs::write(output.join("keep"), "User content").unwrap();
++    let snapshot = archive(&[
++        (
++            "https://site.test/",
++            "text/html",
++            None,
++            br#"<img src="/image.png">"#,
++        ),
++        ("https://site.test/image.png", "image/png", None, b"image"),
++    ]);
++    assert!(write_complete(&output, &snapshot).is_err());
++    assert_eq!(
++        fs::read_to_string(output.join("keep")).unwrap(),
++        "User content"
++    );
++    assert_eq!(
++        fs::read_dir(directory.path()).unwrap().count(),
++        1,
++        "no staged resources or temporary root files are left behind"
++    );
++}
++
++#[test]
++fn rewritten_css_drops_its_now_invalid_integrity_but_remote_checks_remain() {
++    let directory = tempfile::tempdir().unwrap();
++    let output = directory.path().join("page.html");
++    let snapshot = archive(&[
++        ("https://site.test/", "text/html", None, br#"<link rel="stylesheet" href="/captured.css" integrity="stale-hash" crossorigin="anonymous"><link rel="stylesheet" href="https://remote.test/style.css" integrity="keep-remote-hash" crossorigin="anonymous"><script type="module" src="/module.mjs"></script>"#),
++        ("https://site.test/captured.css", "text/css", None, b"body{color:red}"),
++        ("https://site.test/module.mjs", "text/javascript", None, b"export const captured = 1;"),
++    ]);
++    let assets = write_complete(&output, &snapshot).unwrap();
++    let html = fs::read_to_string(&output).unwrap();
++    assert!(!html.contains("stale-hash"));
++    assert!(html.contains("keep-remote-hash"));
++    assert!(html.contains("https://remote.test/style.css"));
++    assert_eq!(html.matches("crossorigin=").count(), 1);
++    assert!(html.contains("resource-2.js"));
++    assert_eq!(
++        fs::read(assets.join("resource-2.js")).unwrap(),
++        b"export const captured = 1;"
++    );
++}
+diff --git a/src/page_tools/mod.rs b/src/page_tools/mod.rs
+--- a/src/page_tools/mod.rs
++++ b/src/page_tools/mod.rs
+@@ -8,3 +8,5 @@
+ pub mod qr;
+ pub mod reader;
+ pub mod save;
++
++pub mod complete_save;
