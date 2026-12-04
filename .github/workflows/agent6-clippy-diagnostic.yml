@@ -1,0 +1,32 @@
+name: Agent 6 temporary Clippy diagnostics
+on:
+  push:
+    branches:
+      - arena/49c6c55e-scbrowser-in-rust
+permissions:
+  contents: read
+jobs:
+  clippy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check and annotate Clippy errors
+        shell: bash
+        run: |
+          set +e
+          cargo clippy --locked --all-targets -- -D warnings > "$RUNNER_TEMP/clippy.log" 2>&1
+          result=$?
+          cat "$RUNNER_TEMP/clippy.log"
+          if [ "$result" -ne 0 ]; then
+            python3 -c 'import os,pathlib; p=pathlib.Path(os.environ["RUNNER_TEMP"])/"clippy.log"; s="\n".join(p.read_text(errors="replace").splitlines()[-150:]); print("::error::"+s.replace("%","%25").replace("\r","%0D").replace("\n","%0A"))'
+          fi
+          exit "$result"
