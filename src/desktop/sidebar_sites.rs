@@ -182,6 +182,17 @@ impl SidebarSites {
         reasons.set(reason, hidden);
         self.hidden.set(reasons);
         self.apply_visibility();
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            let reason = match reason {
+                scterra::sidebar_sites::HiddenFor::Resizing => "resize",
+                scterra::sidebar_sites::HiddenFor::Fullscreen => "fullscreen",
+            };
+            eprintln!(
+                "SCB_SIDEBAR visibility reason={reason} hidden={hidden} open={} visible={}",
+                self.open.get(),
+                self.panel.is_visible() != 0
+            );
+        }
     }
 
     fn apply_visibility(&self) {

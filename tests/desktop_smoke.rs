@@ -2704,3 +2704,80 @@ fn native_watch_picker_cancels_and_persists_a_selection_without_hiding_it() {
         .success()
     );
 }
+
+#[test]
+#[ignore = "requires CEF and a private Xvfb display"]
+fn native_sidebar_resize_and_fullscreen_keep_the_cached_panel_without_reloading() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sidebar, loaded) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile
+        .data
+        .settings
+        .sidebar_sites
+        .push(scterra::sidebar_sites::SidebarSite {
+            url: format!("http://127.0.0.1:{port}/site-panel"),
+            title: "Cached site panel".into(),
+        });
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let (mut browser, events) = launch_find(directory.path(), &format!("http://127.0.0.1:{port}/"));
+    let window = wait_for("sidebar resize source", || {
+        window_with_title("Rust browser smoke")
+    });
+    let size = wait_for("sidebar resize native size", || {
+        read_profile(directory.path())?.windows.first()?.size
+    });
+    xdotool(&[
+        "windowfocus",
+        &window,
+        "mousemove",
+        "--window",
+        &window,
+        &(size[0] - 22).to_string(),
+        "66",
+        "click",
+        "1",
+    ]);
+    loaded
+        .recv_timeout(Duration::from_secs(10))
+        .expect("panel loaded once");
+    xdotool(&["windowsize", &window, "600", "700"]);
+    find_trace(
+        &events,
+        "SCB_SIDEBAR visibility reason=resize hidden=true open=true visible=false",
+    );
+    find_trace(
+        &events,
+        "SCB_SIDEBAR visibility reason=resize hidden=false open=true visible=true",
+    );
+    xdotool(&["windowfocus", &window, "key", "F11"]);
+    find_trace(
+        &events,
+        "SCB_SIDEBAR visibility reason=fullscreen hidden=true open=true visible=false",
+    );
+    xdotool(&["key", "F11"]);
+    find_trace(
+        &events,
+        "SCB_SIDEBAR visibility reason=fullscreen hidden=false open=true visible=true",
+    );
+    assert!(
+        loaded.try_recv().is_err(),
+        "resize/fullscreen reused the existing browser rather than loading a new one"
+    );
+    xdotool(&["key", "ctrl+q"]);
+    assert!(wait_for("sidebar resize shutdown", || browser.0.try_wait().unwrap()).success());
+}
