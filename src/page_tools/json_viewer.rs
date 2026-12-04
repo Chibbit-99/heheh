@@ -27,7 +27,7 @@ summary:hover,.row:hover { background:var(--hover); }
 a { color:inherit; text-decoration:underline; text-decoration-color:var(--muted); text-underline-offset:2px; }
 "#;
 
-#[derive(Debug, PartialEq)]
+#[derive(Debug)]
 pub struct JsonDocument {
     pub raw: String,
     pub value: Value,
@@ -204,16 +204,17 @@ mod tests {
                 &url("ftp://example.test/x"),
                 "application/json",
                 "{\"a\":1}"
-            ),
-            Err(UnsupportedJson::Address)
+            )
+            .unwrap_err(),
+            UnsupportedJson::Address
         );
     }
 
     #[test]
     fn rejects_unknown_content_type() {
         assert_eq!(
-            parse_document(&url("https://example.test/x"), "text/html", "{\"a\":1}"),
-            Err(UnsupportedJson::ContentType)
+            parse_document(&url("https://example.test/x"), "text/html", "{\"a\":1}").unwrap_err(),
+            UnsupportedJson::ContentType
         );
     }
 
@@ -227,16 +228,17 @@ mod tests {
     #[test]
     fn rejects_empty_and_invalid_bodies() {
         assert_eq!(
-            parse_document(&url("https://example.test/x"), "application/json", "   "),
-            Err(UnsupportedJson::Size)
+            parse_document(&url("https://example.test/x"), "application/json", "   ").unwrap_err(),
+            UnsupportedJson::Size
         );
         assert_eq!(
             parse_document(
                 &url("https://example.test/x"),
                 "application/json",
                 "{not json"
-            ),
-            Err(UnsupportedJson::Syntax)
+            )
+            .unwrap_err(),
+            UnsupportedJson::Syntax
         );
     }
 

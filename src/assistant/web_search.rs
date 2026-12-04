@@ -21,6 +21,39 @@ fn re(pattern: &str) -> Regex {
     Regex::new(pattern).expect("static web-search pattern")
 }
 
+fn js_whitespace(ch: char) -> bool {
+    matches!(ch, '\u{0009}'..='\u{000d}' | '\u{0020}' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
+fn compact_whitespace(text: &str) -> String {
+    text.split(js_whitespace)
+        .filter(|part| !part.is_empty())
+        .collect::<Vec<_>>()
+        .join(" ")
+}
+
+// URLSearchParams converts an isolated surrogate produced by JS slice() to U+FFFD.
+fn form_query_prefix(text: &str, units: usize) -> String {
+    let prefix = prefix_units(text, units);
+    let used = prefix.encode_utf16().count();
+    let split_pair = text[prefix.len()..]
+        .chars()
+        .next()
+        .is_some_and(|ch| ch.len_utf16() == 2 && used + 1 == units);
+    if split_pair {
+        format!("{prefix}\u{fffd}")
+    } else {
+        prefix.to_owned()
+    }
+}
+
+fn configured_test_endpoint() -> Option<String> {
+    let test_mode = std::env::var("SCB_E2E").is_ok_and(|value| !value.is_empty());
+    std::env::var("SCB_SEARCH_URL")
+        .ok()
+        .filter(|value| test_mode && !value.is_empty())
+}
+
 /// Decode the named and numeric references supported by the original search parser.
 pub fn decode_entities(text: &str) -> String {
     static ENTITY: LazyLock<Regex> = LazyLock::new(|| re(r"(?i)&#x[0-9a-f]+;|&#\d+;|&\w+;"));
@@ -69,10 +102,7 @@ pub fn decode_entities(text: &str) -> String {
 
 fn strip_tags(html: &str) -> String {
     static TAG: LazyLock<Regex> = LazyLock::new(|| re(r"<[^>]*>"));
-    decode_entities(&TAG.replace_all(html, ""))
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
+    compact_whitespace(&decode_entities(&TAG.replace_all(html, "")))
 }
 
 /// Unwrap DuckDuckGo redirects and reject its tracking links and non-web URLs.
@@ -208,7 +238,12 @@ pub fn html_to_text(html: &str) -> (String, String) {
     body = TAG.replace_all(&body, " ").into_owned();
     let text = decode_entities(&body)
         .split('\n')
-        .map(|line| SPACE.replace_all(line, " ").trim().to_owned())
+        .map(|line| {
+            SPACE
+                .replace_all(line, " ")
+                .trim_matches(js_whitespace)
+                .to_owned()
+        })
         .filter(|line| !line.is_empty())
         .collect::<Vec<_>>()
         .join("\n");
@@ -262,11 +297,7 @@ impl WebSearch {
 
     /// Use the original's local search fixture only when end-to-end mode is enabled.
     pub fn from_environment(client: Client) -> Self {
-        let test_mode = std::env::var("SCB_E2E").is_ok_and(|value| !value.is_empty());
-        let endpoint = std::env::var("SCB_SEARCH_URL")
-            .ok()
-            .filter(|value| test_mode && !value.is_empty());
-        Self::new(client, endpoint)
+        Self::new(client, configured_test_endpoint())
     }
 
     /// Search the full page first; only production searches fall back to the lite page.
@@ -275,12 +306,12 @@ impl WebSearch {
         query: &str,
         recency: Option<Recency>,
     ) -> Result<Vec<SearchResult>, reqwest::Error> {
-        let compact = query.split_whitespace().collect::<Vec<_>>().join(" ");
-        let query = prefix_units(&compact, 300);
+        let compact = compact_whitespace(query);
+        let query = form_query_prefix(&compact, 300);
         if query.is_empty() {
             return Ok(Vec::new());
         }
-        let mut form = vec![("q", query)];
+        let mut form = vec![("q", query.as_str())];
         if let Some(recency) = recency {
             form.push(("df", recency.code()));
         }
@@ -459,5 +490,556 @@ impl WebSearch {
             .filter(|result| seen.insert(result.url.clone()) && !is_site_off(&result.url))
             .take(8usize.max(read.saturating_add(2)))
             .collect())
+    }
+}
+
+/// CEF request-context transport for the browser's assistant integration.
+#[cfg(feature = "desktop")]
+pub mod cef_transport {
+    use cef::*;
+    use std::{
+        cell::RefCell,
+        collections::HashMap,
+        rc::{Rc, Weak},
+    };
+
+    type Done = Rc<RefCell<Option<Box<dyn FnOnce(Result<Response, String>)>>>>;
+
+    pub struct FetchOptions<'a> {
+        pub method: &'a str,
+        pub accept: &'a str,
+        pub form: Option<&'a str>,
+        pub timeout_ms: i64,
+        pub max_bytes: Option<usize>,
+    }
+
+    #[derive(Clone, Debug)]
+    pub struct Response {
+        pub status: u16,
+        pub content_type: String,
+        pub content_length: Option<u64>,
+        pub body: String,
+    }
+
+    /// Owns CEF requests on the creating CEF thread, using that window's request context.
+    pub struct Transport {
+        context: RequestContext,
+        next_id: u64,
+        active: HashMap<u64, Urlrequest>,
+    }
+    pub type SharedTransport = Rc<RefCell<Transport>>;
+
+    pub fn transport(context: RequestContext) -> SharedTransport {
+        Rc::new(RefCell::new(Transport {
+            context,
+            next_id: 0,
+            active: HashMap::new(),
+        }))
+    }
+
+    /// Starts one request, omitting stored credentials and enforcing its own timeout.
+    pub fn fetch(
+        transport: &SharedTransport,
+        address: &str,
+        options: FetchOptions<'_>,
+        done: impl FnOnce(Result<Response, String>) + 'static,
+    ) {
+        let done: Done = Rc::new(RefCell::new(Some(Box::new(done))));
+        if currently_on(ThreadId::UI) == 0 {
+            if let Some(done) = done.borrow_mut().take() {
+                done(Err("Web search must start on the CEF UI thread".into()));
+            }
+            return;
+        }
+        let Some(mut request) = request_create() else {
+            if let Some(done) = done.borrow_mut().take() {
+                done(Err("Could not create request".into()));
+            }
+            return;
+        };
+        request.set_url(Some(&CefString::from(address)));
+        request.set_method(Some(&CefString::from(options.method)));
+        request.set_flags(sys::cef_urlrequest_flags_t::UR_FLAG_NO_RETRY_ON_5XX.0 as i32);
+        request.set_header_by_name(
+            Some(&CefString::from("Accept")),
+            Some(&CefString::from(options.accept)),
+            1,
+        );
+        if let Some(form) = options.form {
+            request.set_header_by_name(
+                Some(&CefString::from("Content-Type")),
+                Some(&CefString::from("application/x-www-form-urlencoded")),
+                1,
+            );
+            let (Some(mut data), Some(mut element)) =
+                (post_data_create(), post_data_element_create())
+            else {
+                if let Some(done) = done.borrow_mut().take() {
+                    done(Err("Could not create request body".into()));
+                }
+                return;
+            };
+            element.set_to_bytes(form.len(), form.as_ptr());
+            if data.add_element(Some(&mut element)) == 0 {
+                if let Some(done) = done.borrow_mut().take() {
+                    done(Err("Could not attach request body".into()));
+                }
+                return;
+            }
+            request.set_post_data(Some(&mut data));
+        }
+        let (id, mut context) = {
+            let mut transport = transport.borrow_mut();
+            transport.next_id += 1;
+            (transport.next_id, transport.context.clone())
+        };
+        let body = Rc::new(RefCell::new(Vec::new()));
+        let truncated = Rc::new(std::cell::Cell::new(false));
+        let mut client = FetchClient::new(
+            Rc::downgrade(transport),
+            id,
+            body,
+            truncated,
+            options.max_bytes,
+            done.clone(),
+        );
+        if let Some(request) =
+            urlrequest_create(Some(&mut request), Some(&mut client), Some(&mut context))
+        {
+            transport.borrow_mut().active.insert(id, request);
+            post_delayed_task(
+                ThreadId::UI,
+                Some(&mut FetchTimeout::new(Rc::downgrade(transport), id)),
+                options.timeout_ms,
+            );
+        } else if let Some(done) = done.borrow_mut().take() {
+            done(Err("Could not start request".into()));
+        }
+    }
+
+    wrap_urlrequest_client! {
+        struct FetchClient { transport: Weak<RefCell<Transport>>, id: u64, body: Rc<RefCell<Vec<u8>>>, truncated: Rc<std::cell::Cell<bool>>, max_bytes: Option<usize>, done: Done }
+        impl UrlrequestClient {
+            fn on_download_data(&self, request: Option<&mut Urlrequest>, data: *const u8, length: usize) {
+                if data.is_null() || length == 0 { return; }
+                let mut body = self.body.borrow_mut();
+                let remaining = self.max_bytes.map_or(length, |max| max.saturating_sub(body.len()));
+                // CEF owns this buffer for the duration of the callback.
+                let bytes = unsafe { std::slice::from_raw_parts(data, length) };
+                body.extend_from_slice(&bytes[..length.min(remaining)]);
+                if length > remaining {
+                    self.truncated.set(true);
+                    drop(body);
+                    if let Some(request) = request { request.cancel(); }
+                }
+            }
+            fn on_request_complete(&self, request: Option<&mut Urlrequest>) {
+                if let Some(transport) = self.transport.upgrade() { transport.borrow_mut().active.remove(&self.id); }
+                let result = match request {
+                    None => Err("Request was lost".into()),
+                    Some(request) if request.request_status() != UrlrequestStatus::SUCCESS && !self.truncated.get() => Err(format!("Request failed: {:?}", request.request_error())),
+                    Some(request) => match request.response() {
+                        None => Err("Response was lost".into()),
+                        Some(response) => {
+                            let content_type = CefString::from(&response.header_by_name(Some(&CefString::from("Content-Type")))).to_string();
+                            let content_length = CefString::from(&response.header_by_name(Some(&CefString::from("Content-Length")))).to_string().parse().ok();
+                            Ok(Response { status: response.status() as u16, content_type, content_length, body: String::from_utf8_lossy(&self.body.borrow()).into_owned() })
+                        }
+                    }
+                };
+                if let Some(done) = self.done.borrow_mut().take() { done(result); }
+            }
+        }
+    }
+
+    wrap_task! {
+        struct FetchTimeout { transport: Weak<RefCell<Transport>>, id: u64 }
+        impl Task {
+            fn execute(&self) {
+                let request = self.transport.upgrade().and_then(|transport| transport.borrow().active.get(&self.id).cloned());
+                if let Some(request) = request { request.cancel(); }
+            }
+        }
+    }
+}
+
+#[cfg(feature = "desktop")]
+pub mod cef_web_context {
+    use cef::RequestContext;
+    use std::{cell::RefCell, collections::HashSet, rc::Rc};
+
+    use super::{
+        PageContext, Recency, SearchResult, URI_COMPONENT,
+        cef_transport::{self, FetchOptions, SharedTransport},
+        compact_whitespace, configured_test_endpoint, form_query_prefix, html_to_text,
+        parse_results, prefix_units,
+    };
+    use percent_encoding::utf8_percent_encode;
+
+    type Completion = Box<dyn FnOnce(Result<Vec<PageContext>, String>)>;
+    type SearchCompletion = Box<dyn FnOnce(Result<Vec<SearchResult>, String>)>;
+    type PageCompletion = Box<dyn FnOnce(Option<PageContext>)>;
+    type Filter = Box<dyn Fn(&str) -> bool>;
+
+    pub struct Options {
+        pub recency: Option<Recency>,
+        pub read: usize,
+        pub sites: Vec<String>,
+        pub test_endpoint: Option<String>,
+    }
+
+    impl Default for Options {
+        fn default() -> Self {
+            Self {
+                recency: None,
+                read: super::DEFAULT_RESULTS_READ,
+                sites: Vec::new(),
+                test_endpoint: None,
+            }
+        }
+    }
+
+    struct Operation {
+        transport: SharedTransport,
+        query: String,
+        recency: Option<Recency>,
+        test_endpoint: Option<String>,
+        sites: Vec<String>,
+        site_index: usize,
+        read: usize,
+        filter: Filter,
+        combined: Vec<SearchResult>,
+        results: Vec<SearchResult>,
+        pages: Vec<Option<PageContext>>,
+        pending_pages: usize,
+        completion: Option<Completion>,
+    }
+    type SharedOperation = Rc<RefCell<Operation>>;
+
+    /// Search using the browser's request context without sending stored credentials.
+    pub fn search_web(
+        context: RequestContext,
+        query: String,
+        recency: Option<Recency>,
+        test_endpoint: Option<String>,
+        completion: impl FnOnce(Result<Vec<SearchResult>, String>) + 'static,
+    ) {
+        search_one(
+            cef_transport::transport(context),
+            query,
+            recency,
+            test_endpoint.or_else(configured_test_endpoint),
+            Box::new(completion),
+        );
+    }
+
+    /// Read one result using the browser's request context.
+    pub fn read_result(
+        context: RequestContext,
+        result: SearchResult,
+        completion: impl FnOnce(Option<PageContext>) + 'static,
+    ) {
+        read_one(
+            cef_transport::transport(context),
+            result,
+            Box::new(completion),
+        );
+    }
+
+    /// Starts the original pinned-site search and page-reading sequence on the CEF UI thread.
+    pub fn web_context(
+        context: RequestContext,
+        query: String,
+        options: Options,
+        is_site_off: impl Fn(&str) -> bool + 'static,
+        completion: impl FnOnce(Result<Vec<PageContext>, String>) + 'static,
+    ) {
+        let operation = Rc::new(RefCell::new(Operation {
+            transport: cef_transport::transport(context),
+            query,
+            recency: options.recency,
+            test_endpoint: options.test_endpoint.or_else(configured_test_endpoint),
+            sites: options.sites.into_iter().take(5).collect(),
+            site_index: 0,
+            read: options.read,
+            filter: Box::new(is_site_off),
+            combined: Vec::new(),
+            results: Vec::new(),
+            pages: Vec::new(),
+            pending_pages: 0,
+            completion: Some(Box::new(completion)),
+        }));
+        next_search(operation);
+    }
+
+    fn search_one(
+        transport: SharedTransport,
+        query: String,
+        recency: Option<Recency>,
+        test_endpoint: Option<String>,
+        done: SearchCompletion,
+    ) {
+        let compact = compact_whitespace(&query);
+        let query = form_query_prefix(&compact, 300);
+        if query.is_empty() {
+            done(Ok(Vec::new()));
+            return;
+        }
+        let mut serializer = url::form_urlencoded::Serializer::new(String::new());
+        serializer.append_pair("q", &query);
+        if let Some(recency) = recency {
+            serializer.append_pair("df", recency.code());
+        }
+        let form = serializer.finish();
+        let lite_form = form.clone();
+        let endpoint = test_endpoint
+            .as_deref()
+            .unwrap_or("https://html.duckduckgo.com/html/")
+            .to_owned();
+        let next_transport = transport.clone();
+        cef_transport::fetch(
+            &transport,
+            &endpoint,
+            FetchOptions {
+                method: "POST",
+                accept: "text/html",
+                form: Some(&form),
+                timeout_ms: 10_000,
+                max_bytes: None,
+            },
+            move |response| {
+                if let Ok(response) = response
+                    && (200..300).contains(&response.status)
+                {
+                    let results = parse_results(&response.body);
+                    if !results.is_empty() {
+                        done(Ok(results));
+                        return;
+                    }
+                }
+                if test_endpoint.is_some() {
+                    done(Ok(Vec::new()));
+                    return;
+                }
+                let address = format!("https://lite.duckduckgo.com/lite/?{lite_form}");
+                cef_transport::fetch(
+                    &next_transport,
+                    &address,
+                    FetchOptions {
+                        method: "GET",
+                        accept: "text/html",
+                        form: None,
+                        timeout_ms: 10_000,
+                        max_bytes: None,
+                    },
+                    move |response| match response {
+                        Ok(response) if (200..300).contains(&response.status) => {
+                            done(Ok(parse_results(&response.body)))
+                        }
+                        Ok(response) => {
+                            done(Err(format!("The search failed ({}).", response.status)))
+                        }
+                        Err(error) => done(Err(error)),
+                    },
+                );
+            },
+        );
+    }
+
+    fn next_search(operation: SharedOperation) {
+        let (transport, query, recency, test_endpoint, pinned) = {
+            let mut operation = operation.borrow_mut();
+            let pinned = operation.site_index < operation.sites.len();
+            let query = if pinned {
+                let query = format!(
+                    "{} site:{}",
+                    operation.query, operation.sites[operation.site_index]
+                );
+                operation.site_index += 1;
+                query
+            } else {
+                operation.query.clone()
+            };
+            (
+                operation.transport.clone(),
+                query,
+                operation.recency,
+                operation.test_endpoint.clone(),
+                pinned,
+            )
+        };
+        let next = operation.clone();
+        search_one(
+            transport,
+            query,
+            recency,
+            test_endpoint,
+            Box::new(move |result| {
+                if pinned {
+                    if let Ok(results) = result {
+                        next.borrow_mut()
+                            .combined
+                            .extend(results.into_iter().take(2));
+                    }
+                    next_search(next);
+                    return;
+                }
+                {
+                    let mut operation = next.borrow_mut();
+                    match result {
+                        Ok(results) => operation.combined.extend(results),
+                        Err(error) if operation.combined.is_empty() => {
+                            let completion = operation.completion.take();
+                            drop(operation);
+                            if let Some(completion) = completion {
+                                completion(Err(error));
+                            }
+                            return;
+                        }
+                        Err(_) => {}
+                    }
+                    let mut seen = HashSet::new();
+                    let combined = std::mem::take(&mut operation.combined);
+                    let limit = 8usize.max(operation.read.saturating_add(2));
+                    operation.results = combined
+                        .into_iter()
+                        .filter(|result| {
+                            seen.insert(result.url.clone()) && !(operation.filter)(&result.url)
+                        })
+                        .take(limit)
+                        .collect();
+                    if operation.results.is_empty() && operation.recency.is_some() {
+                        operation.recency = None;
+                        operation.site_index = 0;
+                        drop(operation);
+                        next_search(next);
+                        return;
+                    }
+                }
+                read_pages(next);
+            }),
+        );
+    }
+
+    fn read_pages(operation: SharedOperation) {
+        let (transport, results) = {
+            let mut operation = operation.borrow_mut();
+            let results: Vec<_> = operation
+                .results
+                .iter()
+                .take(operation.read)
+                .cloned()
+                .collect();
+            operation.pending_pages = results.len();
+            operation.pages = vec![None; results.len()];
+            (operation.transport.clone(), results)
+        };
+        if results.is_empty() {
+            finish(operation);
+            return;
+        }
+        for (index, result) in results.into_iter().enumerate() {
+            let next = operation.clone();
+            read_one(
+                transport.clone(),
+                result,
+                Box::new(move |page| {
+                    let finished = {
+                        let mut operation = next.borrow_mut();
+                        operation.pages[index] = page;
+                        operation.pending_pages -= 1;
+                        operation.pending_pages == 0
+                    };
+                    if finished {
+                        finish(next);
+                    }
+                }),
+            );
+        }
+    }
+
+    fn read_one(transport: SharedTransport, result: SearchResult, completion: PageCompletion) {
+        let address = result.url.clone();
+        let keep_alive = transport.clone();
+        cef_transport::fetch(
+            &transport,
+            &address,
+            FetchOptions {
+                method: "GET",
+                accept: "text/html,application/xhtml+xml",
+                form: None,
+                timeout_ms: 8_000,
+                max_bytes: Some(6_000_000),
+            },
+            move |response| {
+                let _keep_alive = keep_alive;
+                let page = response.ok().and_then(|response| {
+                    let kind = response.content_type.to_ascii_lowercase();
+                    if !(200..300).contains(&response.status)
+                        || (!kind.contains("html") && !kind.contains("text/plain"))
+                        || response
+                            .content_length
+                            .is_some_and(|length| length > 1_500_000)
+                    {
+                        return None;
+                    }
+                    let (title, text) = html_to_text(prefix_units(&response.body, 1_500_000));
+                    if text.encode_utf16().count() < 200 {
+                        return None;
+                    }
+                    Some(PageContext {
+                        title: if title.is_empty() {
+                            result.title
+                        } else {
+                            title
+                        },
+                        url: result.url,
+                        text: prefix_units(&text, 9_000).into(),
+                        id: None,
+                    })
+                });
+                completion(page);
+            },
+        );
+    }
+
+    fn finish(operation: SharedOperation) {
+        let (completion, pages) = {
+            let mut operation = operation.borrow_mut();
+            let mut pages: Vec<_> = std::mem::take(&mut operation.pages)
+                .into_iter()
+                .flatten()
+                .collect();
+            if !operation.results.is_empty() {
+                let text = operation
+                    .results
+                    .iter()
+                    .enumerate()
+                    .map(|(index, result)| {
+                        format!(
+                            "{}. {}\n{}\n{}",
+                            index + 1,
+                            result.title,
+                            result.url,
+                            result.snippet
+                        )
+                    })
+                    .collect::<Vec<_>>()
+                    .join("\n\n");
+                pages.push(PageContext {
+                    title: format!("Web search: {}", prefix_units(&operation.query, 80)),
+                    url: format!(
+                        "https://duckduckgo.com/?q={}",
+                        utf8_percent_encode(prefix_units(&operation.query, 300), URI_COMPONENT)
+                    ),
+                    text,
+                    id: None,
+                });
+            }
+            (operation.completion.take(), pages)
+        };
+        if let Some(completion) = completion {
+            completion(Ok(pages));
+        }
     }
 }

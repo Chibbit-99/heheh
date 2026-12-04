@@ -567,3 +567,138 @@ pub fn combo_accelerator(combo: &str) -> String {
     }
     output.join("+")
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn def(id: &str) -> &'static ShortcutDef {
+        SHORTCUTS.iter().find(|s| s.id == id).unwrap()
+    }
+
+    #[test]
+    fn combos_need_modifiers_in_order_and_a_named_key() {
+        assert!(is_combo("Ctrl+T"));
+        assert!(is_combo("Ctrl+Alt+Shift+F5"));
+        assert!(is_combo("Shift+Escape"));
+        assert!(is_combo("T"));
+        // Modifiers must be in Ctrl, Alt, Shift order and the key must be named.
+        assert!(!is_combo("Shift+Ctrl+T"));
+        assert!(!is_combo("Ctrl+"));
+        assert!(!is_combo("What+Tab"));
+    }
+
+    #[test]
+    fn usable_combos_require_a_trigger_modifier_or_function_key() {
+        assert!(is_usable_combo("Ctrl+T"));
+        assert!(is_usable_combo("Alt+T"));
+        assert!(is_usable_combo("Shift+Escape"));
+        assert!(is_usable_combo("F5"));
+        // A bare Shift combo with a normal key is not usable on its own.
+        assert!(!is_usable_combo("Shift+T"));
+    }
+
+    #[test]
+    fn fixed_combos_are_the_tab_and_workspace_switchers() {
+        assert!(is_fixed_combo("Ctrl+1"));
+        assert!(is_fixed_combo("Ctrl+Alt+8"));
+        assert!(!is_fixed_combo("Ctrl+Shift+1"));
+        assert!(!is_fixed_combo("Ctrl+10"));
+    }
+
+    #[test]
+    fn overrides_must_name_real_shortcuts_with_usable_combos() {
+        assert!(valid_overrides(&ShortcutOverrides::new()));
+        let mut good = ShortcutOverrides::new();
+        good.insert("new-tab".into(), vec!["Ctrl+N".into()]);
+        assert!(valid_overrides(&good));
+        let mut bad_id = ShortcutOverrides::new();
+        bad_id.insert("nope".into(), vec!["Ctrl+N".into()]);
+        assert!(!valid_overrides(&bad_id));
+        let mut too_many = ShortcutOverrides::new();
+        too_many.insert(
+            "new-tab".into(),
+            vec![
+                "Ctrl+A".into(),
+                "Ctrl+B".into(),
+                "Ctrl+C".into(),
+                "Ctrl+D".into(),
+            ],
+        );
+        assert!(!valid_overrides(&too_many));
+        let mut bad_key = ShortcutOverrides::new();
+        bad_key.insert("new-tab".into(), vec!["Shift+T".into()]);
+        assert!(!valid_overrides(&bad_key));
+    }
+
+    #[test]
+    fn keymap_prefers_overrides_and_reports_conflicts() {
+        let empty = ShortcutOverrides::new();
+        assert_eq!(keys_for(def("new-tab"), &empty), ["Ctrl+T"]);
+        let mut overrides = ShortcutOverrides::new();
+        overrides.insert("new-tab".into(), vec!["Ctrl+N".into()]);
+        assert_eq!(keys_for(def("new-tab"), &overrides), ["Ctrl+N"]);
+        let map = build_keymap(&empty);
+        assert_eq!(map.get("Ctrl+T").copied(), Some("new-tab"));
+        // An override redirects the combo to its shortcut.
+        let map = build_keymap(&overrides);
+        assert_eq!(map.get("Ctrl+N").copied(), Some("new-tab"));
+        assert_eq!(map.get("Ctrl+T"), None);
+        assert_eq!(shortcut_using("Ctrl+N", &overrides, None), Some("new-tab"));
+        assert_eq!(shortcut_using("Ctrl+N", &overrides, Some("new-tab")), None);
+        // Two shortcuts bound to the same combo: the later override wins.
+        let mut clash = ShortcutOverrides::new();
+        clash.insert("new-tab".into(), vec!["Ctrl+N".into()]);
+        clash.insert("close-tab".into(), vec!["Ctrl+N".into()]);
+        let map = build_keymap(&clash);
+        assert_eq!(map.get("Ctrl+N").copied(), Some("close-tab"));
+    }
+
+    #[test]
+    fn palettes_map_to_shortcut_ids_or_none() {
+        assert_eq!(palette_shortcut("find"), Some("find"));
+        assert_eq!(palette_shortcut("fill-password"), Some("passwords"));
+        assert_eq!(palette_shortcut("nope"), None);
+    }
+
+    #[test]
+    fn keys_and_accelerators_round_trip_between_platform_labels() {
+        let ctrl_t = KeyEvent {
+            key: "t",
+            code: "KeyT",
+            ctrl: true,
+            alt: false,
+            shift: false,
+            meta: false,
+        };
+        assert_eq!(combo_from_key(&ctrl_t, false).as_deref(), Some("Ctrl+T"));
+        let shift_t = KeyEvent {
+            key: "T",
+            code: "KeyT",
+            ctrl: true,
+            alt: false,
+            shift: true,
+            meta: false,
+        };
+        assert_eq!(
+            combo_from_key(&shift_t, false).as_deref(),
+            Some("Ctrl+Shift+T")
+        );
+        let meta_t = KeyEvent {
+            key: "t",
+            code: "KeyT",
+            ctrl: false,
+            alt: false,
+            shift: false,
+            meta: true,
+        };
+        assert_eq!(combo_from_key(&meta_t, true).as_deref(), Some("Ctrl+T"));
+        assert_eq!(combo_label("Ctrl+T", false), "Ctrl T");
+        assert_eq!(combo_label("Ctrl+Shift+T", false), "Ctrl Shift T");
+        assert_eq!(combo_label("Ctrl+T", true), "⌘ T");
+        assert_eq!(combo_label("Shift+Escape", false), "Shift Esc");
+        assert_eq!(combo_accelerator("Ctrl+T"), "CmdOrCtrl+T");
+        assert_eq!(combo_accelerator("Ctrl+Shift+T"), "CmdOrCtrl+Shift+T");
+        assert_eq!(combo_accelerator("Alt+T"), "Alt+T");
+    }
+}
