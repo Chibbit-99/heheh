@@ -1,0 +1,10 @@
+loop plain 15
+ws test 20
+ws settle 20
+ws idle 20
+loop watch 10
+variant nogate
+variant pre33
+startup merged target/debug/scterra 10
+startup nogate target/debug/scterra-nogate 10
+startup pre33 target/debug/scterra-pre33 10

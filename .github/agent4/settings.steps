@@ -1,0 +1,24 @@
+launch
+go sc://settings/#browsing
+sleep 1
+click 1053 376
+type not here
+key Return
+sleep 1.5
+shot settings-home-problem
+click 1045 314
+sleep 0.5
+key Down Down Return
+sleep 1.5
+shot settings-startup-empty
+click 700 391
+type example.com
+key Return
+sleep 1.5
+shot settings-startup-added
+click 700 405
+type example.com
+key Return
+sleep 1.5
+shot settings-startup-listed
+quit

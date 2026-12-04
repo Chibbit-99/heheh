@@ -1,0 +1,14 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+sh python3 .github/agent4/seed-smoke.py
+launch http://127.0.0.1:8765/a.html
+shot smoke-start
+click 1258 66
+sleep 3
+shot smoke-clicked
+click 1258 66
+sleep 2
+shot smoke-closed
+click 1258 66
+sleep 3
+shot smoke-second-click
+quit
