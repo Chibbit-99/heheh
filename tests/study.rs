@@ -320,3 +320,51 @@ fn older_saved_preferences_get_default_sound_and_volume() {
     assert_eq!(custom.sound, StudySound::Soft);
     assert_eq!(custom.volume, 0);
 }
+
+#[cfg(feature = "desktop")]
+#[test]
+fn weekly_recap_preserves_javascript_object_order_for_tied_activities() {
+    use jiff::{civil::DateTime, tz::TimeZone};
+    use scterra::study::{StudyState, StudySubject, focus_week_text_in};
+
+    let mut day = StudyDay {
+        day: "2026-11-08".into(),
+        total: 5 * 60_000,
+        by_subject: Default::default(),
+    };
+    for id in ["z", "a", "10", "2", "01"] {
+        day.by_subject.insert(id.into(), 60_000);
+    }
+    let saved = serde_json::to_string(&day).unwrap();
+    let roundtrip: StudyDay = serde_json::from_str(&saved).unwrap();
+    assert_eq!(roundtrip, day);
+    let state = StudyState {
+        subjects: ["z", "a", "10", "2", "01"]
+            .into_iter()
+            .map(|id| StudySubject {
+                id: id.into(),
+                name: id.into(),
+                hue: 200,
+            })
+            .collect(),
+        running: None,
+        on_break: None,
+        prefs: DEFAULT_STUDY_PREFS.clone(),
+        today: vec![],
+        days: vec![roundtrip],
+        streak: 1,
+        paused_reason: None,
+        distractions: vec![],
+        gave_in: 0,
+        now: 0,
+    };
+    let now = TimeZone::UTC
+        .to_zoned("2026-11-08T12:00:00".parse::<DateTime>().unwrap())
+        .unwrap()
+        .timestamp()
+        .as_millisecond();
+    let text = focus_week_text_in(&state, &[], now, &TimeZone::UTC).unwrap();
+    assert!(
+        text.contains("By activity:\n- 2: 1 min\n- 10: 1 min\n- z: 1 min\n- a: 1 min\n- 01: 1 min")
+    );
+}

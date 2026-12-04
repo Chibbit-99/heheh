@@ -188,6 +188,18 @@ impl Default for Data {
     }
 }
 
+/// Outcome of collecting the current window's web tabs into a bookmark folder.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum BookmarkTabsResult {
+    NoWebPages,
+    AlreadyBookmarked,
+    Added {
+        folder: String,
+        added: usize,
+        already: usize,
+    },
+}
+
 pub struct Profile {
     pub data: Data,
     pub reader_articles: crate::page_tools::reader::ReaderArticles,
@@ -272,6 +284,76 @@ impl Profile {
             return;
         }
         self.update_bookmarks(|bookmarks| bookmarks.toggle(url, title, now_ms()));
+    }
+
+    /// Bookmark distinct web pages in tab order. For duplicate tabs, the last
+    /// title wins while the first occurrence fixes the page's position, just as
+    /// the original's Map does. `day` is the local, human-readable date label.
+    pub fn bookmark_all_tabs(&mut self, tabs: &[SavedTab], day: &str) -> BookmarkTabsResult {
+        use std::collections::{HashMap, HashSet};
+
+        let mut pages: Vec<(String, String)> = Vec::new();
+        let mut indices: HashMap<String, usize> = HashMap::new();
+        for tab in tabs {
+            let url = crate::navigation::effective_address(&tab.url).into_owned();
+            if !is_web(&url) {
+                continue;
+            }
+            let title = if tab.title.is_empty() {
+                url.clone()
+            } else {
+                tab.title.clone()
+            };
+            if let Some(&index) = indices.get(&url) {
+                pages[index].1 = title;
+            } else {
+                indices.insert(url.clone(), pages.len());
+                pages.push((url, title));
+            }
+        }
+        if pages.is_empty() {
+            return BookmarkTabsResult::NoWebPages;
+        }
+        self.data.hydrate_bookmarks();
+        let bookmarks = &mut self.data.library.bookmarks;
+        let before: HashSet<_> = bookmarks.list().into_iter().map(|item| item.url).collect();
+        let added = bookmarks.import_many(
+            pages
+                .iter()
+                .map(|(url, title)| (url.as_str(), title.as_str())),
+            now_ms(),
+        );
+        if added == 0 {
+            return BookmarkTabsResult::AlreadyBookmarked;
+        }
+        let base = format!("Tabs, {day}");
+        let taken: HashSet<_> = bookmarks
+            .groups()
+            .into_iter()
+            .map(|group| group.name)
+            .collect();
+        let mut folder = base.clone();
+        let mut number = 2;
+        while taken.contains(&folder) {
+            folder = format!("{base} ({number})");
+            number += 1;
+        }
+        let group = bookmarks
+            .add_group(&folder, None)
+            .expect("root is a valid parent");
+        for item in bookmarks.list() {
+            if !before.contains(&item.url) && indices.contains_key(&item.url) {
+                bookmarks.set_group(item.id, Some(group));
+            }
+        }
+        let already = pages.len() - added;
+        self.data.sync_bookmarks();
+        self.changed();
+        BookmarkTabsResult::Added {
+            folder,
+            added,
+            already,
+        }
     }
 
     pub fn update_bookmarks(&mut self, update: impl FnOnce(&mut crate::library::Bookmarks)) {

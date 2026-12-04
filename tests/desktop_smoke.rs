@@ -118,6 +118,18 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
         "/site-panel" => ("Sidebar site fixture", "<p>Loaded in the site panel.</p>".into()),
+        "/image-site" => (
+            "Image fixture loading",
+            r#"<img src="/picture.gif" onload="document.title='Image loaded'" onerror="document.title='Image blocked'">"#.into(),
+        ),
+        "/image-embed" => (
+            "Embedded image loading",
+            format!(r#"<script>addEventListener('message', (event) => {{ if (event.data === 'image:loaded') document.title = 'Embedded image loaded'; if (event.data === 'image:blocked') document.title = 'Embedded image blocked' }})</script><iframe src="http://localhost:{port}/image-child"></iframe>"#),
+        ),
+        "/image-child" => (
+            "Embedded image child",
+            r#"<img src="/picture.gif" onload="parent.postMessage('image:loaded','*')" onerror="parent.postMessage('image:blocked','*')">"#.into(),
+        ),
         "/appearance" => (
             "Site appearance fixture",
             r#"<p id="appearance-target">Test</p><script>setInterval(() => {
@@ -216,6 +228,15 @@ fn serve(
         return stream.write_all(
             b"HTTP/1.1 404 Not Found\r\nContent-Length: 0\r\nConnection: close\r\n\r\n",
         );
+    }
+    if path == "/picture.gif" {
+        let gif: &[u8] = b"GIF89a\x01\x00\x01\x00\x80\x00\x00\x00\x00\x00\xff\xff\xff\x21\xf9\x04\x01\x00\x00\x00\x00\x2c\x00\x00\x00\x00\x01\x00\x01\x00\x00\x02\x02\x44\x01\x00\x3b";
+        write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: image/gif\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n",
+            gif.len()
+        )?;
+        return stream.write_all(gif);
     }
     let (title, html) = if path == "/signal" {
         let gpc = request
@@ -445,6 +466,24 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .iter()
             .any(|tab| tab.workspace == study && tab.url == study_address)
     );
+    // The release 1.0.2 shortcut collects this window's web tabs, without
+    // moving the second page that was already bookmarked.
+    xdotool(&["key", "ctrl+shift+d"]);
+    wait_for("bookmark all tabs saved its new folder", || {
+        let data = read_profile(profile.path())?;
+        let items = data.library.bookmarks.list();
+        let new = items.iter().find(|item| item.url == study_address)?;
+        let existing = items.iter().find(|item| item.url == second)?;
+        let group = new.group_id?;
+        (existing.group_id.is_none()
+            && data
+                .library
+                .bookmarks
+                .groups()
+                .iter()
+                .any(|folder| folder.id == group && folder.name.starts_with("Tabs, ")))
+        .then_some(())
+    });
     xdotool(&["key", "ctrl+alt+1"]);
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+alt+2"]);
@@ -1088,5 +1127,70 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let exit = wait_for("restored reader browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")
     });
+    assert!(exit.success());
+}
+
+#[test]
+#[ignore = "requires a Linux display and xdotool"]
+fn site_image_rules_are_saved_and_enforced_by_the_browser() {
+    use scterra::privacy::site_content::{SiteContentBlock, site_blocks};
+
+    let profile = tempfile::tempdir().expect("test profile");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sidebar_loaded, _sidebar_loads) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = Arc::clone(&loads);
+            let sidebar_loaded = sidebar_loaded.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar_loaded);
+            });
+        }
+    });
+    let fixture = format!("http://127.0.0.1:{port}/image-site");
+    let mut browser = launch(profile.path(), Some(&fixture));
+    let window = wait_for("initial image loaded", || {
+        window_with_title("^Image loaded")
+    });
+    xdotool(&["windowfocus", &window]);
+    enter("sc://site-images/");
+    expect_title(&window, "Site images");
+    // The first input is autofocus; submit the block choice using the keyboard.
+    xdotool(&["type", "--clearmodifiers", "127.0.0.1"]);
+    xdotool(&["key", "--delay", "100", "Tab", "Tab", "Return"]);
+    wait_for("image rule persisted", || {
+        site_blocks(
+            &read_profile(profile.path())?.settings.privacy.site_content,
+            &fixture,
+            SiteContentBlock::Images,
+        )
+        .then_some(())
+    });
+    enter(&fixture);
+    expect_title(&window, "Image blocked");
+    let embedded = format!("http://127.0.0.1:{port}/image-embed");
+    enter(&embedded);
+    expect_title(&window, "Embedded image blocked");
+
+    enter("sc://site-images/");
+    expect_title(&window, "Site images");
+    xdotool(&["type", "--clearmodifiers", "127.0.0.1"]);
+    xdotool(&["key", "--delay", "100", "Tab", "Down", "Tab", "Return"]);
+    wait_for("image rule removed", || {
+        (!site_blocks(
+            &read_profile(profile.path())?.settings.privacy.site_content,
+            &fixture,
+            SiteContentBlock::Images,
+        ))
+        .then_some(())
+    });
+    enter(&fixture);
+    expect_title(&window, "Image loaded");
+    enter(&embedded);
+    expect_title(&window, "Embedded image loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("browser shutdown", || browser.0.try_wait().unwrap());
     assert!(exit.success());
 }

@@ -71,8 +71,10 @@ const ENGINES: &[(&str, &str)] = &[
     ("Google", "Google"),
     ("DuckDuckGo", "DuckDuckGo"),
     ("Bing", "Bing"),
-    ("Brave", "Brave"),
-    ("Wikipedia", "Wikipedia"),
+    ("Brave Search", "Brave Search"),
+    ("Startpage", "Startpage"),
+    ("Ecosia", "Ecosia"),
+    ("Wikipedia", "Wikipedia (legacy)"),
 ];
 
 /// The settings the Rust browser has, in the original's words, page by page in its order.
@@ -926,6 +928,20 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                 )
             ) + &settings_section(view, group, "Protection", "", "", "")
         }
+        "sites" => {
+            let around = format!("{title} Images");
+            section(
+                "Site content",
+                "",
+                &link_row(
+                    &around,
+                    "Images on sites",
+                    "Choose sites where images should not load.",
+                    crate::internal_pages::site_images::PAGE,
+                    "block images pictures content",
+                ),
+            )
+        }
         "data" => {
             let sources = view.imports.as_ref()?;
             let keywords = "chrome firefox edge brave migrate";
@@ -1216,6 +1232,8 @@ mod tests {
         assert!(html.contains("set=https-only&amp;value=0"));
         assert!(html.contains(r#"id="clear-data""#));
         assert!(html.contains("Google Chrome"));
+        assert!(html.contains(crate::internal_pages::site_images::PAGE));
+        assert!(html.contains("Images on sites"));
         assert!(html.contains("scTerra 1.0.4"));
         assert!(html.contains("These settings aren’t in this build of scTerra yet."));
     }

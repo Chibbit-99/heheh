@@ -35,3 +35,24 @@ jobs:
 
       - name: Run locked non-desktop tests
         run: cargo test --locked --no-default-features
+
+  windows:
+    # The desktop executable is still Linux-only. Exercise shared Rust behavior
+    # on Windows without implying native browser or installer coverage.
+    name: Windows shared tests
+    runs-on: windows-latest
+    timeout-minutes: 25
+    steps:
+      - name: Check out repository
+        uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+
+      - name: Install stable Rust
+        uses: dtolnay/rust-toolchain@stable
+
+      - name: Cache non-desktop Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+
+      - name: Run locked non-desktop tests
+        run: cargo test --locked --no-default-features

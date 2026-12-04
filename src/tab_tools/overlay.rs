@@ -6,9 +6,30 @@ pub const TOOLTIP_GAP: i32 = 6;
 pub const LINK_PREVIEW_HEADER: i32 = 44;
 pub const LINK_PREVIEW_MAX_WIDTH: i32 = 1180;
 
+/// Overlay coordinates are JavaScript numbers and can include fractional pixels.
+/// PageRect remains integer-based for the existing native tab geometry API.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Deserialize, serde::Serialize)]
+pub struct OverlayRect {
+    pub x: f64,
+    pub y: f64,
+    pub width: f64,
+    pub height: f64,
+}
+
+impl From<PageRect> for OverlayRect {
+    fn from(rect: PageRect) -> Self {
+        Self {
+            x: f64::from(rect.x),
+            y: f64::from(rect.y),
+            width: f64::from(rect.width),
+            height: f64::from(rect.height),
+        }
+    }
+}
+
 #[derive(Clone, Copy, Debug)]
-pub struct Tooltip<'a> {
-    pub anchor: PageRect,
+pub struct Tooltip<'a, R = PageRect> {
+    pub anchor: R,
     pub label: &'a str,
     pub shortcut: Option<&'a str>,
     pub detail: Option<&'a str>,
@@ -17,7 +38,7 @@ pub struct Tooltip<'a> {
     pub image: bool,
 }
 
-pub fn tooltip_size(tooltip: &Tooltip<'_>) -> (i32, i32) {
+pub fn tooltip_size<R: Copy>(tooltip: &Tooltip<'_, R>) -> (i32, i32) {
     let length = |text: &str| text.encode_utf16().count() as i32;
     let detail = tooltip.detail.filter(|detail| !detail.is_empty());
     if tooltip.image {
@@ -72,6 +93,48 @@ pub fn tooltip_box(tooltip: &Tooltip<'_>) -> PageRect {
         PageRect {
             x: left.max(TOOLTIP_GAP),
             y: y + anchor_height + TOOLTIP_GAP,
+            width,
+            height,
+        }
+    }
+}
+
+// JavaScript Math.round resolves ties toward positive infinity. Avoid adding
+// 0.5 before floor, which can itself round large representable integers.
+fn js_round(value: f64) -> f64 {
+    let lower = value.floor();
+    if value - lower >= 0.5 {
+        lower + 1.0
+    } else {
+        lower
+    }
+}
+
+/// Exact JavaScript tooltip positioning, including half-pixel coordinates.
+/// Unlike the legacy integer helper, this can feed fractional bounds into
+/// `overlay_bounds_exact` without rounding away clickable space.
+pub fn tooltip_box_exact(tooltip: &Tooltip<'_, OverlayRect>) -> OverlayRect {
+    let (width, height) = tooltip_size(tooltip);
+    let (width, height) = (f64::from(width), f64::from(height));
+    let anchor = tooltip.anchor;
+    let gap = f64::from(TOOLTIP_GAP);
+    if tooltip.beside_anchor {
+        OverlayRect {
+            x: anchor.x + anchor.width + gap,
+            // Math.round rounds ties toward positive infinity, unlike f64::round.
+            y: js_round(anchor.y + anchor.height / 2.0 - height / 2.0).max(gap),
+            width,
+            height,
+        }
+    } else {
+        let x = if tooltip.wrap {
+            anchor.x - 6.0
+        } else {
+            anchor.x + anchor.width / 2.0 - width / 2.0
+        };
+        OverlayRect {
+            x: x.max(gap),
+            y: anchor.y + anchor.height + gap,
             width,
             height,
         }
@@ -144,6 +207,28 @@ pub fn link_preview_layout(page: PageRect) -> (PageRect, PageRect) {
     (card, view)
 }
 
+/// Link preview layout for fractional window coordinates. JavaScript rounds
+/// all four card coordinates using Math.round (ties toward positive infinity).
+pub fn link_preview_layout_exact(page: OverlayRect) -> (OverlayRect, OverlayRect) {
+    let inset = if page.width < 720.0 { 12.0 } else { 40.0 };
+    let width = 360.0_f64
+        .min(page.width)
+        .max(f64::from(LINK_PREVIEW_MAX_WIDTH).min(page.width - 2.0 * inset));
+    let height = f64::from(LINK_PREVIEW_HEADER + 80).max(page.height - 2.0 * inset);
+    let card = OverlayRect {
+        x: js_round(page.x + (page.width - width) / 2.0),
+        y: js_round(page.y + (page.height - height) / 2.0),
+        width: js_round(width),
+        height: js_round(height),
+    };
+    let view = OverlayRect {
+        y: card.y + f64::from(LINK_PREVIEW_HEADER),
+        height: card.height - f64::from(LINK_PREVIEW_HEADER),
+        ..card
+    };
+    (card, view)
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Layer {
     LinkPreview,
@@ -197,6 +282,57 @@ pub fn popup_region(layer: Layer, rect: PageRect) -> PageRect {
     }
 }
 
+/// Fractional-coordinate counterpart for popup footprints.
+pub fn popup_region_exact(layer: Layer, rect: OverlayRect) -> OverlayRect {
+    if matches!(layer, Layer::LinkPreview | Layer::Tooltip) {
+        return rect;
+    }
+    let inset = if layer == Layer::Permission { 8.0 } else { 0.0 };
+    let (width, height) = match layer {
+        Layer::Auth => (340.0, 248.0),
+        Layer::Permission => (340.0, 120.0),
+        Layer::PasswordPrompt => (340.0, 96.0),
+        Layer::AppLink => (360.0, 132.0),
+        Layer::Palette | Layer::TabSearch => (560.0, 380.0),
+        Layer::BookmarkEditor => (320.0, 248.0),
+        Layer::WorkspaceEditor => (320.0, 362.0),
+        Layer::Cleanup => (480.0, 420.0),
+        Layer::SiteControls | Layer::ExtensionsPopup => (320.0, rect.height),
+        Layer::Downloads => (f64::from(DOWNLOADS_WIDTH), rect.height),
+        Layer::Toast => (300.0, 40.0),
+        _ => (rect.width, rect.height),
+    };
+    let margin = f64::from(OVERLAY_MARGIN);
+    OverlayRect {
+        x: rect.x + inset - margin,
+        y: rect.y + inset - margin,
+        width: width + 2.0 * margin,
+        height: height + 2.0 * margin,
+    }
+}
+
+pub fn omnibox_popup_exact(
+    anchor: OverlayRect,
+    suggestion_count: usize,
+    has_answer: bool,
+) -> Option<OverlayRect> {
+    if !has_answer && suggestion_count == 0 {
+        return None;
+    }
+    Some(popup_region_exact(
+        Layer::Omnibox,
+        OverlayRect {
+            y: anchor.y + anchor.height + 4.0,
+            height: if has_answer {
+                300.0
+            } else {
+                suggestion_count as f64 * 36.0 + f64::from(2 * POPUP_PADDING)
+            },
+            ..anchor
+        },
+    ))
+}
+
 pub fn omnibox_popup(
     anchor: PageRect,
     suggestion_count: i32,
@@ -243,6 +379,44 @@ pub fn overlay_bounds(regions: &[(Layer, PageRect)]) -> Option<PageRect> {
     let mut bounds = None;
     for (_, rect) in regions {
         bounds = Some(bounds.map_or(rect, |b| if touches(b, rect) { union(b, rect) } else { b }));
+    }
+    bounds
+}
+
+/// Union overlay rectangles without losing fractional coordinates.
+pub fn union_rect_exact(rects: &[OverlayRect]) -> Option<OverlayRect> {
+    fn union(a: OverlayRect, b: OverlayRect) -> OverlayRect {
+        let x = a.x.min(b.x);
+        let y = a.y.min(b.y);
+        OverlayRect {
+            x,
+            y,
+            width: (a.x + a.width).max(b.x + b.width) - x,
+            height: (a.y + a.height).max(b.y + b.height) - y,
+        }
+    }
+    rects.iter().copied().reduce(union)
+}
+
+/// Floating-point counterpart to `overlay_bounds` for window-coordinate
+/// overlays. Rectangles touching only at an edge do not overlap.
+pub fn overlay_bounds_exact(regions: &[(Layer, OverlayRect)]) -> Option<OverlayRect> {
+    let mut regions = regions.to_vec();
+    regions.sort_by_key(|(layer, _)| *layer);
+    let mut bounds: Option<OverlayRect> = None;
+    for (_, rect) in regions {
+        bounds = Some(match bounds {
+            None => rect,
+            Some(current)
+                if current.x < rect.x + rect.width
+                    && rect.x < current.x + current.width
+                    && current.y < rect.y + rect.height
+                    && rect.y < current.y + current.height =>
+            {
+                union_rect_exact(&[current, rect]).expect("two rectangles")
+            }
+            Some(current) => current,
+        });
     }
     bounds
 }

@@ -15,11 +15,15 @@ const QUERY: &AsciiSet = &NON_ALPHANUMERIC
     .remove(b')')
     .remove(b'*');
 
-pub const SEARCH_ENGINES: [(&str, &str); 5] = [
+// Wikipedia is retained as a legacy Rust profile choice alongside the six
+// engines from the original browser; saved templates remain valid on upgrade.
+pub const SEARCH_ENGINES: [(&str, &str); 7] = [
     ("Google", "https://www.google.com/search?q=%s"),
     ("DuckDuckGo", "https://duckduckgo.com/?q=%s"),
     ("Bing", "https://www.bing.com/search?q=%s"),
-    ("Brave", "https://search.brave.com/search?q=%s"),
+    ("Brave Search", "https://search.brave.com/search?q=%s"),
+    ("Startpage", "https://www.startpage.com/do/search?q=%s"),
+    ("Ecosia", "https://www.ecosia.org/search?q=%s"),
     (
         "Wikipedia",
         "https://en.wikipedia.org/w/index.php?search=%s",

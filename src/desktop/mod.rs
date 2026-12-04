@@ -117,6 +117,7 @@ enum Command {
     CloseFind,
     Zoom(Option<f64>),
     Bookmark,
+    BookmarkAllTabs,
     ImportBookmarks(TabId, Option<String>, Option<scterra::library::BrowserData>),
     ExportBookmarks(TabId, PathBuf),
     BookmarksBar,
@@ -537,6 +538,7 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     ),
     (b'F' as i32, false, true, false, Command::StartFind),
     (b'D' as i32, false, true, false, Command::Bookmark),
+    (b'D' as i32, true, true, false, Command::BookmarkAllTabs),
     (b'B' as i32, true, true, false, Command::BookmarksBar),
     (188, false, true, false, Command::Page("sc://settings/")),
     (46, true, true, false, Command::Page(clear_data::PAGE)),
@@ -1793,6 +1795,32 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         site_appearance::change(window, id, route);
         return;
     }
+    if section == "site-images" {
+        let profile = window.borrow().profile.clone();
+        let changed = profile.lock().is_ok_and(|mut profile| {
+            let rules = &mut profile.data.settings.privacy.site_content;
+            if scterra::internal_pages::site_images::change(
+                rules,
+                &pages::parameter(route, "site"),
+                &pages::parameter(route, "action"),
+            )
+            .is_err()
+            {
+                return false;
+            }
+            profile.changed();
+            flush(&mut profile);
+            true
+        });
+        let page = scterra::internal_pages::site_images::PAGE;
+        let destination = if changed {
+            page.to_owned()
+        } else {
+            pages::make_url(page, &[("error", "1")])
+        };
+        load_tab(window, id, &destination);
+        return;
+    }
     if section == "reading" {
         if let Some(action) = reading_page::parse_action(route) {
             let profile = window.borrow().profile.clone();
@@ -2432,6 +2460,29 @@ fn dispatch(id: WindowId, command: Command) {
             }
             refresh_profile_chrome(&profile);
         }
+        Command::BookmarkAllTabs => {
+            let (profile, tabs) = {
+                let state = window.borrow();
+                (
+                    state.profile.clone(),
+                    state
+                        .tabs
+                        .iter()
+                        .map(|tab| tab.saved.clone())
+                        .collect::<Vec<_>>(),
+                )
+            };
+            if let Ok(mut profile) = profile.lock() {
+                let day = jiff::Zoned::now().strftime("%b %-d").to_string();
+                if matches!(
+                    profile.bookmark_all_tabs(&tabs, &day),
+                    scterra::profile::BookmarkTabsResult::Added { .. }
+                ) {
+                    flush(&mut profile);
+                }
+            }
+            refresh_profile_chrome(&profile);
+        }
         Command::SaveToReadingList => {
             let saved = active_saved(&window);
             let profile = window.borrow().profile.clone();
@@ -2568,6 +2619,7 @@ const MENU: &[(&str, Command)] = &[
     ("History", Command::Page("sc://history/")),
     ("Archived tabs", Command::Page("sc://archive/")),
     ("Bookmarks", Command::Page("sc://bookmarks/")),
+    ("Bookmark all tabs", Command::BookmarkAllTabs),
     ("Reading list", Command::Page("sc://reading/")),
     ("Add to reading list", Command::SaveToReadingList),
     ("Downloads", Command::Page("sc://downloads/")),

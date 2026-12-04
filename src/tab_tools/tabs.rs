@@ -141,16 +141,72 @@ pub fn split_panes(area: PageRect, ratio: f64) -> [SplitPane; 2] {
 }
 
 /// Stored in insertion order so updating a pair makes it the newest entry.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
-pub struct SplitRatios(VecDeque<(String, f64)>);
+/// Serialized as the original `split:pairs` object. Deserialization also accepts
+/// the sequence emitted by earlier Rust versions, so existing profiles migrate.
+#[derive(Clone, Debug, Default)]
+pub struct SplitRatios(VecDeque<(String, serde_json::Value)>);
+
+impl Serialize for SplitRatios {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, ratio) in &self.0 {
+            map.serialize_entry(key, ratio)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for SplitRatios {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RatiosVisitor;
+        impl<'de> serde::de::Visitor<'de> for RatiosVisitor {
+            type Value = SplitRatios;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a split-pair object or a legacy list of pairs")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Self::Value, M::Error> {
+                let mut entries: VecDeque<(String, serde_json::Value)> = VecDeque::new();
+                while let Some((key, value)) = map.next_entry::<String, serde_json::Value>()? {
+                    if let Some((_, old)) =
+                        entries.iter_mut().find(|(existing, _)| *existing == key)
+                    {
+                        *old = value;
+                    } else {
+                        entries.push_back((key, value));
+                    }
+                }
+                Ok(SplitRatios(entries))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut entries = VecDeque::new();
+                while let Some(entry) = seq.next_element::<(String, serde_json::Value)>()? {
+                    entries.push_back(entry);
+                }
+                Ok(SplitRatios(entries))
+            }
+        }
+        deserializer.deserialize_any(RatiosVisitor)
+    }
+}
 
 impl SplitRatios {
     pub fn get(&self, left: &str, right: &str) -> Option<f64> {
         let find = |key| {
             self.0
                 .iter()
-                .find(|(stored, ratio)| *stored == key && ratio.is_finite())
-                .map(|(_, ratio)| *ratio)
+                .find(|(stored, _)| *stored == key)
+                .and_then(|(_, ratio)| ratio.as_f64())
+                .filter(|ratio| ratio.is_finite())
         };
         find(format!("{left} {right}"))
             .or_else(|| find(format!("{right} {left}")).map(|ratio| 1.0 - ratio))
@@ -165,7 +221,8 @@ impl SplitRatios {
         let swapped = format!("{right} {left}");
         self.0
             .retain(|(stored, _)| *stored != key && *stored != swapped);
-        self.0.push_back((key, clamp_split_ratio(ratio)));
+        self.0
+            .push_back((key, serde_json::Value::from(clamp_split_ratio(ratio))));
         while self.0.len() > SPLIT_PAIRS_KEPT {
             self.0.pop_front();
         }
@@ -248,15 +305,25 @@ pub struct PutAwayTab {
 }
 pub const PUT_AWAY_LIMIT: usize = 6;
 
+// ECMAScript's /\s/ includes BOM but excludes U+0085, unlike Rust's
+// split_whitespace. Use the original set for searches and Markdown titles.
+fn js_whitespace(c: char) -> bool {
+    matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}')
+}
+
 pub fn match_put_away<'a>(query: &str, rows: &'a [PutAwayTab]) -> Vec<&'a PutAwayTab> {
     let query = query.to_lowercase();
-    if query.trim().is_empty() {
+    let words = query
+        .split(js_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
+    if words.is_empty() {
         return Vec::new();
     }
     rows.iter()
         .filter(|row| {
             let text = format!("{} {}", row.title, row.url).to_lowercase();
-            query.split_whitespace().all(|word| text.contains(word))
+            words.iter().all(|word| text.contains(*word))
         })
         .take(PUT_AWAY_LIMIT)
         .collect()
@@ -264,6 +331,10 @@ pub fn match_put_away<'a>(query: &str, rows: &'a [PutAwayTab]) -> Vec<&'a PutAwa
 
 pub fn match_tabs<'a>(query: &str, rows: &'a [TabSearchRow]) -> Vec<&'a TabSearchRow> {
     let query = query.to_lowercase();
+    let words = query
+        .split(js_whitespace)
+        .filter(|word| !word.is_empty())
+        .collect::<Vec<_>>();
     let mut found = rows
         .iter()
         .filter(|row| {
@@ -274,7 +345,7 @@ pub fn match_tabs<'a>(query: &str, rows: &'a [TabSearchRow]) -> Vec<&'a TabSearc
                 row.workspace_name.as_deref().unwrap_or_default()
             )
             .to_lowercase();
-            query.split_whitespace().all(|word| text.contains(word))
+            words.iter().all(|word| text.contains(*word))
         })
         .collect::<Vec<_>>();
     found.sort_by_key(|row| Reverse(row.last_active_at));
@@ -367,7 +438,11 @@ pub fn links_markdown(links: &[(&str, &str)]) -> String {
     links
         .iter()
         .map(|(title, url)| {
-            let title = title.split_whitespace().collect::<Vec<_>>().join(" ");
+            let title = title
+                .split(js_whitespace)
+                .filter(|word| !word.is_empty())
+                .collect::<Vec<_>>()
+                .join(" ");
             let title = title
                 .replace('\\', "\\\\")
                 .replace('[', "\\[")

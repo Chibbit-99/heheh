@@ -286,6 +286,18 @@ fn site_content_settings_and_policies_preserve_existing_headers() {
         "not a host".into(),
         vec![Images]
     )])));
+    assert!(
+        serde_json::from_value::<scterra::privacy::site_content::SiteContentRules>(
+            serde_json::json!({"example.com":["everything"]})
+        )
+        .is_err()
+    );
+    assert!(
+        serde_json::from_value::<scterra::privacy::site_content::SiteContentRules>(
+            serde_json::json!(["scripts"])
+        )
+        .is_err()
+    );
     let mut headers = BTreeMap::new();
     with_scripts_blocked(&mut headers);
     assert_eq!(headers["Content-Security-Policy"], [SCRIPTS_BLOCKED_CSP]);

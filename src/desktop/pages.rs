@@ -425,6 +425,10 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
         ),
+        "site-images" => (
+            "Site images",
+            scterra::internal_pages::site_images::render(url, &data.settings.privacy.site_content),
+        ),
         _ => {
             return (
                 404,
@@ -520,6 +524,8 @@ mod tests {
         assert!(css.contains("unicode-range:U+0000-00FF"));
         assert!(css.contains("--sc-font-mono: 'Geist Mono Variable'"));
         assert!(!css.contains("@import '@fontsource-variable"));
+        assert!(css.ends_with(include_str!("../../assets/tokens.css")));
+        assert!(SECURITY_POLICY.contains("font-src data:"));
     }
 
     #[test]

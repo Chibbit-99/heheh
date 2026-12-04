@@ -84,11 +84,106 @@ fn search_orders_by_recency_and_checks_all_terms() {
 }
 
 #[test]
+fn tab_search_and_link_titles_use_ecmascript_whitespace() {
+    use super::tabs::{PutAwayKind, PutAwayTab, links_markdown, match_put_away};
+
+    let tab = TabSearchRow {
+        id: 1,
+        title: "Alpha Beta".into(),
+        ..TabSearchRow::default()
+    };
+    assert_eq!(
+        match_tabs("Alpha\u{feff}Beta", std::slice::from_ref(&tab)).len(),
+        1
+    );
+    assert!(match_tabs("Alpha\u{85}Beta", &[tab]).is_empty());
+    let away = PutAwayTab {
+        key: "1".into(),
+        kind: PutAwayKind::Closed,
+        title: "Alpha Beta".into(),
+        url: "https://example.test".into(),
+    };
+    assert_eq!(
+        match_put_away("Alpha\u{feff}Beta", std::slice::from_ref(&away)).len(),
+        1
+    );
+    assert!(match_put_away("\u{feff}", &[away]).is_empty());
+    assert_eq!(
+        links_markdown(&[
+            ("\u{feff}one\u{feff}two\u{85}three", "https://example.test/"),
+            ("x", "https://other.test/")
+        ]),
+        "- [one two\u{85}three](https://example.test/)\n- [x](https://other.test/)"
+    );
+}
+
+#[test]
 fn split_limits_and_gap_match_the_original() {
     assert_eq!(clamp_split_ratio(0.0), 0.2);
     assert_eq!(clamp_split_ratio(1.0), 0.8);
     assert_eq!(clamp_split_ratio(0.4), 0.4);
     assert_eq!(split_left_width(1000 + SPLIT_GAP, 0.25), 250);
+}
+
+#[test]
+fn split_ratios_accept_original_objects_and_migrate_legacy_sequences() {
+    use super::tabs::{SPLIT_PAIRS_KEPT, SplitRatios};
+
+    let original = r#"{"docs.example app.example":0.3,"old.example x.example":0.4}"#;
+    let mut ratios: SplitRatios = serde_json::from_str(original).unwrap();
+    assert_eq!(ratios.get("docs.example", "app.example"), Some(0.3));
+    assert!((ratios.get("app.example", "docs.example").unwrap() - 0.7).abs() < 1e-12);
+    assert_eq!(serde_json::to_string(&ratios).unwrap(), original);
+    ratios.insert("app.example", "docs.example", 0.6);
+    assert_eq!(
+        serde_json::to_string(&ratios).unwrap(),
+        r#"{"old.example x.example":0.4,"app.example docs.example":0.6}"#
+    );
+    for i in 0..80 {
+        ratios.insert(&format!("s{i}.example"), "x.example", 0.4);
+    }
+    let stored = serde_json::to_value(&ratios).unwrap();
+    assert_eq!(stored.as_object().unwrap().len(), SPLIT_PAIRS_KEPT);
+    assert_eq!(ratios.get("s19.example", "x.example"), None);
+    assert_eq!(ratios.get("s20.example", "x.example"), Some(0.4));
+    let legacy = r#"[["a b",0.1],["c d",0.9]]"#;
+    let legacy: SplitRatios = serde_json::from_str(legacy).unwrap();
+    assert_eq!(legacy.get("a", "b"), Some(0.2));
+    assert_eq!(legacy.get("c", "d"), Some(0.8));
+    assert_eq!(
+        serde_json::to_string(&legacy).unwrap(),
+        r#"{"a b":0.1,"c d":0.9}"#
+    );
+    let mut malformed: SplitRatios =
+        serde_json::from_str(r#"{"a b":"bad","b a":0.3,"untouched pair":null}"#).unwrap();
+    assert!((malformed.get("a", "b").unwrap() - 0.7).abs() < 1e-12);
+    malformed.insert("c", "d", 0.4);
+    assert_eq!(
+        serde_json::to_string(&malformed).unwrap(),
+        r#"{"a b":"bad","b a":0.3,"untouched pair":null,"c d":0.4}"#
+    );
+}
+
+#[test]
+fn raw_workspace_schedule_validation_matches_javascript_numbers_and_time_rules() {
+    use super::schedule::is_workspace_schedule_input;
+    use serde_json::json;
+
+    assert!(is_workspace_schedule_input(
+        &json!({"days":[], "from":"09:00", "to":"17:00"})
+    ));
+    assert!(is_workspace_schedule_input(
+        &json!({"days":[0, 1.0, 1], "from":"22:00", "to":"02:00"})
+    ));
+    for invalid in [
+        json!({"days":[1.5], "from":"09:00", "to":"17:00"}),
+        json!({"days":[7], "from":"09:00", "to":"17:00"}),
+        json!({"days":[1], "from":"9:00", "to":"17:00"}),
+        json!({"days":[1], "from":"09:00", "to":"09:00"}),
+        json!({"days":[1], "from":"09:00", "to":null}),
+    ] {
+        assert!(!is_workspace_schedule_input(&invalid), "{invalid}");
+    }
 }
 
 #[test]

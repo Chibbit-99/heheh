@@ -52,6 +52,7 @@ pub mod briefs_text;
 pub mod confirm_button;
 pub mod crash_reload;
 pub mod empty_state;
+pub mod release_notes;
 pub mod release_selection;
 
 pub mod choice_list;

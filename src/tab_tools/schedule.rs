@@ -60,6 +60,37 @@ fn minute(time: Time) -> u16 {
     time.hour() as u16 * 60 + time.minute() as u16
 }
 
+fn valid_day_values(value: &serde_json::Value, minimum: usize) -> bool {
+    value.as_array().is_some_and(|days| {
+        (minimum..=7).contains(&days.len())
+            && days.iter().all(|day| {
+                day.as_f64()
+                    .is_some_and(|n| (0.0..=6.0).contains(&n) && n.fract() == 0.0)
+            })
+    })
+}
+
+/// Validate the original untyped schedule shape, including JavaScript
+/// number semantics (for example, JSON 1.0 is an integer in JavaScript).
+pub fn is_workspace_schedule_input(value: &serde_json::Value) -> bool {
+    let Some(schedule) = value.as_object() else {
+        return false;
+    };
+    let Some(days) = schedule.get("days") else {
+        return false;
+    };
+    let (Some(from), Some(to)) = (
+        schedule.get("from").and_then(serde_json::Value::as_str),
+        schedule.get("to").and_then(serde_json::Value::as_str),
+    ) else {
+        return false;
+    };
+    valid_day_values(days, 0)
+        && from != to
+        && parse_time(from).is_some()
+        && parse_time(to).is_some()
+}
+
 impl WorkspaceSchedule {
     pub fn is_valid(&self) -> bool {
         valid_days(&self.days)
@@ -118,18 +149,52 @@ pub struct Routine {
 pub const MAX_ROUTINES: usize = 20;
 pub const ROUTINE_GRACE_MS: i64 = 10_800_000;
 
+/// Validate a raw routine before deserializing a settings patch. In particular,
+/// unlike serde's optional fields, the original requires both nullable keys.
+pub fn is_routine_input(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    let Some(routine) = value.as_object() else {
+        return false;
+    };
+    let valid_set = routine
+        .get("setId")
+        .and_then(Value::as_str)
+        .is_some_and(|id| {
+            let len = id.encode_utf16().count();
+            (1..=64).contains(&len)
+        });
+    let valid_days = routine
+        .get("days")
+        .is_some_and(|days| valid_day_values(days, 1));
+    let valid_time = routine
+        .get("time")
+        .and_then(Value::as_str)
+        .is_some_and(|time| parse_time(time).is_some());
+    let valid_workspace = routine.get("workspace").is_some_and(|workspace| {
+        workspace.is_null()
+            || workspace
+                .as_str()
+                .is_some_and(|id| id.encode_utf16().count() <= 64)
+    });
+    let valid_last_run = routine
+        .get("lastRun")
+        .is_some_and(|last| last.is_null() || last.as_str().is_some_and(is_date_key));
+    valid_set && valid_days && valid_time && valid_workspace && valid_last_run
+}
+
+fn is_date_key(date: &str) -> bool {
+    date.len() == 10
+        && date.bytes().enumerate().all(|(i, byte)| {
+            if i == 4 || i == 7 {
+                byte == b'-'
+            } else {
+                byte.is_ascii_digit()
+            }
+        })
+}
+
 impl Routine {
     pub fn is_valid(&self) -> bool {
-        let is_date = |date: &str| {
-            date.len() == 10
-                && date.bytes().enumerate().all(|(i, byte)| {
-                    if i == 4 || i == 7 {
-                        byte == b'-'
-                    } else {
-                        byte.is_ascii_digit()
-                    }
-                })
-        };
         !self.set_id.is_empty()
             && self.set_id.encode_utf16().count() <= 64
             && !self.days.is_empty()
@@ -139,7 +204,7 @@ impl Routine {
                 .workspace
                 .as_ref()
                 .is_none_or(|id| id.encode_utf16().count() <= 64)
-            && self.last_run.as_deref().is_none_or(is_date)
+            && self.last_run.as_deref().is_none_or(is_date_key)
     }
 
     pub fn is_due(&self, now: &Zoned) -> bool {
