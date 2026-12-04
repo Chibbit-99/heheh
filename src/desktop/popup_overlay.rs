@@ -7,7 +7,7 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
-    library::{forget_site_history, storage::KeyValue},
+    library::{KeyValue, forget_site_history},
     navigation::is_web,
     privacy::{
         SiteContentBlock,
@@ -27,7 +27,7 @@ use scterra::{
         PALETTE_HEIGHT, PALETTE_WIDTH, TabSearchAction, TabSearchItem, step_selection,
         tab_search_view,
     },
-    tab_text::find_tab_text_match,
+    tab_text::find_tab_text,
     tab_tools::tabs::{MIN_TAB_TEXT_QUERY, PutAwayKind, PutAwayTab, TabSearchRow, TabTextMatch},
 };
 use url::Url;
@@ -334,7 +334,7 @@ fn collect_tab_search_data(window: &BrowserWindow) -> Option<TabSearchData> {
     if query.trim().encode_utf16().count() >= MIN_TAB_TEXT_QUERY {
         for tab in &rows {
             if let Some(text) = page_texts.get(&tab.id)
-                && let Some(found) = find_tab_text_match(tab.id, text, query)
+                && let Some(found) = find_tab_text(tab.id, text, query)
             {
                 text_matches.push(found);
             }
@@ -1254,7 +1254,7 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
                 view_box_size,
                 path,
             } => format!(
-                r#"<svg role="img" aria-label="{}" viewBox="0 0 {view_box_size} {view_box_size}"><path d="{path}" fill="#111"/></svg>"#,
+                r##"<svg role="img" aria-label="{}" viewBox="0 0 {view_box_size} {view_box_size}"><path d="{path}" fill="#111"/></svg>"##,
                 pages::escape(aria_label),
             ),
             QrGraphic::TooLong(msg) => format!(r#"<p>{}</p>"#, pages::escape(msg)),
