@@ -160,6 +160,7 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
                 || line.starts_with("SCB_SAVE ")
                 || line.starts_with("SCB_PERMISSION ")
                 || line.starts_with("SCB_PICK ")
+                || line.starts_with("SCB_SHORTCUT ")
             {
                 let _ = send.send(line);
             } else {
@@ -1958,4 +1959,55 @@ fn native_screenshot_shortcut_cancels_or_saves_a_rendered_png() {
     assert!(png.len() > 1000, "rendered PNG, not a placeholder");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("screenshot shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_shortcut_recorder_suppresses_actions_and_persists_a_new_binding() {
+    let directory = tempfile::tempdir().unwrap();
+    let (mut browser, events) = launch_find(directory.path(), "sc://settings/#keyboard");
+    let window = wait_for("keyboard settings", || window_with_title("Settings"));
+    find_trace(&events, "SCB_FIND loaded");
+    focus_document(&window);
+    xdotool(&["key", "alt+n"]);
+    find_trace(&events, "SCB_SHORTCUT recording ready");
+    xdotool(&["key", "ctrl+w"]); // Must be recorded, not close the only tab/window.
+    find_trace(&events, "SCB_SHORTCUT recording suppressed action");
+    assert!(window_with_title("Settings").is_some());
+    xdotool(&["key", "Tab", "alt+n"]);
+    find_trace(&events, "SCB_SHORTCUT recording ready");
+    xdotool(&["key", "ctrl+shift+y"]);
+    xdotool(&["key", "Tab", "Return"]);
+    wait_for("recorded binding persisted", || {
+        let data = read_profile(directory.path())?;
+        (data.settings.shortcut_overrides.get("new-tab")? == &["Ctrl+Shift+Y"]).then_some(())
+    });
+    xdotool(&["key", "ctrl+shift+y"]);
+    expect_title(&window, "New tab");
+    xdotool(&["key", "ctrl+q"]);
+    assert!(
+        wait_for("shortcut recorder shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+    drop(browser);
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("recorded shortcut restart", || window_with_title("New tab"));
+    let count = read_profile(directory.path()).unwrap().windows[0]
+        .tabs
+        .len();
+    xdotool(&["windowfocus", &window, "key", "ctrl+shift+y"]);
+    wait_for("restored binding creates a real native tab", || {
+        (read_profile(directory.path())?.windows[0].tabs.len() == count + 1).then_some(())
+    });
+    xdotool(&["key", "ctrl+q"]);
+    assert!(
+        wait_for("shortcut restart shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
 }

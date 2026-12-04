@@ -50,6 +50,9 @@ wrap_display_handler! {
                 return;
             }
             let url = url.to_string();
+            if std::env::var_os("SCB_E2E_FIND").is_some() && scterra::tab_tools::shortcuts::recording_address(&url) {
+                eprintln!("SCB_SHORTCUT recording ready");
+            }
             {
                 let mut state = window.borrow_mut();
                 let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == self.tab) else { return };

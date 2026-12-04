@@ -775,3 +775,57 @@ impl RecentCycle {
         self.order.clear();
     }
 }
+
+/// Edit one definition from the trusted Settings page. `None` restores its
+/// defaults; an empty list disables it. Imports retain their original broader
+/// validation policy, while interactive edits explain conflicts rather than
+/// silently stealing a binding from another action.
+pub fn edit_override(
+    overrides: &mut ShortcutOverrides,
+    id: &str,
+    keys: Option<Vec<String>>,
+) -> Result<bool, String> {
+    if !SHORTCUTS.iter().any(|definition| definition.id == id) {
+        return Err("Unknown shortcut.".into());
+    }
+    let Some(keys) = keys else {
+        return Ok(overrides.remove(id).is_some());
+    };
+    if keys.len() > MAX_KEYS_PER_SHORTCUT || keys.iter().any(|key| !is_usable_combo(key)) {
+        return Err("Use Ctrl, Alt or a function key with this shortcut.".into());
+    }
+    for key in &keys {
+        if is_fixed_combo(key) {
+            return Err("This key is reserved for a tab or workspace position.".into());
+        }
+        if let Some(other) = shortcut_using(key, overrides, Some(id)) {
+            let label = SHORTCUTS
+                .iter()
+                .find(|definition| definition.id == other)
+                .unwrap()
+                .label;
+            return Err(format!(
+                "Already used by {label}. Change or disable that shortcut first."
+            ));
+        }
+    }
+    if overrides.get(id) == Some(&keys) {
+        return Ok(false);
+    }
+    overrides.insert(id.into(), keys);
+    Ok(true)
+}
+
+/// Only the browser-owned settings document can suspend native accelerators.
+/// Recording lives in a same-document URL marker, never in profile state.
+pub fn recording_address(address: &str) -> bool {
+    url::Url::parse(address).is_ok_and(|url| {
+        url.scheme() == "sc"
+            && url.host_str() == Some("settings")
+            && url.path() == "/"
+            && url
+                .fragment()
+                .and_then(|fragment| fragment.strip_prefix("keyboard/record/"))
+                .is_some_and(|id| SHORTCUTS.iter().any(|definition| definition.id == id))
+    })
+}

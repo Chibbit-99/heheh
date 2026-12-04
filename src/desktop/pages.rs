@@ -283,15 +283,22 @@ fn settings_page(url: &Url, data: &Data, private: bool) -> String {
         "startup-listed" => Some(ALREADY_LISTED),
         _ => None,
     };
-    render(&SettingsView {
-        settings: &data.settings,
-        imports: (!private).then(|| super::bookmark_actions::import_sources(url)),
-        cleared: parameter(url, "cleared") == "1",
-        version: env!("CARGO_PKG_VERSION"),
-        engine: ENGINE,
-        home_draft: (parameter(url, "problem") == "home-page").then_some(draft.as_str()),
-        startup_problem: startup_problem.map(|problem| (problem, draft.as_str())),
-    })
+    let error = parameter(url, "shortcut-error");
+    let warning = if error.is_empty() {
+        String::new()
+    } else {
+        format!("<p role=\"alert\">{}</p>", escape(&error))
+    };
+    warning
+        + &render(&SettingsView {
+            settings: &data.settings,
+            imports: (!private).then(|| super::bookmark_actions::import_sources(url)),
+            cleared: parameter(url, "cleared") == "1",
+            version: env!("CARGO_PKG_VERSION"),
+            engine: ENGINE,
+            home_draft: (parameter(url, "problem") == "home-page").then_some(draft.as_str()),
+            startup_problem: startup_problem.map(|problem| (problem, draft.as_str())),
+        })
 }
 
 const SHELL_CSS: &str = "html, body { height: 100%; margin: 0; }

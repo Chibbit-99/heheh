@@ -29,6 +29,9 @@ jobs:
           ref: ${{ github.event.pull_request.head.ref || github.ref }}
           persist-credentials: true
 
+      - name: Test browser shortcut recorder
+        run: node --test tests/shortcut_recorder.mjs
+
       - name: Install stable Rust
         uses: dtolnay/rust-toolchain@stable
         with:

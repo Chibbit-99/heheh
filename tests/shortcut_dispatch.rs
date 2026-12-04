@@ -60,3 +60,52 @@ fn recent_cycle_stays_frozen_until_release_and_tolerates_closed_tabs() {
     assert_eq!(cycle.step(&[2, 1], 2, 1), Some(1));
     assert_eq!(cycle.step(&[], 1, 1), None);
 }
+
+#[test]
+fn interactive_edits_are_atomic_and_distinguish_disable_from_reset() {
+    use scterra::tab_tools::shortcuts::edit_override;
+    let mut overrides = ShortcutOverrides::new();
+    for (id, keys) in [
+        ("unknown", vec!["Ctrl+Y".into()]),
+        ("new-tab", vec!["Y".into()]),
+        ("new-tab", vec!["Ctrl+1".into()]),
+        ("new-tab", vec!["Ctrl+Alt+9".into()]),
+        ("new-tab", vec!["Ctrl+W".into()]),
+        ("new-tab", vec!["Ctrl+Y".into(); 4]),
+    ] {
+        assert!(edit_override(&mut overrides, id, Some(keys)).is_err());
+        assert!(
+            overrides.is_empty(),
+            "refused edits do not partly mutate preferences"
+        );
+    }
+    assert!(edit_override(&mut overrides, "new-tab", Some(vec!["Ctrl+Shift+Y".into()])).unwrap());
+    assert!(!edit_override(&mut overrides, "new-tab", Some(vec!["Ctrl+Shift+Y".into()])).unwrap());
+    assert_eq!(resolve_shortcut("Ctrl+T", &overrides, false, false), None);
+    assert!(edit_override(&mut overrides, "new-tab", Some(vec![])).unwrap());
+    assert_eq!(
+        resolve_shortcut("Ctrl+Shift+Y", &overrides, false, false),
+        None
+    );
+    assert!(edit_override(&mut overrides, "new-tab", None).unwrap());
+    assert_eq!(
+        resolve_shortcut("Ctrl+T", &overrides, false, false),
+        Some(ShortcutMatch::Action("new-tab"))
+    );
+}
+
+#[test]
+fn only_trusted_settings_recording_documents_suppress_native_accelerators() {
+    use scterra::tab_tools::shortcuts::recording_address;
+    assert!(recording_address("sc://settings/#keyboard/record/new-tab"));
+    for address in [
+        "https://settings/#keyboard/record/new-tab",
+        "sc://reports/#keyboard/record/new-tab",
+        "sc://settings/change#keyboard/record/new-tab",
+        "sc://settings/#keyboard/record/unknown",
+        "sc://settings/#keyboard",
+        "https://example.test/sc://settings/#keyboard/record/new-tab",
+    ] {
+        assert!(!recording_address(address), "{address}");
+    }
+}

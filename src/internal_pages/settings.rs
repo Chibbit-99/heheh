@@ -757,6 +757,54 @@ fn import_rows(around: &str, sources: &[ImportSource]) -> String {
 }
 
 /// One page of Settings' sections, or `None` while it has nothing in the Rust build yet.
+/// Native accelerators are suspended only while this trusted recorder is focused.
+fn keyboard_shortcuts(settings: &Settings) -> String {
+    use crate::tab_tools::shortcuts::{SHORTCUT_GROUPS, SHORTCUTS, keys_for};
+    let mut output = String::new();
+    for group in SHORTCUT_GROUPS {
+        let mut rows = String::new();
+        for definition in SHORTCUTS
+            .iter()
+            .filter(|definition| definition.group == group)
+        {
+            let id = definition.id;
+            let keys = keys_for(definition, &settings.shortcut_overrides).join(", ");
+            let control = format!(
+                r#"<form action="{CHANGE}" method="get" class="flex items-center gap-1"><input type="hidden" name="shortcut" value="{id}"><input type="hidden" name="operation" value="set"><input readonly name="value" data-shortcut-record="{id}" data-current="{keys}" aria-label="Record {label}" {accesskey} placeholder="Disabled" value="{keys}" class="{input}"><button type="submit" disabled data-shortcut-save class="{button}">Save</button><a href="{disable}" class="{button}">Disable</a><a href="{reset}" class="{button}">Reset</a><span role="status" data-shortcut-status class="text-xs text-text-muted"></span></form>"#,
+                keys = escape(&keys),
+                label = escape(definition.label),
+                accesskey = if id == "new-tab" {
+                    "accesskey=\"n\""
+                } else {
+                    ""
+                },
+                input = input_class("w-40"),
+                button = button_class(Variant::Ghost, Size::Sm, ""),
+                disable = escape(&change_url(&[("shortcut", id), ("operation", "disable")])),
+                reset = escape(&change_url(&[("shortcut", id), ("operation", "reset")])),
+            );
+            let mut item = row(
+                group,
+                definition.label,
+                "",
+                "keyboard shortcuts record binding",
+                None,
+                &control,
+            );
+            if settings.shortcut_overrides.contains_key(id) {
+                item = item.replacen(
+                    "data-setting data-setting-label",
+                    "data-setting data-changed data-setting-label",
+                    1,
+                );
+            }
+            rows.push_str(&item);
+        }
+        output.push_str(&section(group, "", &rows));
+    }
+    output
+}
+
 fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
     let (id, title) = group;
     Some(match id {
@@ -845,6 +893,7 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                 ),
             )
         }
+        "keyboard" => keyboard_shortcuts(view.settings),
         "about" => {
             let around = format!("{title} scTerra");
             section(
@@ -943,6 +992,28 @@ pub fn render(view: &SettingsView) -> String {
         first_title = escape(first_title),
         first_description = escape(first_description),
     )
+}
+
+#[cfg(test)]
+mod keyboard_tests {
+    use super::*;
+    #[test]
+    fn keyboard_page_renders_actual_definitions_and_escaped_recorders() {
+        let mut settings = Settings::default();
+        settings
+            .shortcut_overrides
+            .insert("new-tab".into(), vec!["Ctrl+Shift+Y".into()]);
+        let html = keyboard_shortcuts(&settings);
+        assert!(html.contains("data-shortcut-record=\"new-tab\""));
+        assert!(html.contains("value=\"Ctrl+Shift+Y\""));
+        assert!(html.contains("operation=disable"));
+        assert!(html.contains("operation=reset"));
+        assert_eq!(
+            html.matches("data-shortcut-record=").count(),
+            crate::tab_tools::shortcuts::SHORTCUTS.len()
+        );
+        assert!(html.contains("data-setting data-changed data-setting-label=\"New tab\""));
+    }
 }
 
 #[cfg(test)]

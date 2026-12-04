@@ -622,6 +622,10 @@ wrap_window_delegate! {
         }
 
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
+            if state(self.id).is_some_and(|window| shortcut_actions::recording(&window)) {
+                if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SHORTCUT recording suppressed action"); }
+                return 0;
+            }
             let command = state(self.id).and_then(|window| window.borrow().shortcut_actions.get(index.saturating_sub(1) as usize).cloned());
             if let Some(command) = command { enqueue(self.id, command); return 1; }
             0
@@ -1867,7 +1871,29 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     let refused = |problem: &str, draft: &str| {
         pages::make_url(settings::PAGE, &[("problem", problem), ("draft", draft)]) + "#browsing"
     };
-    let (changed, back) = if key == "home-page" {
+    let shortcut = pages::parameter(route, "shortcut");
+    let (changed, back) = if !shortcut.is_empty() {
+        let keys = match pages::parameter(route, "operation").as_str() {
+            "reset" => None,
+            "disable" => Some(Vec::new()),
+            "set" => Some(vec![pages::parameter(route, "value")]),
+            _ => {
+                drop(locked);
+                return;
+            }
+        };
+        match scterra::tab_tools::shortcuts::edit_override(
+            &mut values.shortcut_overrides,
+            &shortcut,
+            keys,
+        ) {
+            Ok(changed) => (changed, format!("{}#keyboard", settings::PAGE)),
+            Err(problem) => (
+                false,
+                pages::make_url(settings::PAGE, &[("shortcut-error", &problem)]) + "#keyboard",
+            ),
+        }
+    } else if key == "home-page" {
         let typed = pages::parameter(route, "value");
         if settings::set(values, &key, &typed) {
             (true, browsing)
