@@ -1036,7 +1036,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
         let visits = visit_count(profile.path(), &reader_url)?;
         (reader_loads.load(Ordering::Relaxed) >= 1
             && reader_http_img_hits.load(Ordering::Relaxed) >= 1)
-        .then_some(visits)
+            .then_some(visits)
     });
     let img_hits_before_reader = reader_http_img_hits.load(Ordering::Relaxed);
 
@@ -1054,9 +1054,10 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
 
     xdotool(&["key", "F9"]);
     expect_title(&window, "Disposable reader source 2");
-    let visits_after_return = wait_for("F9 returns from sc://reader/ to disposable fixture", || {
-        visit_count(profile.path(), &reader_url).filter(|&count| count > visits_before_reader)
-    });
+    let visits_after_return =
+        wait_for("F9 returns from sc://reader/ to disposable fixture", || {
+            visit_count(profile.path(), &reader_url).filter(|&count| count > visits_before_reader)
+        });
 
     xdotool(&["key", "F9"]);
     expect_title(&window, "Disposable reader article");
