@@ -3,7 +3,9 @@
 use jiff::{Timestamp, tz::TimeZone};
 use scterra::{
     reading_list::{ReadingItem, is_half_read, minutes_left, pick_for_minutes},
-    web_ui::{Size, Variant, button_class, cx, empty_state, escape, icon, icon_button},
+    web_ui::{
+        REFRESH_ON_SHOW, Size, Variant, button_class, cx, empty_state, escape, icon, icon_button,
+    },
 };
 use std::fmt::Write;
 use url::Url;
@@ -364,16 +366,21 @@ pub fn render(
     minutes: u8,
     zone: &TimeZone,
 ) -> String {
+    // Pages are added from other tabs, so it looks again when the page comes back into view.
     if items.is_empty() {
-        return empty_state(
-            "book-marked",
-            "Nothing saved yet",
-            "Right-click a page and pick Add to reading list.",
-            false,
+        return format!(
+            "{REFRESH_ON_SHOW}{}",
+            empty_state(
+                "book-marked",
+                "Nothing saved yet",
+                "Right-click a page and pick Add to reading list.",
+                false,
+            )
         );
     }
     let unread = items.iter().filter(|item| item.read_at.is_none()).count();
-    let mut out = String::from(
+    let mut out = String::from(REFRESH_ON_SHOW);
+    out.push_str(
         r#"<div class="flex items-center gap-1.5 text-xs"><div role="group" aria-label="Show" class="flex gap-0.5 rounded-md border border-border bg-surface p-[3px]">"#,
     );
     for (choice, label, count) in [
