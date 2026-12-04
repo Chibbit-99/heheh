@@ -829,3 +829,264 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
     assert!(exit.success());
 }
+
+fn active_tab_url(directory: &Path) -> Option<String> {
+    let data = read_profile(directory)?;
+    let session = data.windows.first()?;
+    session.tabs.get(session.active).map(|tab| tab.url.clone())
+}
+
+fn visit_count(directory: &Path, url: &str) -> Option<u32> {
+    read_profile(directory)?
+        .history
+        .iter()
+        .find(|visit| visit.url == url)
+        .map(|visit| visit.count)
+}
+
+#[test]
+#[ignore = "launches real X11 CEF windows with disposable Reader Mode and file preview fixtures"]
+fn reader_mode_and_file_preview_disposable_fixtures() {
+    let fixture_dir = tempfile::tempdir().expect("disposable fixture directory");
+    let local_doc = fixture_dir.path().join("disposable-note.html");
+    std::fs::write(
+        &local_doc,
+        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Disposable local file</title></head><body><p>Local HTML fixture</p></body></html>",
+    )
+    .expect("write disposable local HTML file");
+
+    let local_profile = tempfile::tempdir().expect("local HTML profile");
+    let mut local_browser = launch(local_profile.path(), local_doc.to_str());
+    let local_window = wait_for("local HTML startup window", || {
+        window_with_title("^Disposable local file")
+    });
+    wait_for("local file:// startup tab persisted", || {
+        active_tab_url(local_profile.path())
+            .filter(|url| url.starts_with("file://") && url.ends_with("/disposable-note.html"))
+    });
+    xdotool(&["windowfocus", &local_window, "key", "ctrl+q"]);
+    let exit = wait_for("local HTML browser shutdown", || {
+        local_browser.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+
+    let listener = TcpListener::bind("127.0.0.1:0").expect("bind disposable fixture server");
+    let port = listener.local_addr().expect("fixture server port").port();
+    let reader_loads = Arc::new(AtomicUsize::new(0));
+    let reader_http_img_hits = Arc::new(AtomicUsize::new(0));
+    let reader_script_leaks = Arc::new(AtomicUsize::new(0));
+    let preview_script_runs = Arc::new(AtomicUsize::new(0));
+
+    let mut previews = scterra::page_tools::file_preview::FilePreviews::default();
+    let preview_url = previews
+        .store(
+            "../widget.html",
+            &format!(
+                "<!doctype html><title>Stored preview</title><script>fetch('http://127.0.0.1:{port}/preview-script-ran');</script><h1 id=out>Preview</h1>"
+            ),
+        )
+        .expect("store disposable preview");
+    assert_eq!(preview_url.scheme(), "sc-preview");
+    assert!(preview_url.path().ends_with("/widget.html"));
+
+    let server_reader_loads = Arc::clone(&reader_loads);
+    let server_img_hits = Arc::clone(&reader_http_img_hits);
+    let server_script_leaks = Arc::clone(&reader_script_leaks);
+    let server_preview_runs = Arc::clone(&preview_script_runs);
+    let embedded_preview = preview_url.to_string();
+    thread::spawn(move || {
+        for stream in listener.incoming().flatten() {
+            let reader_loads = Arc::clone(&server_reader_loads);
+            let img_hits = Arc::clone(&server_img_hits);
+            let script_leaks = Arc::clone(&server_script_leaks);
+            let preview_runs = Arc::clone(&server_preview_runs);
+            let embedded_preview = embedded_preview.clone();
+            thread::spawn(move || {
+                let mut stream = stream;
+                let _ = stream.set_read_timeout(Some(Duration::from_secs(2)));
+                let mut buffer = [0_u8; 4096];
+                let Ok(read) = stream.read(&mut buffer) else {
+                    return;
+                };
+                let request = String::from_utf8_lossy(&buffer[..read]);
+                let path = request
+                    .lines()
+                    .next()
+                    .and_then(|line| line.split_whitespace().nth(1))
+                    .unwrap_or("/");
+                let (status, content_type, body) = match path {
+                    "/reader-fixture" => {
+                        let load_number = reader_loads.fetch_add(1, Ordering::Relaxed) + 1;
+                        (
+                            "200 OK",
+                            "text/html; charset=utf-8",
+                            format!(
+                                "<!doctype html><html><head><meta charset=\"utf-8\"><title>Disposable reader source {load_number}</title></head><body>\
+                                 <article><h1>Disposable reader source {load_number}</h1>\
+                                 <p>First disposable article paragraph containing enough natural prose for Chromium and readability to treat this loopback document as a genuine long-form article during desktop testing.</p>\
+                                 <p>Second disposable article paragraph verifying that untrusted scripts and plain-HTTP subresources inside extracted markup stay inert under the sc://reader Content Security Policy.</p>\
+                                 <img src=\"http://127.0.0.1:{port}/reader-http-img\" alt=\"probe\">\
+                                 <script>if (location.protocol === 'sc:') {{ document.title = 'Reader script executed'; fetch('http://127.0.0.1:{port}/reader-script-leak'); }}</script>\
+                                 </article></body></html>"
+                            ),
+                        )
+                    }
+                    "/reader-http-img" => {
+                        img_hits.fetch_add(1, Ordering::Relaxed);
+                        ("204 No Content", "image/gif", String::new())
+                    }
+                    "/reader-script-leak" => {
+                        script_leaks.fetch_add(1, Ordering::Relaxed);
+                        ("204 No Content", "text/plain; charset=utf-8", String::new())
+                    }
+                    "/preview-script-ran" => {
+                        preview_runs.fetch_add(1, Ordering::Relaxed);
+                        ("204 No Content", "text/plain; charset=utf-8", String::new())
+                    }
+                    "/js-article" => (
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        "<!doctype html><html><head><meta charset=\"utf-8\"><title>Client shell</title></head><body>\
+                         <article id=\"mount\"></article>\
+                         <script>\
+                         document.getElementById('mount').innerHTML = '<h1>Client rendered article</h1>' +\
+                           '<p>First client-rendered paragraph populated dynamically in the live DOM with enough words for article mode when Readability inspects the rendered document.</p>' +\
+                           '<p>Second client-rendered paragraph confirming the article exists in the live DOM even though initial network HTML was an empty mount container.</p>';\
+                         document.title = 'Client article ready';\
+                         </script></body></html>"
+                            .into(),
+                    ),
+                    "/preview-probe" => (
+                        "200 OK",
+                        "text/html; charset=utf-8",
+                        format!(
+                            "<!doctype html><html><head><meta charset=\"utf-8\"><title>Preview probe loading</title></head><body>\
+                             <iframe id=\"preview\" src=\"{embedded_preview}\"></iframe>\
+                             <script>\
+                             const frame = document.getElementById('preview');\
+                             const finish = () => {{ document.title = 'Preview probe settled'; }};\
+                             frame.addEventListener('load', finish);\
+                             frame.addEventListener('error', finish);\
+                             setTimeout(finish, 250);\
+                             </script></body></html>"
+                        ),
+                    ),
+                    _ => (
+                        "404 Not Found",
+                        "text/plain; charset=utf-8",
+                        "not found".into(),
+                    ),
+                };
+                let response = format!(
+                    "HTTP/1.1 {status}\r\nContent-Type: {content_type}\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+                let _ = stream.write_all(response.as_bytes());
+            });
+        }
+    });
+
+    let profile = tempfile::tempdir().expect("disposable reader/preview profile");
+    let mut browser = launch(profile.path(), Some(preview_url.as_str()));
+    let window = wait_for("browser window after sc-preview CLI arg", || {
+        window_with_title("^New tab")
+    });
+    xdotool(&["windowfocus", &window]);
+    wait_for("sc-preview CLI arg falls back to sc://newtab/", || {
+        active_tab_url(profile.path()).filter(|url| url == "sc://newtab/")
+    });
+
+    let preview_probe_url = format!("http://127.0.0.1:{port}/preview-probe");
+    enter(&preview_probe_url);
+    expect_title(&window, "Preview probe settled");
+    wait_for("preview probe tab loaded", || {
+        visit_count(profile.path(), &preview_probe_url)
+    });
+    enter(preview_url.as_str());
+    thread::sleep(Duration::from_millis(350));
+    expect_title(&window, "Preview probe settled");
+    assert_eq!(
+        active_tab_url(profile.path()).as_deref(),
+        Some(preview_probe_url.as_str())
+    );
+    assert_eq!(
+        preview_script_runs.load(Ordering::Relaxed),
+        0,
+        "sc-preview scheme is not yet wired to a CEF handler on desktop"
+    );
+
+    let js_article_url = format!("http://127.0.0.1:{port}/js-article");
+    enter(&js_article_url);
+    expect_title(&window, "Client article ready");
+    let js_visits_before = wait_for("client-rendered article main-frame load recorded", || {
+        visit_count(profile.path(), &js_article_url)
+    });
+    xdotool(&["key", "F9"]);
+    wait_for(
+        "sc://reader/ opened for client-rendered DOM article",
+        || active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id=")),
+    );
+    expect_title(&window, "Client article ready");
+    xdotool(&["key", "F9"]);
+    wait_for(
+        "F9 returns from client-rendered sc://reader/ article",
+        || visit_count(profile.path(), &js_article_url).filter(|&count| count > js_visits_before),
+    );
+
+    let reader_url = format!("http://127.0.0.1:{port}/reader-fixture");
+    enter(&reader_url);
+    expect_title(&window, "Disposable reader source 1");
+    let visits_before_reader = wait_for("reader fixture and http img loaded", || {
+        let visits = visit_count(profile.path(), &reader_url)?;
+        (reader_loads.load(Ordering::Relaxed) >= 1
+            && reader_http_img_hits.load(Ordering::Relaxed) >= 1)
+            .then_some(visits)
+    });
+    let img_hits_before_reader = reader_http_img_hits.load(Ordering::Relaxed);
+
+    xdotool(&["key", "F9"]);
+    wait_for("sc://reader/ opened for disposable fixture", || {
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
+    });
+    expect_title(&window, "Disposable reader source 1");
+    thread::sleep(Duration::from_millis(350));
+    assert_eq!(reader_script_leaks.load(Ordering::Relaxed), 0);
+    assert_eq!(
+        reader_http_img_hits.load(Ordering::Relaxed),
+        img_hits_before_reader
+    );
+
+    xdotool(&["key", "F9"]);
+    expect_title(&window, "Disposable reader source 2");
+    let visits_after_return =
+        wait_for("F9 returns from sc://reader/ to disposable fixture", || {
+            visit_count(profile.path(), &reader_url).filter(|&count| count > visits_before_reader)
+        });
+
+    xdotool(&["key", "F9"]);
+    wait_for("re-entered sc://reader/ before shutdown", || {
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
+    });
+    expect_title(&window, "Disposable reader source 2");
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("reader browser shutdown", || {
+        browser.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+
+    let mut restored = launch(profile.path(), None);
+    let restored_window = wait_for("expired reader window after restart", || {
+        window_with_title("^This article has gone")
+    });
+    xdotool(&["windowfocus", &restored_window]);
+    xdotool(&["key", "F9"]);
+    expect_title(&restored_window, "Disposable reader source 3");
+    wait_for("F9 on expired sc://reader/ restores original URL", || {
+        visit_count(profile.path(), &reader_url).filter(|&count| count > visits_after_return)
+    });
+    xdotool(&["windowfocus", &restored_window, "key", "ctrl+q"]);
+    let exit = wait_for("restored reader browser shutdown", || {
+        restored.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+}
