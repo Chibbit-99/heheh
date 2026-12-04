@@ -122,11 +122,18 @@ pub(super) fn query(window: &BrowserWindow, text: &str, forward: bool, next: boo
         if text.is_empty() {
             host.stop_finding(1);
         } else {
+            // CEF 158 forwards the last flag to Chromium's `find_match`.
+            // Passing false performs a count-only search (ordinal stays zero),
+            // even for a new query. Reset the session explicitly for a new
+            // search, then request an active match for both initial/next calls.
+            if !next {
+                host.stop_finding(1);
+            }
             host.find(
                 Some(&CefString::from(text)),
                 i32::from(forward),
                 i32::from(match_case),
-                i32::from(next),
+                1,
             );
         }
     }
