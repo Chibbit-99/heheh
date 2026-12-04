@@ -78,3 +78,24 @@ fn old_size_only_profiles_still_load_and_invalid_geometry_is_not_restored() {
     assert_eq!(profile.data.windows[1].bounds, None);
     assert_eq!(profile.data.windows[1].split_ratio, Some(0.8));
 }
+
+#[test]
+fn starting_without_tab_restore_keeps_placement_but_not_old_tabs_or_split_selection() {
+    let session = Session {
+        tabs: vec![SavedTab::default(), SavedTab::default()],
+        active: 1,
+        split: Some([0, 1]),
+        bounds: Some(bounds(40, 60, 900, 700)),
+        size: Some([900, 700]),
+        maximized: true,
+        split_ratio: Some(0.7),
+    };
+    let fresh = session.window_only();
+    assert!(fresh.tabs.is_empty());
+    assert_eq!(fresh.active, 0);
+    assert_eq!(fresh.split, None);
+    assert_eq!(fresh.bounds, session.bounds);
+    assert_eq!(fresh.size, session.size);
+    assert_eq!(fresh.maximized, session.maximized);
+    assert_eq!(fresh.split_ratio, session.split_ratio);
+}

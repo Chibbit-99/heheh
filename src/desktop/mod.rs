@@ -344,9 +344,10 @@ wrap_browser_process_handler! {
                         Vec::new()
                     }
                 });
+                let placement = profile.lock().ok().and_then(|profile| profile.data.windows.first().map(Session::window_only)).unwrap_or_default();
                 sessions.push(Session {
                     tabs: startup_pages.into_iter().map(|url| SavedTab { url, ..SavedTab::default() }).collect(),
-                    ..Session::default()
+                    ..placement
                 });
             }
             if !urls.is_empty() {

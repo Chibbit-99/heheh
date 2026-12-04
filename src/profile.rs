@@ -207,6 +207,19 @@ pub struct Session {
     pub split_ratio: Option<f64>,
 }
 
+impl Session {
+    /// Window placement is independent of whether open tabs are restored.
+    pub fn window_only(&self) -> Self {
+        Self {
+            size: self.size,
+            bounds: self.bounds,
+            maximized: self.maximized,
+            split_ratio: self.split_ratio,
+            ..Self::default()
+        }
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Workspace {
     pub id: u64,

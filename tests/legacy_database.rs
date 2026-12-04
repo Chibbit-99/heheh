@@ -198,3 +198,125 @@ fn failed_import_does_not_write_an_empty_profile_over_existing_data() {
     assert!(!directory.path().join("profile.json").exists());
     assert_eq!(std::fs::read(path).unwrap(), b"not a sqlite database");
 }
+
+#[test]
+fn imports_supported_settings_sessions_and_window_placement_without_dropping_raw_state() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = database::open_database(&directory.path().join("browser.db")).unwrap();
+    let settings = serde_json::json!({
+        "theme":"dark", "tabLayout":"horizontal", "addressAutofill":false,
+        "startup":"pages", "startupPages":["https://start.test/", "javascript:bad"],
+        "homePage":"https://home.test/", "searchEngine":"duckduckgo",
+        "crashReports":false, "usageStats":false,
+        "sidebarSites":[{"url":"https://side.test/","title":"Saved side site"}],
+        "siteCss":{"example.test":"p { color: red; }"},
+        "hiddenElements":{"example.test":[".ad"]},
+        "futurePreference":{"keep":"without interpreting"}
+    });
+    db.execute(
+        "INSERT INTO kv VALUES ('settings',?)",
+        [settings.to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO kv VALUES ('settings:vertical-default-applied','true')",
+        [],
+    )
+    .unwrap();
+    let session = serde_json::json!({
+        "tabs":[
+            {"url":"https://one.test/","title":"One","entries":[],"entryIndex":0,"pinned":true},
+            {"url":"https://two.test/","title":"Two","entries":[],"entryIndex":0}
+        ], "activeIndex":1, "split":[0,1], "splitRatio":0.7,
+        "bounds":{"x":40,"y":60,"width":900,"height":700}
+    });
+    db.execute("INSERT INTO kv VALUES ('session',?)", [session.to_string()])
+        .unwrap();
+    db.execute(
+        "INSERT INTO kv VALUES ('session:extra-windows',?)",
+        [serde_json::json!([session, {"tabs":"corrupt"}]).to_string()],
+    )
+    .unwrap();
+    db.execute(
+        "INSERT INTO kv VALUES ('window','{\"maximized\":true}')",
+        [],
+    )
+    .unwrap();
+    drop(db);
+    let profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(
+        profile.data.settings.theme,
+        scterra::native_theme::Theme::Dark
+    );
+    assert!(!profile.data.settings.vertical_tabs);
+    assert!(!profile.data.settings.address_autofill);
+    assert!(!profile.data.settings.restore_session);
+    assert!(profile.data.settings.open_startup_pages);
+    assert_eq!(profile.data.settings.startup_pages, ["https://start.test/"]);
+    assert_eq!(profile.data.settings.home_page, "https://home.test/");
+    assert_eq!(
+        profile.data.settings.search_template,
+        "https://duckduckgo.com/?q=%s"
+    );
+    assert_eq!(
+        profile.data.settings.sidebar_sites[0].title,
+        "Saved side site"
+    );
+    assert_eq!(
+        profile.data.settings.site_appearance.css("example.test"),
+        "p { color: red; }"
+    );
+    assert_eq!(
+        profile
+            .data
+            .settings
+            .site_appearance
+            .hidden_count("example.test"),
+        1
+    );
+    assert_eq!(profile.data.windows.len(), 2);
+    assert_eq!(profile.data.windows[0].active, 1);
+    assert_eq!(profile.data.windows[0].split, Some([0, 1]));
+    assert_eq!(profile.data.windows[0].split_ratio, Some(0.7));
+    assert!(profile.data.windows[0].maximized);
+    assert!(profile.data.windows[0].tabs[0].pinned);
+    assert_eq!(profile.data.windows[0].bounds.unwrap().x, 40);
+    assert_eq!(
+        profile.data.library.values.get("settings").unwrap()["futurePreference"],
+        settings["futurePreference"]
+    );
+}
+
+#[test]
+fn legacy_vertical_migration_runs_once_and_invalid_settings_do_not_replace_defaults() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = database::open_database(&directory.path().join("browser.db")).unwrap();
+    db.execute("INSERT INTO kv VALUES ('settings','{\"tabLayout\":\"horizontal\",\"theme\":5,\"usageStats\":\"true\"}')", []).unwrap();
+    drop(db);
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert!(profile.data.settings.vertical_tabs);
+    assert_eq!(
+        profile.data.settings.theme,
+        scterra::native_theme::Theme::System
+    );
+    assert!(!profile.data.settings.usage_stats);
+    assert_eq!(
+        profile
+            .data
+            .library
+            .values
+            .get("settings:vertical-default-applied"),
+        Some(&serde_json::json!(true))
+    );
+    profile.data.settings.vertical_tabs = false;
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    assert!(
+        !Profile::open(directory.path().into())
+            .unwrap()
+            .data
+            .settings
+            .vertical_tabs
+    );
+}

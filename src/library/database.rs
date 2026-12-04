@@ -271,5 +271,186 @@ fn read_data(db: &Connection) -> rusqlite::Result<Data> {
             open_when_done: false,
         });
     }
+    restore_legacy_state(&mut data);
     Ok(data)
+}
+
+/// Map supported browser preferences and window/session state, retaining the
+/// complete original objects in key-value storage for not-yet-ported features.
+fn restore_legacy_state(data: &mut Data) {
+    let raw = data
+        .library
+        .values
+        .get("settings")
+        .cloned()
+        .unwrap_or(Value::Null);
+    let settings = &mut data.settings;
+    for (key, field) in [
+        ("addressAutofill", &mut settings.address_autofill),
+        ("verticalTabsCollapsed", &mut settings.sidebar_collapsed),
+        ("crashReports", &mut settings.crash_reports),
+        ("usageStats", &mut settings.usage_stats),
+        ("cleanLinks", &mut settings.strip_tracking),
+        ("httpsOnly", &mut settings.privacy.https_only),
+        ("globalPrivacyControl", &mut settings.global_privacy_control),
+    ] {
+        if let Some(value) = raw.get(key).and_then(Value::as_bool) {
+            *field = value;
+        }
+    }
+    if let Some(theme) = raw
+        .get("theme")
+        .and_then(|value| serde_json::from_value(value.clone()).ok())
+    {
+        settings.theme = theme;
+    }
+    // Mirror the original one-time vertical-default migration without
+    // overriding a horizontal layout explicitly chosen after it ran.
+    if data
+        .library
+        .values
+        .get("settings:vertical-default-applied")
+        .and_then(Value::as_bool)
+        == Some(true)
+    {
+        match raw.get("tabLayout").and_then(Value::as_str) {
+            Some("horizontal") => settings.vertical_tabs = false,
+            Some("vertical") => settings.vertical_tabs = true,
+            _ => {}
+        }
+    }
+    data.library
+        .values
+        .set("settings:vertical-default-applied", json!(true));
+    match raw.get("startup").and_then(Value::as_str) {
+        Some(mode @ ("restore" | "new-tab" | "pages")) => {
+            settings.restore_session = mode == "restore";
+            settings.open_startup_pages = mode == "pages";
+        }
+        _ => {}
+    }
+    if let Some(pages) = raw.get("startupPages").and_then(Value::as_array) {
+        settings.startup_pages = pages
+            .iter()
+            .filter_map(Value::as_str)
+            .filter(|page| crate::settings::is_web_address(page))
+            .take(crate::settings::MAX_STARTUP_PAGES)
+            .map(str::to_owned)
+            .collect();
+    }
+    if let Some(page) = raw
+        .get("homePage")
+        .and_then(Value::as_str)
+        .filter(|page| page.is_empty() || crate::settings::is_web_address(page))
+    {
+        settings.home_page = page.into();
+    }
+    if let Some(sites) = raw
+        .get("sidebarSites")
+        .filter(|sites| crate::sidebar_sites::is_sidebar_sites(sites))
+        && let Ok(sites) = serde_json::from_value(sites.clone())
+    {
+        settings.sidebar_sites = sites;
+    }
+    if let Some(engine) = raw.get("searchEngine").and_then(Value::as_str)
+        && let Some((_, template)) = crate::navigation::SEARCH_ENGINES
+            .iter()
+            .find(|(name, _)| name.eq_ignore_ascii_case(engine))
+    {
+        settings.search_template = (*template).into();
+    }
+    match raw.get("bookmarksBar").and_then(Value::as_str) {
+        Some("always") => settings.bookmarks_bar = true,
+        Some("new-tab" | "bookmarks-page") => settings.bookmarks_bar = false,
+        _ => {}
+    }
+    if let Some(css) = raw.get("siteCss").and_then(Value::as_object) {
+        for (site, css) in css {
+            if let Some(css) = css.as_str() {
+                settings.site_appearance.save_css(site, css.into());
+            }
+        }
+    }
+    if let Some(hidden) = raw.get("hiddenElements").and_then(Value::as_object) {
+        for (site, selectors) in hidden {
+            if let Some(selectors) = selectors.as_array() {
+                for selector in selectors.iter().filter_map(Value::as_str) {
+                    settings.site_appearance.hide_selector(site, selector);
+                }
+            }
+        }
+    }
+    if let Some(session) = data.library.values.get("session").and_then(legacy_session) {
+        data.windows.push(session);
+    }
+    if let Some(others) = data
+        .library
+        .values
+        .get("session:extra-windows")
+        .and_then(Value::as_array)
+    {
+        data.windows
+            .extend(others.iter().filter_map(legacy_session));
+    }
+    if let Some(window) = data.library.values.get("window") {
+        let bounds = window
+            .get("bounds")
+            .and_then(|value| serde_json::from_value(value.clone()).ok());
+        if data.windows.is_empty() && bounds.is_some() {
+            data.windows.push(crate::profile::Session::default());
+        }
+        if let Some(first) = data.windows.first_mut() {
+            first.bounds = first.bounds.or(bounds);
+            first.maximized = window
+                .get("maximized")
+                .and_then(Value::as_bool)
+                .unwrap_or(false);
+        }
+    }
+}
+
+fn legacy_session(value: &Value) -> Option<crate::profile::Session> {
+    use crate::profile::{SavedTab, Session};
+    let original = value.get("tabs")?.as_array()?;
+    let tabs = original
+        .iter()
+        .filter_map(|tab| {
+            let url = tab.get("url")?.as_str()?;
+            let title = tab.get("title")?.as_str()?;
+            tab.get("entries")?.as_array()?;
+            tab.get("entryIndex")?.as_u64()?;
+            crate::navigation::openable(url).then(|| SavedTab {
+                url: url.into(),
+                title: title.into(),
+                pinned: tab.get("pinned").and_then(Value::as_bool).unwrap_or(false),
+                ..SavedTab::default()
+            })
+        })
+        .collect::<Vec<_>>();
+    if tabs.is_empty() {
+        return None;
+    }
+    let split = (tabs.len() == original.len())
+        .then(|| {
+            value
+                .get("split")
+                .and_then(|value| serde_json::from_value::<[usize; 2]>(value.clone()).ok())
+        })
+        .flatten()
+        .filter(|[a, b]| a != b && *a < tabs.len() && *b < tabs.len());
+    Some(Session {
+        active: value
+            .get("activeIndex")
+            .and_then(Value::as_u64)
+            .and_then(|n| usize::try_from(n).ok())
+            .unwrap_or_default()
+            .min(tabs.len() - 1),
+        tabs,
+        split,
+        split_ratio: value.get("splitRatio").and_then(Value::as_f64),
+        bounds: value
+            .get("bounds")
+            .and_then(|value| serde_json::from_value(value.clone()).ok()),
+        ..Session::default()
+    })
 }
