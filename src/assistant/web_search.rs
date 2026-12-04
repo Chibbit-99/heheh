@@ -32,8 +32,9 @@ fn compact_whitespace(text: &str) -> String {
         .join(" ")
 }
 
-// URLSearchParams converts an isolated surrogate produced by JS slice() to U+FFFD.
-fn form_query_prefix(text: &str, units: usize) -> String {
+// Rust strings cannot contain JS's lone surrogate. Preserve the sliced UTF-16
+// length at this UTF-8 boundary by representing a split pair as U+FFFD.
+fn utf16_prefix_lossy(text: &str, units: usize) -> String {
     let prefix = prefix_units(text, units);
     let used = prefix.encode_utf16().count();
     let split_pair = text[prefix.len()..]
@@ -322,7 +323,7 @@ impl WebSearch {
         recency: Option<Recency>,
     ) -> Result<Vec<SearchResult>, reqwest::Error> {
         let compact = compact_whitespace(query);
-        let query = form_query_prefix(&compact, 300);
+        let query = utf16_prefix_lossy(&compact, 300);
         if query.is_empty() {
             return Ok(Vec::new());
         }
@@ -405,7 +406,7 @@ impl WebSearch {
             }
         }
         let body = String::from_utf8_lossy(&bytes);
-        let (title, text) = html_to_text(prefix_units(&body, MAX_PAGE_UNITS));
+        let (title, text) = html_to_text(&utf16_prefix_lossy(&body, MAX_PAGE_UNITS));
         if text.encode_utf16().count() < 200 {
             return None;
         }
@@ -416,7 +417,7 @@ impl WebSearch {
                 title
             },
             url: result.url.clone(),
-            text: prefix_units(&text, PAGE_CHARS).into(),
+            text: utf16_prefix_lossy(&text, PAGE_CHARS),
             id: None,
         })
     }
@@ -470,7 +471,7 @@ impl WebSearch {
             utf8_percent_encode(uri_query_prefix(query, 300)?, URI_COMPONENT)
         );
         pages.push(PageContext {
-            title: format!("Web search: {}", prefix_units(query, 80)),
+            title: format!("Web search: {}", utf16_prefix_lossy(query, 80)),
             url: query_url,
             text,
             id: None,
@@ -686,8 +687,8 @@ pub mod cef_web_context {
     use super::{
         PageContext, Recency, SearchResult, URI_COMPONENT,
         cef_transport::{self, FetchOptions, SharedTransport},
-        compact_whitespace, configured_test_endpoint, form_query_prefix, html_to_text,
-        parse_results, prefix_units, uri_query_prefix,
+        compact_whitespace, configured_test_endpoint, html_to_text, parse_results,
+        uri_query_prefix, utf16_prefix_lossy,
     };
     use percent_encoding::utf8_percent_encode;
 
@@ -795,7 +796,7 @@ pub mod cef_web_context {
         done: SearchCompletion,
     ) {
         let compact = compact_whitespace(&query);
-        let query = form_query_prefix(&compact, 300);
+        let query = utf16_prefix_lossy(&compact, 300);
         if query.is_empty() {
             done(Ok(Vec::new()));
             return;
@@ -998,7 +999,8 @@ pub mod cef_web_context {
                     {
                         return None;
                     }
-                    let (title, text) = html_to_text(prefix_units(&response.body, 1_500_000));
+                    let (title, text) =
+                        html_to_text(&utf16_prefix_lossy(&response.body, 1_500_000));
                     if text.encode_utf16().count() < 200 {
                         return None;
                     }
@@ -1009,7 +1011,7 @@ pub mod cef_web_context {
                             title
                         },
                         url: result.url,
-                        text: prefix_units(&text, 9_000).into(),
+                        text: utf16_prefix_lossy(&text, 9_000),
                         id: None,
                     })
                 });
@@ -1053,7 +1055,7 @@ pub mod cef_web_context {
                     .collect::<Vec<_>>()
                     .join("\n\n");
                 pages.push(PageContext {
-                    title: format!("Web search: {}", prefix_units(&operation.query, 80)),
+                    title: format!("Web search: {}", utf16_prefix_lossy(&operation.query, 80)),
                     url: format!(
                         "https://duckduckgo.com/?q={}",
                         utf8_percent_encode(

@@ -180,6 +180,16 @@ async fn searches_reads_and_filters_with_local_fixtures() {
         punctuated[0].url,
         "https://duckduckgo.com/?q=a%20!~*'()%20%2B"
     );
+    let title_boundary = format!("{}🦀tail", "q".repeat(79));
+    let title_pages = search
+        .web_context(&title_boundary, |_| false, None, 0, &[])
+        .await
+        .unwrap();
+    assert_eq!(
+        title_pages[0].title,
+        format!("Web search: {}�", "q".repeat(79))
+    );
+    assert!(title_pages[0].url.contains("%F0%9F%A6%80"));
     search
         .search("\u{feff}a\u{feff}b\u{85}c", None)
         .await
@@ -193,11 +203,85 @@ async fn searches_reads_and_filters_with_local_fixtures() {
         queries.lock().unwrap().last().unwrap().0,
         format!("{}\u{fffd}", "a".repeat(299))
     );
+    for (before, expected) in [(298, "🦀"), (299, "�"), (300, "a")] {
+        search
+            .search(&format!("{}🦀tail", "a".repeat(before)), None)
+            .await
+            .unwrap();
+        let query = queries.lock().unwrap().last().unwrap().0.clone();
+        assert_eq!(query.encode_utf16().count(), 300);
+        assert!(query.ends_with(expected));
+    }
     let split = format!("{}🦀", "a".repeat(299));
     let error = search
         .web_context(&split, |_| false, None, 0, &[])
         .await
         .unwrap_err();
     assert_eq!(error.to_string(), "URI malformed");
+    server.abort();
+}
+
+#[tokio::test]
+async fn utf16_page_boundaries_keep_complete_pairs_and_represent_split_pairs() {
+    use axum::{
+        Router,
+        body::Body,
+        extract::Path,
+        http::{Response, header},
+        routing::get,
+    };
+    use scterra::assistant::web_search::{SearchResult, WebSearch};
+
+    async fn page(Path(kind): Path<String>) -> Response<Body> {
+        let html = if kind == "body-cap" {
+            let front = "<body><script>";
+            let tail = "</script><p>";
+            let readable = "b".repeat(210);
+            let filler = "x".repeat(1_499_999 - front.len() - tail.len() - readable.len());
+            format!("{front}{filler}{tail}{readable}🦀after</p></body>")
+        } else {
+            let count: usize = kind.parse().unwrap();
+            format!("<body><p>{}🦀tail</p></body>", "a".repeat(count))
+        };
+        // Match a chunked page without Content-Length so the source's body cap is exercised.
+        let stream = futures_util::stream::once(async move { Ok::<_, std::io::Error>(html) });
+        Response::builder()
+            .header(header::CONTENT_TYPE, "text/html")
+            .body(Body::from_stream(stream))
+            .unwrap()
+    }
+    let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let base = format!("http://{}", listener.local_addr().unwrap());
+    let server = tokio::spawn(async move {
+        axum::serve(listener, Router::new().route("/{kind}", get(page)))
+            .await
+            .unwrap()
+    });
+    let client = WebSearch::new(reqwest::Client::new(), None);
+    for (kind, expected_end) in [("8998", "🦀"), ("8999", "�"), ("9000", "a")] {
+        let page = client
+            .read_result(&SearchResult {
+                title: "fallback".into(),
+                url: format!("{base}/{kind}"),
+                snippet: String::new(),
+            })
+            .await
+            .unwrap();
+        assert_eq!(page.text.encode_utf16().count(), 9000);
+        assert!(
+            page.text.ends_with(expected_end),
+            "{kind}: {:?}",
+            &page.text[page.text.len() - 12..]
+        );
+    }
+    let page = client
+        .read_result(&SearchResult {
+            title: "fallback".into(),
+            url: format!("{base}/body-cap"),
+            snippet: String::new(),
+        })
+        .await
+        .unwrap();
+    assert_eq!(page.text, format!("{}�", "b".repeat(210)));
     server.abort();
 }
