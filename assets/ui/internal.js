@@ -431,6 +431,14 @@
         if (!busy && document.visibilityState === 'visible') go(location.href, true)
       }, Number(poll.dataset.poll))
     }
+    // A page whose content changes in the background looks again when its tab comes back into
+    // view, as the original pages listening for visibilitychange.
+    if (document.querySelector('[data-refresh-on-show]')) {
+      document.addEventListener('visibilitychange', () => {
+        const busy = document.activeElement?.matches?.('input, textarea, select') || document.querySelector('[data-asking]')
+        if (!busy && document.visibilityState === 'visible') go(location.href, true)
+      })
+    }
     const first = document.querySelector('[data-autofocus]')
     if (first) {
       first.focus()

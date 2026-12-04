@@ -417,6 +417,13 @@ fn archive_idle(window: &BrowserWindow) {
                 pinned: tab.saved.pinned,
                 active: tab.id == state.active,
                 in_split: state.split.is_some_and(|pair| pair.contains(&tab.id)),
+                audible: tab.audible.audible(),
+                dev_tools: tab
+                    .view
+                    .as_ref()
+                    .and_then(|view| view.browser())
+                    .and_then(|browser| browser.host())
+                    .is_some_and(|host| host.has_dev_tools() != 0),
                 last_active_at: tab.last_active_at,
             })
             .collect();

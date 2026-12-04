@@ -1,4 +1,5 @@
 mod assistant_actions;
+mod audible;
 mod bookmark_actions;
 mod chrome;
 mod clear_data;
@@ -139,6 +140,8 @@ struct Tab {
     loading: bool,
     failed: bool,
     last_active_at: i64,
+    /// The frames of its page now playing sound.
+    audible: audible::Frames,
 }
 
 struct WindowState {
@@ -418,6 +421,7 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
         loading: false,
         failed: false,
         last_active_at: scterra::profile::now_ms() as i64,
+        audible: audible::Frames::default(),
     }
 }
 
