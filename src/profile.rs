@@ -711,16 +711,28 @@ impl Data {
         true
     }
 
-    /// Forget finished records in the selected start-time range, not files.
-    pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
+    fn hydrate_download_repository(&mut self) {
         // Hydrate first, including profiles written before repository mirroring.
         for item in &self.downloads {
             self.library.downloads.save(item.repository_record());
         }
+    }
+
+    /// Forget all finished records, including rows outside the visible 500.
+    /// Never removes the downloaded files.
+    pub fn clear_finished_downloads(&mut self) -> usize {
+        self.hydrate_download_repository();
+        self.downloads.retain(|item| item.status.active());
+        self.library.downloads.clear_finished()
+    }
+
+    /// Original date-range semantics operate on the newest 500 records.
+    pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
+        self.hydrate_download_repository();
+        let ids = self.library.downloads.finished_ids_since(since);
         self.downloads
-            .retain(|item| item.status.active() || item.started_at() < since);
-        // Repository-only records from older/imported profiles count too, so
-        // callers persist the mutation even with no native numeric record.
+            .retain(|item| !ids.contains(&item.repository_record().id));
+        // Repository-only records count too, so callers persist their removal.
         self.library.downloads.clear_finished_since(since)
     }
 

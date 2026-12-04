@@ -1865,3 +1865,49 @@ fn native_snooze_wakes_overdue_tabs_on_startup_and_site_tabs_after_restart() {
     xdotool(&["key", "ctrl+q"]);
     assert!(wait_for("snooze fixture shutdown", || browser.0.try_wait().unwrap()).success());
 }
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_screenshot_shortcut_cancels_or_saves_a_rendered_png() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let output = directory.path().join("rendered-page.png");
+    let (mut browser, events) = launch_find(
+        directory.path(),
+        &format!("http://127.0.0.1:{port}/article"),
+    );
+    let window = wait_for("screenshot source", || {
+        window_with_title("Reader smoke article")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+shift+s"]);
+    let dialog = wait_for("screenshot cancel chooser", || {
+        window_with_title("Save screenshot")
+    });
+    xdotool(&["windowfocus", &dialog, "key", "Escape"]);
+    wait_for("screenshot chooser dismissed", || {
+        window_with_title("Save screenshot").is_none().then_some(())
+    });
+    assert!(!output.exists());
+    xdotool(&["windowfocus", &window, "key", "ctrl+shift+s"]);
+    let dialog = wait_for("screenshot save chooser", || {
+        window_with_title("Save screenshot")
+    });
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l", "ctrl+a"]);
+    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
+    xdotool(&["key", "Return", "alt+s"]);
+    find_trace(&events, "SCB_SAVE result success=1");
+    find_trace(&events, "SCB_SAVE write success=true");
+    let png = std::fs::read(output).unwrap();
+    assert!(png.starts_with(b"\x89PNG\r\n\x1a\n"));
+    assert_eq!(&png[12..16], b"IHDR");
+    let width = u32::from_be_bytes(png[16..20].try_into().unwrap());
+    let height = u32::from_be_bytes(png[20..24].try_into().unwrap());
+    assert!(
+        width > 100 && height > 100,
+        "nonempty native viewport: {width}x{height}"
+    );
+    assert!(png.len() > 1000, "rendered PNG, not a placeholder");
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("screenshot shutdown", || browser.0.try_wait().unwrap()).success());
+}

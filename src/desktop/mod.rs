@@ -142,6 +142,7 @@ enum Command {
     OpenFile,
     SaveHtml,
     SaveMhtml,
+    Screenshot,
     PickElement,
     PickedElement(TabId, u64, String, String),
     ShareQr,
@@ -296,6 +297,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
     });
     element_picker::shutdown();
     site_styles::shutdown();
+    file_actions::shutdown();
     shutdown();
     Ok(0)
 }
@@ -2389,6 +2391,7 @@ fn dispatch(id: WindowId, command: Command) {
         Command::OpenFile => file_actions::open(&window),
         Command::SaveHtml => file_actions::save_html(&window),
         Command::SaveMhtml => file_actions::save_mhtml(&window),
+        Command::Screenshot => file_actions::screenshot(&window),
         Command::PickElement => element_picker::start(&window),
         Command::PickedElement(tab, epoch, address, selector) => {
             site_appearance::picked(&window, tab, epoch, &address, &selector)
@@ -2445,6 +2448,7 @@ const MENU: &[(&str, Command)] = &[
     ("Settings", Command::Page("sc://settings/")),
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
+    ("Screenshot", Command::Screenshot),
     ("Save page as web archive (MHTML)", Command::SaveMhtml),
     ("Hide part of this page", Command::PickElement),
     ("Reader view", Command::ToggleReader),

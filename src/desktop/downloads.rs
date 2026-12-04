@@ -180,7 +180,7 @@ pub fn action(window: &BrowserWindow, id: u32, action: &str) {
 pub fn clear_finished(window: &BrowserWindow) {
     let profile = window.borrow().profile.clone();
     if let Ok(mut profile) = profile.lock()
-        && profile.data.clear_finished_downloads_since(0) > 0
+        && profile.data.clear_finished_downloads() > 0
     {
         profile.changed();
         flush(&mut profile);

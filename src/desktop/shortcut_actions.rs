@@ -129,6 +129,7 @@ fn command(id: &str) -> Option<Command> {
         "zoom-reset" => Command::Zoom(None),
         "print" => Command::Print,
         "save-page" => Command::SaveHtml,
+        "screenshot" => Command::Screenshot,
         "reader" => Command::ToggleReader,
         "view-source" => Command::ViewSource,
         "devtools" => Command::DevTools,
@@ -218,5 +219,6 @@ mod tests {
         );
         assert_eq!(native_combo("Ctrl+Alt+9"), Some((57, false, true, true)));
         assert_eq!(native_combo("Ctrl+Plus"), Some((107, false, true, false)));
+        assert!(matches!(command("screenshot"), Some(Command::Screenshot)));
     }
 }

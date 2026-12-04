@@ -6,6 +6,7 @@ use std::{
     rc::{Rc, Weak},
 };
 
+use base64::Engine;
 use cef::*;
 use scterra::{navigation::is_web, page_tools::save::page_file_name};
 use url::Url;
@@ -52,6 +53,47 @@ pub fn save_html(window: &BrowserWindow) {
 }
 pub fn save_mhtml(window: &BrowserWindow) {
     choose_save(window, true);
+}
+
+/// Capture the rendered viewport, not HTML source or an unauthenticated re-fetch.
+/// The screenshot is kept only at the path explicitly chosen by the user.
+pub fn screenshot(window: &BrowserWindow) {
+    let page = active_saved(window);
+    if !is_web(&page.url) {
+        return;
+    }
+    let Some(host) = browser(window).and_then(|browser| browser.host()) else {
+        return;
+    };
+    let (id, tab) = {
+        let window = window.borrow();
+        (window.id, window.active)
+    };
+    let filename = format!("{}.png", page_file_name(&page.title, &page.url));
+    let mut filters = CefStringList::new();
+    filters.append("PNG image|.png");
+    host.run_file_dialog(
+        FileDialogMode::SAVE,
+        Some(&CefString::from("Save screenshot")),
+        Some(&CefString::from(filename.as_str())),
+        Some(&mut filters),
+        Some(&mut ScreenshotFile::new(id, tab, page.url)),
+    );
+}
+wrap_run_file_dialog_callback! {
+    struct ScreenshotFile { window: WindowId, tab: TabId, address: String }
+    impl RunFileDialogCallback {
+        fn on_file_dialog_dismissed(&self, paths: Option<&mut CefStringList>) {
+            let (Some(window), Some(path)) = (state(self.window), selected_path(paths)) else { return };
+            if !path.is_absolute() || !path.extension().is_some_and(|extension| extension.eq_ignore_ascii_case("png")) { return; }
+            let view = window.borrow().tabs.iter()
+                .find(|tab| tab.id == self.tab && tab.saved.url == self.address)
+                .and_then(|tab| tab.view.clone());
+            if let Some(browser) = view.and_then(|view| view.browser()) {
+                capture(browser, self.address.clone(), path, true);
+            }
+        }
+    }
 }
 
 fn choose_save(window: &BrowserWindow, mhtml: bool) {
@@ -145,6 +187,7 @@ struct Snapshot {
     path: PathBuf,
     message: i32,
     _registration: Option<Registration>,
+    png: bool,
 }
 type SnapshotOperation = Rc<RefCell<Snapshot>>;
 thread_local! {
@@ -152,6 +195,9 @@ thread_local! {
 }
 
 fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
+    capture(browser, address, path, false);
+}
+fn capture(browser: Browser, address: String, path: PathBuf, png: bool) {
     let id = browser.identifier();
     if SNAPSHOTS.with(|operations| operations.borrow().contains_key(&id)) {
         return;
@@ -163,6 +209,7 @@ fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
         path,
         message: 0,
         _registration: None,
+        png,
     }));
     let Some(registration) = host.add_dev_tools_message_observer(Some(&mut SnapshotObserver::new(
         Rc::downgrade(&operation),
@@ -174,16 +221,23 @@ fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
         operations.borrow_mut().insert(id, operation.clone());
     });
     let Some(mut params) = dictionary_value_create() else {
-        finish_snapshot(id);
+        finish_snapshot(&operation);
         return;
     };
     params.set_string(
         Some(&CefString::from("format")),
-        Some(&CefString::from("mhtml")),
+        Some(&CefString::from(if png { "png" } else { "mhtml" })),
     );
+    if png {
+        params.set_bool(Some(&CefString::from("captureBeyondViewport")), 0);
+    }
     let message = host.execute_dev_tools_method(
         0,
-        Some(&CefString::from("Page.captureSnapshot")),
+        Some(&CefString::from(if png {
+            "Page.captureScreenshot"
+        } else {
+            "Page.captureSnapshot"
+        })),
         Some(&mut params),
     );
     operation.borrow_mut().message = message;
@@ -191,37 +245,68 @@ fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
         eprintln!("SCB_SAVE capture message={message}");
     }
     if message == 0 {
-        finish_snapshot(id);
+        finish_snapshot(&operation);
         return;
     }
     post_delayed_task(
         ThreadId::UI,
-        Some(&mut SnapshotTimeout::new(id, Rc::downgrade(&operation))),
+        Some(&mut SnapshotTimeout::new(Rc::downgrade(&operation))),
         30_000,
     );
 }
 
-fn finish_snapshot(id: i32) {
+fn finish_snapshot(operation: &SnapshotOperation) {
+    let id = {
+        let mut snapshot = operation.borrow_mut();
+        snapshot.message = 0; // Ignore duplicate results or navigation-raced responses.
+        snapshot.browser.identifier()
+    };
     // Releasing an observer from inside its own callback can re-enter CEF.
-    post_task(ThreadId::UI, Some(&mut FinishSnapshot::new(id)));
+    post_task(
+        ThreadId::UI,
+        Some(&mut FinishSnapshot::new(id, Rc::downgrade(operation))),
+    );
+}
+
+pub(super) fn forget(id: i32) {
+    let operation = SNAPSHOTS.with(|operations| operations.borrow().get(&id).cloned());
+    if let Some(operation) = operation {
+        finish_snapshot(&operation);
+    }
 }
 wrap_task! {
-    struct FinishSnapshot { id: i32 }
-    impl Task { fn execute(&self) { SNAPSHOTS.with(|operations| { operations.borrow_mut().remove(&self.id); }); } }
+    struct FinishSnapshot { id: i32, operation: Weak<RefCell<Snapshot>> }
+    impl Task {
+        fn execute(&self) {
+            let Some(operation) = self.operation.upgrade() else { return };
+            let retired = SNAPSHOTS.with(|operations| {
+                let mut operations = operations.borrow_mut();
+                if operations.get(&self.id).is_some_and(|current| Rc::ptr_eq(current, &operation)) {
+                    operations.remove(&self.id)
+                } else { None }
+            });
+            // No map borrow is held if native observer disposal re-enters us.
+            drop(retired);
+        }
+    }
 }
 wrap_task! {
-    struct SnapshotTimeout { id: i32, operation: Weak<RefCell<Snapshot>> }
-    impl Task { fn execute(&self) { if self.operation.upgrade().is_some() { finish_snapshot(self.id); } } }
+    struct SnapshotTimeout { operation: Weak<RefCell<Snapshot>> }
+    impl Task {
+        fn execute(&self) {
+            if let Some(operation) = self.operation.upgrade() { finish_snapshot(&operation); }
+        }
+    }
 }
 wrap_dev_tools_message_observer! {
     struct SnapshotObserver { operation: Weak<RefCell<Snapshot>> }
     impl DevToolsMessageObserver {
         fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, id: i32, success: i32, data: Option<&[u8]>) {
             let Some(operation) = self.operation.upgrade() else { return };
+            if operation.borrow().message != id || id == 0 { return; }
+            finish_snapshot(&operation);
             let operation = operation.borrow();
-            if operation.message != id { return; }
             if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SAVE result success={success} bytes={}", data.map_or(0, |data| data.len())); }
-            finish_snapshot(operation.browser.identifier());
             if success == 0 || operation.browser.is_valid() == 0
                 || operation.browser.main_frame().is_none_or(|frame| CefString::from(&frame.url()).to_string() != operation.address)
             { return; }
@@ -230,19 +315,30 @@ wrap_dev_tools_message_observer! {
             let Ok(value) = serde_json::from_slice::<serde_json::Value>(data) else { return };
             let Some(snapshot) = value.get("data").and_then(serde_json::Value::as_str).filter(|value| !value.is_empty()) else { return };
             let path = operation.path.clone();
-            let snapshot = snapshot.to_owned();
+            let snapshot = if operation.png {
+                let Ok(bytes) = base64::engine::general_purpose::STANDARD.decode(snapshot) else { return };
+                if !bytes.starts_with(b"\x89PNG\r\n\x1a\n") { return; }
+                bytes
+            } else { snapshot.as_bytes().to_vec() };
             std::thread::spawn(move || {
                 let result = (|| -> io::Result<()> {
                     let directory = path.parent().ok_or(io::ErrorKind::InvalidInput)?;
                     let mut output = tempfile::NamedTempFile::new_in(directory)?;
-                    output.write_all(snapshot.as_bytes())?;
+                    output.write_all(&snapshot)?;
                     output.as_file().sync_all()?;
                     output.persist(path)?;
                     Ok(())
                 })();
                 if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SAVE write success={}", result.is_ok()); }
-                if let Err(error) = result { eprintln!("Could not save web archive: {error}"); }
+                if let Err(error) = result { eprintln!("Could not save captured page: {error}"); }
             });
         }
     }
+}
+
+pub(super) fn shutdown() {
+    SNAPSHOTS.with(|operations| {
+        let retired = std::mem::take(&mut *operations.borrow_mut());
+        drop(retired);
+    });
 }

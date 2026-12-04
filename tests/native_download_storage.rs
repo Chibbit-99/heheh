@@ -190,3 +190,32 @@ fn native_downloads_page_shows_newest_five_hundred_without_deleting_older_record
     assert!(html.contains("id=501&amp;action="));
     assert_eq!(downloads.len(), 501);
 }
+
+#[test]
+fn date_range_clear_matches_the_original_visible_bound_but_clear_finished_is_unbounded() {
+    let mut data = Data::default();
+    for id in 1..=502 {
+        data.update_download(download(
+            id,
+            u64::from(id),
+            if id == 502 {
+                DownloadStatus::Paused
+            } else {
+                DownloadStatus::Complete
+            },
+        ));
+    }
+    // The newest 500 includes the active row, and never touches rows 1 and 2.
+    assert_eq!(data.clear_finished_downloads_since(0), 499);
+    assert_eq!(
+        data.downloads
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+        [1, 2, 502]
+    );
+    assert_eq!(data.library.downloads.list().len(), 3);
+    assert_eq!(data.clear_finished_downloads(), 2);
+    assert_eq!(data.downloads[0].id, 502);
+    assert_eq!(data.library.downloads.list()[0].id, "native:502");
+}

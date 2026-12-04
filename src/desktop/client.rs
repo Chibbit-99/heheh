@@ -170,6 +170,7 @@ wrap_life_span_handler! {
             if let Some(browser) = browser {
                 super::element_picker::cancel(browser.identifier());
                 super::site_styles::forget(browser.identifier());
+                super::file_actions::forget(browser.identifier());
                 APP.with(|app| {
                     if let Some(app) = app.borrow_mut().as_mut() {
                         app.browsers.remove(&browser.identifier());
@@ -331,6 +332,7 @@ wrap_load_handler! {
                 if let Some(browser) = browser {
                     super::element_picker::cancel(browser.identifier());
                     super::site_styles::forget(browser.identifier());
+                super::file_actions::forget(browser.identifier());
                 }
             }
         }
