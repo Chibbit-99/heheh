@@ -876,6 +876,13 @@ fn activate_reader_choice(tabs: usize) {
 /// palette and which option pill (`aria-current="true"`) is painted active in each of the four
 /// appearance groups (`Font`, `Size`, `Width`, `Theme`).
 fn inspect_reader_window(window: &str) -> Option<RenderedReaderControls> {
+    inspect_reader_window_with_diagnostics(window, false)
+}
+
+fn inspect_reader_window_with_diagnostics(
+    window: &str,
+    diagnostics: bool,
+) -> Option<RenderedReaderControls> {
     const SCRIPT: &str = r#"
 import ctypes, sys
 x11 = ctypes.CDLL("libX11.so.6")
@@ -922,6 +929,7 @@ x0 = max(0, rx.value)
 y0 = max(0, ry.value)
 w = min(gw.value, sw.value - x0)
 h = min(gh.value, sh.value - y0, 300)
+print(f"geometry={w}x{h} at {x0},{y0}", file=sys.stderr)
 if w < 600 or h < 220:
     sys.exit(1)
 img = x11.XGetImage(dpy, root, x0, y0, w, h, ctypes.c_ulong(-1).value, 2)
@@ -956,6 +964,7 @@ for y in range(150, min(260, h), 6):
         for k, (paper, _, _, _) in PALETTES.items():
             if near(c, paper, 2):
                 counts[k] += 1
+print(f"palette counts={counts}, total={total}", file=sys.stderr)
 pal = max(counts, key=counts.get)
 if total == 0 or counts[pal] * 5 < total * 2:
     x11.XDestroyImage(img)
@@ -968,6 +977,7 @@ pill_ys = [
     y for y in range(44, min(140, h), 2)
     if sum(1 for x in range(242, x_end, 2) if near(rgb(x, y), pill, 2)) >= 18
 ]
+print(f"pill rows={pill_ys}", file=sys.stderr)
 if not pill_ys:
     x11.XDestroyImage(img)
     x11.XCloseDisplay(dpy)
@@ -1002,6 +1012,7 @@ while x < x_end:
 
 x11.XDestroyImage(img)
 x11.XCloseDisplay(dpy)
+print(f"group spans={spans}", file=sys.stderr)
 if len(spans) != 4:
     sys.exit(1)
 
@@ -1020,6 +1031,13 @@ print(",".join(out))
         .args(["-c", SCRIPT, window])
         .output()
         .ok()?;
+    if diagnostics {
+        println!(
+            "::error::Reader pixels: stdout={} stderr={}",
+            String::from_utf8_lossy(&output.stdout).trim().replace('\n', " | "),
+            String::from_utf8_lossy(&output.stderr).trim().replace('\n', " | ")
+        );
+    }
     if !output.status.success() {
         return None;
     }
@@ -1046,6 +1064,9 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
             Ok(result) => result,
             Err(panic) => {
                 println!("::error::Reader smoke timed out: {message}");
+                if let Some(window) = window_with_title("^Disposable reader source") {
+                    inspect_reader_window_with_diagnostics(&window, true);
+                }
                 std::panic::resume_unwind(panic)
             }
         }
