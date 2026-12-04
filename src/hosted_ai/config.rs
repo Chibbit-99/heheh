@@ -33,6 +33,13 @@ impl Default for Config {
 
 impl Config {
     pub fn load(env: impl Fn(&str) -> Option<String>) -> Result<Self, ConfigError> {
+        // The original uses Deno KV when explicitly enabled. Never silently
+        // fall back to per-process counters for a shared-budget deployment.
+        if env("USE_KV").as_deref() == Some("true") {
+            return Err(ConfigError(
+                "USE_KV=true is not supported by the Rust hosted service; shared rate limits are not implemented.".into(),
+            ));
+        }
         fn number<T: std::str::FromStr>(
             value: Option<String>,
             name: &str,

@@ -48,6 +48,17 @@ fn broken() -> Result<ChatEvent, AiError> {
 }
 
 #[test]
+fn shared_limit_configuration_never_silently_uses_local_counters() {
+    let error = Config::load(|name| (name == "USE_KV").then(|| "true".into()))
+        .unwrap_err()
+        .to_string();
+    assert!(error.contains("USE_KV=true"));
+    assert!(error.contains("shared rate limits are not implemented"));
+    assert!(Config::load(|name| (name == "USE_KV").then(|| "false".into())).is_ok());
+    assert!(Config::load(|_| None).is_ok());
+}
+
+#[test]
 fn numbered_routes_and_weighted_order() {
     let routes = load_routes(|name| {
         match name {

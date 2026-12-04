@@ -31,4 +31,4 @@ The Rust service is a separate binary. Configure at least `API_KEY_1` and `MODEL
 cargo run --locked --no-default-features --bin scterra-hosted-ai
 ```
 
-It listens on all interfaces on port 8787 by default (`PORT` changes the port) and exposes `/health`, `/v1/models`, and `/v1/chat/completions`. Treat the provider key as a secret; do not commit it. The listener does not authenticate clients, and its rate and token limits are in-memory and per process. Do not expose it publicly without appropriate access controls, TLS, and shared limits. Deno KV and Cloudflare Worker deployment have not yet been ported.
+It listens on all interfaces on port 8787 by default (`PORT` changes the port) and exposes `/health`, `/v1/models`, and `/v1/chat/completions`. Treat the provider key as a secret; do not commit it. The listener does not authenticate clients, and its rate and token limits are in-memory and per process. Do not expose it publicly without appropriate access controls, TLS, and shared limits. Deno KV and Cloudflare Worker deployment have not yet been ported; the service rejects `USE_KV=true` rather than silently using per-process counters.

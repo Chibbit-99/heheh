@@ -141,8 +141,63 @@ pub fn split_panes(area: PageRect, ratio: f64) -> [SplitPane; 2] {
 }
 
 /// Stored in insertion order so updating a pair makes it the newest entry.
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+/// Serialized as the original `split:pairs` object. Deserialization also accepts
+/// the sequence emitted by earlier Rust versions, so existing profiles migrate.
+#[derive(Clone, Debug, Default)]
 pub struct SplitRatios(VecDeque<(String, f64)>);
+
+impl Serialize for SplitRatios {
+    fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
+        use serde::ser::SerializeMap;
+        let mut map = serializer.serialize_map(Some(self.0.len()))?;
+        for (key, ratio) in &self.0 {
+            map.serialize_entry(key, ratio)?;
+        }
+        map.end()
+    }
+}
+
+impl<'de> Deserialize<'de> for SplitRatios {
+    fn deserialize<D: serde::Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
+        struct RatiosVisitor;
+        impl<'de> serde::de::Visitor<'de> for RatiosVisitor {
+            type Value = SplitRatios;
+
+            fn expecting(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+                f.write_str("a split-pair object or a legacy list of pairs")
+            }
+
+            fn visit_map<M: serde::de::MapAccess<'de>>(
+                self,
+                mut map: M,
+            ) -> Result<Self::Value, M::Error> {
+                let mut entries: VecDeque<(String, f64)> = VecDeque::new();
+                while let Some((key, value)) = map.next_entry::<String, f64>()? {
+                    if let Some((_, old)) =
+                        entries.iter_mut().find(|(existing, _)| *existing == key)
+                    {
+                        *old = value;
+                    } else {
+                        entries.push_back((key, value));
+                    }
+                }
+                Ok(SplitRatios(entries))
+            }
+
+            fn visit_seq<A: serde::de::SeqAccess<'de>>(
+                self,
+                mut seq: A,
+            ) -> Result<Self::Value, A::Error> {
+                let mut entries = VecDeque::new();
+                while let Some(entry) = seq.next_element::<(String, f64)>()? {
+                    entries.push_back(entry);
+                }
+                Ok(SplitRatios(entries))
+            }
+        }
+        deserializer.deserialize_any(RatiosVisitor)
+    }
+}
 
 impl SplitRatios {
     pub fn get(&self, left: &str, right: &str) -> Option<f64> {

@@ -92,6 +92,38 @@ fn split_limits_and_gap_match_the_original() {
 }
 
 #[test]
+fn split_ratios_accept_original_objects_and_migrate_legacy_sequences() {
+    use super::tabs::{SPLIT_PAIRS_KEPT, SplitRatios};
+
+    let original = r#"{"docs.example app.example":0.3,"old.example x.example":0.4}"#;
+    let mut ratios: SplitRatios = serde_json::from_str(original).unwrap();
+    assert_eq!(ratios.get("docs.example", "app.example"), Some(0.3));
+    assert!((ratios.get("app.example", "docs.example").unwrap() - 0.7).abs() < 1e-12);
+    assert_eq!(serde_json::to_string(&ratios).unwrap(), original);
+    ratios.insert("app.example", "docs.example", 0.6);
+    assert_eq!(
+        serde_json::to_string(&ratios).unwrap(),
+        r#"{"old.example x.example":0.4,"app.example docs.example":0.6}"#
+    );
+    for i in 0..80 {
+        ratios.insert(&format!("s{i}.example"), "x.example", 0.4);
+    }
+    let stored = serde_json::to_value(&ratios).unwrap();
+    assert_eq!(stored.as_object().unwrap().len(), SPLIT_PAIRS_KEPT);
+    assert_eq!(ratios.get("s19.example", "x.example"), None);
+    assert_eq!(ratios.get("s20.example", "x.example"), Some(0.4));
+    let legacy = r#"[["a b",0.1],["c d",0.9]]"#;
+    let legacy: SplitRatios = serde_json::from_str(legacy).unwrap();
+    assert_eq!(legacy.get("a", "b"), Some(0.2));
+    assert_eq!(legacy.get("c", "d"), Some(0.8));
+    assert_eq!(
+        serde_json::to_string(&legacy).unwrap(),
+        r#"{"a b":0.1,"c d":0.9}"#
+    );
+    assert!(serde_json::from_str::<SplitRatios>(r#"{"a b":"bad"}"#).is_err());
+}
+
+#[test]
 fn workspace_hours_apply_on_the_days_they_start() {
     let work = WorkspaceSchedule::default();
     assert!(work.covers(&zoned(13, 9, 0)));

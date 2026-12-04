@@ -460,7 +460,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/reader.ts` | **Done** |  | [`src/page_tools/reader.rs`](src/page_tools/reader.rs) | Ports reader style options, validation, defaults, and choice labels. |
 | `packages/shared/src/readingList.ts` | **Done** |  | [`src/reading_list.rs`](src/reading_list.rs) | The shared helpers preserve reading time estimates, selection priority, and safe digest material formatting. |
 | `packages/shared/src/recap.ts` | **Done** |  | [`src/recap.rs`](src/recap.rs) | Ports bounded browsing recap text with local daily and weekly date ranges using the merged upstream implementation. |
-| `packages/shared/src/release0100.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) | Shared scope · Ported per-site content rules, CSP preservation, DRM status and notification hold cases from this mixed release suite. |
+| `packages/shared/src/release0100.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) · [`tests/release0100.rs`](tests/release0100.rs) | Shared scope · Per-site rules, CSP, DRM status, notification hold, site-control geometry and palette cases ported; settings validation/defaults and release-note fixtures remain. Terra Code cases excluded. |
 | `packages/shared/src/release046.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release051.test.ts` | **Pending** |  |  |  |
 | `packages/shared/src/release052.test.ts` | **Pending** |  |  | Shared scope |
@@ -498,7 +498,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/sync.test.ts` | **Done** | Dot (rust-snooze) | [`tests/sync_model.rs`](tests/sync_model.rs) | Original local merge tests only. All original dedicated in-memory sync cases ported and passing. |
 | `packages/shared/src/sync.ts` | **In progress** | Dot (rust-snooze) | [`src/sync_model.rs`](src/sync_model.rs) | Shared scope · In-memory wire data and merge only; no transport, secrets, or platform integrations. Local merge verified; settings allowlist and live sync pending. |
 | `packages/shared/src/tabs.test.ts` | **Done** |  | [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original cleanup, result ordering, query matching, split clamp and gap cases. |
-| `packages/shared/src/tabs.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Native desktop model and persisted split compatibility still pending. |
+| `packages/shared/src/tabs.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/tabs.rs`](src/tab_tools/tabs.rs) · [`src/tab_tools/schedule.rs`](src/tab_tools/schedule.rs) | Shared scope · Tab, tree, workspace and routine models plus cleanup, search, split, playback and Markdown helpers. Split ratios now read the original JSON object and migrate earlier Rust sequences; native persistence and desktop model wiring remain. |
 | `packages/shared/src/totp.test.ts` | **Done** |  | [`src/privacy/totp.rs`](src/privacy/totp.rs) | All eight original test cases are represented by Rust tests, including RFC 4226 truncation, Base32, setup/QR parsing, validation, URI round-trip, countdown, and formatting. |
 | `packages/shared/src/totp.ts` | **Done** |  | [`src/privacy/totp.rs`](src/privacy/totp.rs) | Compared against the original shared implementation; parsing, normalization, otpauth URI generation, structural validation, counters, countdown, Base32, RFC truncation and formatting are covered by Rust tests. |
 | `packages/shared/src/units.ts` | **Done** |  | [`src/units.rs`](src/units.rs) | Original units, aliases, conversions and six-significant-figure output. |
@@ -539,7 +539,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `server/README.md` | **Pending** |  |  |  |
 | `server/deno.json` | **Pending** |  |  |  |
 | `server/deno.lock` | **Pending** |  |  |  |
-| `server/main.ts` | **In progress** | arena.ai agent #6 | [`src/hosted_ai/main.rs`](src/hosted_ai/main.rs) | Provides an executable entry point and HTTP listener with in-memory accounting; Deno KV configuration remains pending. |
+| `server/main.ts` | **In progress** | arena.ai agent #6 | [`src/hosted_ai/main.rs`](src/hosted_ai/main.rs) | Provides an executable entry point and HTTP listener with in-memory accounting; fails closed for `USE_KV=true` because shared Deno KV accounting remains unimplemented. |
 | `server/package-lock.json` | **Pending** |  |  |  |
 | `server/package.json` | **Pending** |  |  |  |
 | `server/src/app.ts` | **Done** |  | [`src/hosted_ai/app.rs`](src/hosted_ai/app.rs) | Serves hosted chat, health, discovery and opt-in diagnostics with bounded bodies and SSE streams. |
