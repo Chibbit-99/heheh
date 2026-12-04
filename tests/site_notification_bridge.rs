@@ -72,3 +72,28 @@ fn shared_inbox_resolves_window_local_tab_collisions_and_detaches_only_the_owner
     assert_eq!(inbox.all().count(), 0);
     assert_eq!(inbox.target(ids[0]), None);
 }
+
+#[test]
+fn evicted_or_cleared_entries_never_activate_reused_sources() {
+    use scterra::privacy::site_notifications::NotificationInbox;
+    let mut inbox = NotificationInbox::default();
+    inbox.record((1, 1), "https://first.test/", "First", "", false, 0);
+    let first_id = inbox.all().next().unwrap().id;
+    for n in 0..150 {
+        inbox.record(
+            (2, n),
+            &format!("https://site-{n}.test/"),
+            "Next",
+            "",
+            false,
+            0,
+        );
+    }
+    assert_eq!(inbox.all().count(), 100);
+    assert_eq!(inbox.target(first_id), None);
+    assert_eq!(inbox.target(inbox.all().next().unwrap().id), Some((2, 149)));
+    inbox.clear();
+    inbox.record((1, 1), "https://first.test/", "New", "", false, 60_000);
+    assert_eq!(inbox.target(first_id), None);
+    assert_eq!(inbox.target(inbox.all().next().unwrap().id), Some((1, 1)));
+}

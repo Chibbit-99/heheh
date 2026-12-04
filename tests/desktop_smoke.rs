@@ -78,7 +78,7 @@ fn expect_title_with_diagnostics(window: &str, title: &str, diagnose: impl FnOnc
         }
         if Instant::now() >= deadline {
             diagnose(&actual);
-            panic!("browser window did not show {title}");
+            panic!("browser window did not show {title}; actual title: {actual}");
         }
         thread::sleep(Duration::from_millis(40));
     }
