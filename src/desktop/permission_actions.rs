@@ -135,6 +135,17 @@ pub(super) fn answer(window: &BrowserWindow, id: u64, allowed: bool) {
     refresh(window);
 }
 
+pub(super) fn close(window: &BrowserWindow) {
+    let pending = {
+        let mut state = window.borrow_mut();
+        state.permissions.queue = PermissionQueue::default();
+        std::mem::take(&mut state.permissions.pending)
+    };
+    for (_, pending) in pending {
+        pending.reply.finish(false);
+    }
+}
+
 pub(super) fn forget(window: &BrowserWindow, tab: TabId) {
     let replies = {
         let mut state = window.borrow_mut();
@@ -261,6 +272,28 @@ pub(super) fn revoke(window: &BrowserWindow, tab: TabId, route: &url::Url) {
             .revoke(&origin, &permission);
         profile.changed();
         flush(&mut profile);
+    }
+    // Chromium may cache an accepted general prompt independently of our
+    // repository. Revocation must clear that origin's native grant as well.
+    let context = window.borrow().context.clone();
+    let types: &[ContentSettingTypes] = match permission.as_str() {
+        "camera" => &[ContentSettingTypes::MEDIASTREAM_CAMERA],
+        "microphone" => &[ContentSettingTypes::MEDIASTREAM_MIC],
+        "location" => &[ContentSettingTypes::GEOLOCATION],
+        "notifications" => &[ContentSettingTypes::NOTIFICATIONS],
+        "clipboard" => &[ContentSettingTypes::CLIPBOARD_READ_WRITE],
+        "midi" => &[ContentSettingTypes::MIDI, ContentSettingTypes::MIDI_SYSEX],
+        _ => &[],
+    };
+    if web_origin(&origin).as_deref() == Some(&origin) {
+        for content_type in types {
+            context.set_content_setting(
+                Some(&CefString::from(origin.as_str())),
+                Some(&CefString::from(origin.as_str())),
+                *content_type,
+                ContentSettingValues::DEFAULT,
+            );
+        }
     }
     super::load_tab(window, tab, "sc://permissions/");
 }

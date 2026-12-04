@@ -384,7 +384,10 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
             .then_some(())
     });
 
-    let saved = read_profile(profile.path()).unwrap();
+    let saved = wait_for("initial coalesced session snapshot", || {
+        let data = read_profile(profile.path())?;
+        (!data.windows.is_empty() && data.windows[0].size.is_some()).then_some(data)
+    });
     // The 44px rail begins below the toolbar. Its first 32px button starts
     // 8px below the top of the body; the next button is Add.
     let site_button_x = (saved.windows[0].size.unwrap()[0] - 22).to_string();
@@ -508,13 +511,15 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     let study_address = format!("{home}study");
     enter(&study_address);
     expect_title(&window, "Study smoke page");
-    let saved = read_profile(profile.path()).unwrap();
-    assert!(
-        saved.windows[0]
+    wait_for("study tab in coalesced session snapshot", || {
+        read_profile(profile.path())?
+            .windows
+            .first()?
             .tabs
             .iter()
             .any(|tab| tab.workspace == study && tab.url == study_address)
-    );
+            .then_some(())
+    });
     xdotool(&["key", "ctrl+alt+1"]);
     expect_title(&window, "Second smoke page");
     xdotool(&["key", "ctrl+alt+2"]);
@@ -1206,7 +1211,10 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
     xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
     xdotool(&["key", "Return", "alt+s"]);
     let archive = wait_for("atomic native MHTML save", || {
-        let text = std::fs::read_to_string(&output).ok()?;
+        let text = std::fs::read_to_string(&output)
+            .ok()?
+            .replace("=\r\n", "")
+            .replace("=\n", "");
         (text.contains("multipart/related")
             && text.contains("saved.css")
             && text.contains("rgb(12, 34, 56)"))

@@ -658,6 +658,7 @@ wrap_window_delegate! {
         }
 
         fn on_window_closing(&self, _window: Option<&mut Window>) {
+            if let Some(window) = state(self.id) { permission_actions::close(&window); }
             flush_sessions();
         }
 
