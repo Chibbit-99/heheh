@@ -1,4 +1,4 @@
-use std::{fmt::Write, sync::LazyLock};
+use std::{borrow::Cow, fmt::Write, sync::LazyLock};
 
 use regex::Regex;
 use serde_json::Value;
@@ -9,6 +9,18 @@ use super::reader::escape_html;
 pub const MAX_JSON_CHARS: usize = 8_000_000;
 const MAX_TREE_NODES: usize = 20_000;
 const MAX_FORMATTED_BYTES: usize = 256 * 1024;
+const TOOLBAR_SCRIPT: &str = include_str!("json_viewer_toolbar.js");
+const TOOLBAR_HASH: &str = "19RqUbJ9qYL+kRPFyfoL1tOO8AdkBspyMoFgf/0C6JI=";
+const STYLE_HASH: &str = "TK3hnYC1vhpWINdxSAB8GodTSXGuRIyaHdp2NzfdIqI=";
+
+fn canonical_inline(source: &'static str) -> Cow<'static, str> {
+    // HTML normalizes CRLF before checking CSP hashes, including on Windows checkouts.
+    if source.contains("\r\n") {
+        Cow::Owned(source.replace("\r\n", "\n"))
+    } else {
+        Cow::Borrowed(source)
+    }
+}
 
 const STYLE: &str = r#"
 :root { color-scheme: light dark; --bg:#fff; --bar:#f6f7f9; --text:#1b1d21; --muted:#6b7280; --line:#e4e6eb; --key:#7c3aed; --string:#0f7b46; --number:#1d4ed8; --literal:#b45309; --hover:#eef0f3; --accent:#0f766e; }
@@ -16,6 +28,12 @@ const STYLE: &str = r#"
 body { margin:0; color:var(--text); background:var(--bg); font:13px/1.6 ui-monospace,SFMono-Regular,Menlo,Consolas,monospace; }
 header { position:sticky; top:0; display:flex; gap:12px; padding:6px 12px; background:var(--bar); border-bottom:1px solid var(--line); font-family:system-ui,sans-serif; }
 header span,.hint { color:var(--muted); }
+header { align-items:center; flex-wrap:wrap; }
+#json-controls:not([hidden]) { display:flex; flex-wrap:wrap; gap:6px; }
+#json-controls button { font:inherit; cursor:pointer; }
+#json-controls button[aria-pressed="true"] { color:var(--accent); font-weight:600; }
+#json-controls button:disabled { cursor:default; }
+.json-toolbar-ready #json-tree > summary,.json-toolbar-ready #json-raw > summary { display:none; }
 .tree,.raw { padding:10px 16px 32px; overflow-wrap:anywhere; }
 .raw pre { white-space:pre-wrap; }
 .tree details,.row { padding-left:16px; }
@@ -88,9 +106,38 @@ impl JsonDocument {
             .then(|| serde_json::to_string_pretty(&self.value).ok())
             .flatten();
         let raw = formatted.as_deref().unwrap_or(&self.raw);
+        let raw_html = escape_html(raw);
+        let style = canonical_inline(STYLE);
+        let toolbar_script = canonical_inline(TOOLBAR_SCRIPT);
+        // Large documents normally display their original text; do not duplicate it unless
+        // the Raw display differs or HTML parsing would normalize a character.
+        let original = if raw != self.raw || self.raw.contains(['\r', '\0']) {
+            let encoded = serde_json::to_string(&self.raw).expect("a string serializes as JSON");
+            format!(
+                r#"<template id="json-original">{}</template>"#,
+                escape_html(&encoded)
+            )
+        } else {
+            String::new()
+        };
         format!(
-            r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; base-uri 'none'; form-action 'none'"><title>JSON</title><style>{STYLE}</style></head><body><header><strong>JSON</strong><span>{bytes}</span></header><details class="tree" open><summary>Tree</summary>{tree}</details><details class="raw"><summary>Raw</summary><pre>{}</pre></details></body></html>"#,
-            escape_html(raw)
+            r#"<!doctype html>
+<html lang="en"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'sha256-{STYLE_HASH}'; script-src 'sha256-{TOOLBAR_HASH}'; base-uri 'none'; form-action 'none'">
+<title>JSON</title><style>{style}</style></head><body>
+<header><strong>JSON</strong><span>{bytes}</span>
+<div id="json-controls" role="group" aria-label="JSON viewer" hidden>
+<button type="button" id="json-show-tree" aria-pressed="true">Tree</button>
+<button type="button" id="json-show-raw" aria-pressed="false">Raw</button>
+<button type="button" id="json-expand">Expand all</button>
+<button type="button" id="json-collapse">Collapse all</button>
+<button type="button" id="json-copy">Copy</button>
+</div></header>
+<details id="json-tree" class="tree" open><summary>Tree</summary>{tree}</details>
+<details id="json-raw" class="raw"><summary>Raw</summary><pre><span id="json-raw-text">{raw_html}</span></pre></details>
+{original}
+<script>{toolbar_script}</script></body></html>"#
         )
     }
 }
@@ -274,5 +321,101 @@ mod tests {
         )
         .unwrap();
         assert_eq!(doc.bytes_label(), "1.9 MB");
+    }
+
+    #[test]
+    fn generated_toolbar_uses_only_its_hash_pinned_assets() {
+        fn assert_hash(source: &str, encoded: &str) {
+            const BASE64: &[u8] =
+                b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
+            let mut bits = 0;
+            let mut accumulator = 0u16;
+            let mut bytes = Vec::new();
+            for ch in encoded.bytes().take_while(|&ch| ch != b'=') {
+                let digit = BASE64
+                    .iter()
+                    .position(|&candidate| candidate == ch)
+                    .unwrap() as u16;
+                accumulator = (accumulator << 6) | digit;
+                bits += 6;
+                if bits >= 8 {
+                    bits -= 8;
+                    bytes.push((accumulator >> bits) as u8);
+                }
+            }
+            assert_eq!(
+                bytes.as_slice(),
+                ring::digest::digest(&ring::digest::SHA256, source.as_bytes()).as_ref()
+            );
+        }
+
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", "1").unwrap();
+        let html = doc.render();
+        assert!(html.contains(&format!("script-src 'sha256-{TOOLBAR_HASH}'")));
+        assert!(html.contains(&format!("style-src 'sha256-{STYLE_HASH}'")));
+        assert!(html.contains("default-src 'none'"));
+        assert!(!html.contains("'unsafe-inline'"));
+        assert!(!html.contains("'unsafe-eval'"));
+        let script = canonical_inline(TOOLBAR_SCRIPT);
+        let style = canonical_inline(STYLE);
+        assert_hash(&script, TOOLBAR_HASH);
+        assert_hash(&style, STYLE_HASH);
+        assert!(html.contains(&format!("<script>{script}</script>")));
+        assert!(html.contains(&format!("<style>{style}</style>")));
+        assert_eq!(canonical_inline("a\r\nb\r\n"), "a\nb\n");
+        assert!(html.contains(r#"<details id="json-tree" class="tree" open>"#));
+        assert!(html.contains(r#"<details id="json-raw" class="raw">"#));
+        for text in ["Tree", "Raw", "Expand all", "Collapse all", "Copy"] {
+            assert!(html.contains(&format!(">{text}</button>")));
+        }
+    }
+
+    #[test]
+    fn original_text_roundtrips_without_creating_html_from_payload() {
+        let raw = "\r\n{\"value\":\"</script></template><b>fixture &amp; 😺</b>\"}\r\n";
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", raw).unwrap();
+        let html = doc.render();
+        assert_eq!(html.matches("<script>").count(), 1);
+        assert_eq!(html.matches("</script>").count(), 1);
+        assert!(!html.contains("<b>fixture"));
+        let encoded = html
+            .split_once(r#"<template id="json-original">"#)
+            .unwrap()
+            .1
+            .split_once("</template>")
+            .unwrap()
+            .0;
+        let decoded = encoded
+            .replace("&quot;", "\"")
+            .replace("&#39;", "'")
+            .replace("&lt;", "<")
+            .replace("&gt;", ">")
+            .replace("&amp;", "&");
+        assert_eq!(serde_json::from_str::<String>(&decoded).unwrap(), raw);
+    }
+
+    #[test]
+    fn large_raw_text_does_not_duplicate_copy_payload_or_drop_leading_lf() {
+        let raw = format!("\n\"{}\"", "x".repeat(MAX_FORMATTED_BYTES));
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", &raw).unwrap();
+        let html = doc.render();
+        assert!(html.contains("<pre><span id=\"json-raw-text\">\n&quot;"));
+        assert!(!html.contains(r#"<template id="json-original">"#));
+    }
+
+    #[test]
+    fn expanding_the_tree_never_requires_nodes_beyond_the_existing_budget() {
+        let raw = format!("[{}null]", "null,".repeat(MAX_TREE_NODES));
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", &raw).unwrap();
+        let html = doc.render();
+        assert_eq!(
+            html.matches(r#"<div class="row">"#).count(),
+            MAX_TREE_NODES - 1
+        );
+        assert!(html.contains("Open Raw to see the full document."));
     }
 }
