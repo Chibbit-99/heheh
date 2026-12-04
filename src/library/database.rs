@@ -299,6 +299,12 @@ fn restore_legacy_state(data: &mut Data) {
             *field = value;
         }
     }
+    if let Some(quiet @ ("always" | "never")) = raw.get("notificationQuiet").and_then(Value::as_str)
+    {
+        settings.hold_notifications = quiet == "always";
+    }
+    // Focus-dependent quiet mode remains in raw settings until the focus
+    // service is wired; do not misinterpret it as always-on quiet mode.
     if let Some(theme) = raw
         .get("theme")
         .and_then(|value| serde_json::from_value(value.clone()).ok())

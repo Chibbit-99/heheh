@@ -259,6 +259,7 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
                 } catch (error) { document.title = 'Camera permission failed'; }
             })();
         </script>"#.into()),
+        "/sidebar-block-redirect" => ("Sidebar redirect fixture", format!("<script>location.href = 'http://localhost:{port}/blocked-target';</script>")),
         "/notification" => ("Notification fixture", r#"<button accesskey="n" onclick="notify()">Notify</button>
         <script>
         async function notify() {
@@ -312,6 +313,7 @@ struct FixtureLoads {
     other_study_requested: AtomicUsize,
     other_study_response_written: AtomicUsize,
     signal_requested: AtomicUsize,
+    blocked_requested: AtomicUsize,
     signal_incomplete: AtomicUsize,
     signal_with_header: AtomicUsize,
     signal_without_header: AtomicUsize,
@@ -354,6 +356,9 @@ fn serve(
         .split_once("\r\n")
         .and_then(|(line, _)| line.split_ascii_whitespace().nth(1))
         .unwrap_or_default();
+    if path == "/blocked-target" {
+        loads.blocked_requested.fetch_add(1, Ordering::Relaxed);
+    }
     if path == "/site-panel" {
         let _ = sidebar.send(());
     }
@@ -2410,4 +2415,82 @@ fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
     find_trace(&events, "SCB_NOTIFICATION menu count=0 unread=0 detached=0");
     xdotool(&["key", "Escape", "ctrl+q"]);
     assert!(wait_for("notification shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+#[test]
+#[ignore = "requires CEF and a private Xvfb display"]
+fn native_sidebar_blocked_navigation_retires_the_panel_and_opens_an_explanation_tab() {
+    use scterra::privacy::blocker::{BlockRule, RuleWhen};
+    let directory = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let loads = Arc::new(FixtureLoads::default());
+    let server_loads = loads.clone();
+    let (sidebar, _) = mpsc::channel();
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = server_loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    let panel = format!("http://127.0.0.1:{port}/sidebar-block-redirect");
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile
+        .data
+        .settings
+        .sidebar_sites
+        .push(scterra::sidebar_sites::SidebarSite {
+            url: panel,
+            title: "Blocked redirect panel".into(),
+        });
+    profile.data.settings.privacy.blocker.rules.push(BlockRule {
+        id: "native-test".into(),
+        domain: "localhost".into(),
+        when: RuleWhen::Always,
+        days: vec![],
+        start: "00:00".into(),
+        end: "00:00".into(),
+    });
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let (mut browser, events) = launch_find(directory.path(), &format!("http://127.0.0.1:{port}/"));
+    let window = wait_for("sidebar blocker home", || {
+        window_with_title("Rust browser smoke")
+    });
+    let size = wait_for("sidebar blocker native size", || {
+        read_profile(directory.path())?.windows.first()?.size
+    });
+    let x = (size[0] - 22).to_string();
+    xdotool(&[
+        "windowfocus",
+        &window,
+        "mousemove",
+        "--window",
+        &window,
+        &x,
+        "66",
+        "click",
+        "1",
+    ]);
+    find_trace(&events, "SCB_SIDEBAR blocked panel retired");
+    expect_title(&window, "Site blocked");
+    wait_for("blocked handoff added one regular tab", || {
+        let data = read_profile(directory.path())?;
+        let tabs = &data.windows.first()?.tabs;
+        (tabs.len() == 2 && tabs[1].url.starts_with("sc://blocked/")).then_some(())
+    });
+    assert_eq!(
+        loads.blocked_requested.load(Ordering::Relaxed),
+        0,
+        "blocked destination must never receive the panel or normal-tab request"
+    );
+    // Returning to the source page still works: no orphan panel takes its input.
+    xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Rust browser smoke");
+    xdotool(&["key", "ctrl+q"]);
+    assert!(wait_for("sidebar blocker shutdown", || browser.0.try_wait().unwrap()).success());
 }

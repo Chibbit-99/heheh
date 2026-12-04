@@ -40,6 +40,7 @@ pub(super) enum Action {
     Redirect(i32, String),
     Title(i32, String),
     Crashed(i32),
+    Blocked(i32, String),
 }
 
 struct Loaded {
@@ -580,6 +581,20 @@ pub(super) fn run(window: &BrowserWindow, action: Action) {
                 entry.title = title;
             }
         }
+        Action::Blocked(browser_id, address) => {
+            let index = panel
+                .loaded
+                .borrow()
+                .iter()
+                .position(|entry| entry.browser_id() == Some(browser_id));
+            if let Some(index) = index {
+                panel.remove(index);
+                enqueue(id, Command::OpenLink(address, true));
+                if std::env::var_os("SCB_E2E_FIND").is_some() {
+                    eprintln!("SCB_SIDEBAR blocked panel retired");
+                }
+            }
+        }
         Action::Crashed(browser_id) => {
             let index = panel
                 .loaded
@@ -698,6 +713,10 @@ wrap_request_handler! {
             let url = CefString::from(&request.url()).to_string();
             if !scterra::sidebar_sites::allows_navigation(&url, frame.is_main() != 0) { return 1; }
             if frame.is_main() == 0 { return 0; }
+            if client::blocked_address(&self.profile, &url).is_some() {
+                enqueue(self.window, Command::SidebarSites(Action::Blocked(browser.identifier(), url)));
+                return 1;
+            }
             if let Some(window) = state(self.window)
                 && let Ok(profile) = self.profile.lock()
             {

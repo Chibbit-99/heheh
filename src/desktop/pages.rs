@@ -388,6 +388,25 @@ fn error_page(url: &Url) -> String {
 
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     let section = url.host_str().unwrap_or_default();
+    if section == "blocked" {
+        let view = scterra::blocked_page_view::blocked_page_view(
+            &parameter(url, "url"),
+            Some("You chose to block this site."),
+            &parameter(url, "reason"),
+            None,
+        );
+        return (
+            200,
+            shell_page(
+                view.title,
+                ERROR_CSS,
+                &format!(
+                    "<main><h1>{}</h1><p>{}</p><p>{}</p></main>",
+                    view.heading_html, view.host_html, view.reason_html
+                ),
+            ),
+        );
+    }
     if section == "error" {
         return (200, error_page(url));
     }
@@ -569,6 +588,21 @@ mod tests {
         assert!(html.contains("?q=a&amp;b=2"));
         assert!(!html.contains("<img"));
         assert!(!html.contains("javascript:"));
+    }
+
+    #[test]
+    fn blocked_explanation_escapes_untrusted_address_and_reason_without_bypass_links() {
+        let address = scterra::privacy::blocker::blocked_page_url(
+            "https://blocked.test/?q=<img>",
+            "<script>unsafe</script>",
+        );
+        let (status, html) = render(&Url::parse(&address).unwrap(), &Data::default(), false);
+        assert_eq!(status, 200);
+        assert!(html.contains("<title>Site blocked</title>"));
+        assert!(html.contains("blocked.test"));
+        assert!(html.contains("&lt;script&gt;unsafe&lt;/script&gt;"));
+        assert!(!html.contains("<script>unsafe"));
+        assert!(!html.contains("href=\"https://blocked.test"));
     }
 
     #[test]

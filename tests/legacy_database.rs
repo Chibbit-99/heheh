@@ -342,3 +342,29 @@ fn filtering_invalid_legacy_tabs_remaps_active_and_split_indices() {
     assert_eq!(restored.split, Some([0, 1]));
     assert_eq!(profile.data.library.values.get("session"), Some(&session));
 }
+
+#[test]
+fn imports_supported_notification_quiet_modes_and_retains_unmapped_focus_policy() {
+    for (mode, expected) in [("always", true), ("never", false), ("focus", false)] {
+        let directory = tempfile::tempdir().unwrap();
+        let db = database::open_database(&directory.path().join("browser.db")).unwrap();
+        let raw = serde_json::json!({"notificationQuiet":mode});
+        db.execute("INSERT INTO kv VALUES ('settings',?)", [raw.to_string()])
+            .unwrap();
+        drop(db);
+        let mut profile = Profile::open(directory.path().into()).unwrap();
+        assert_eq!(profile.data.settings.hold_notifications, expected);
+        assert_eq!(profile.data.library.values.get("settings"), Some(&raw));
+        profile.changed();
+        profile.flush().unwrap();
+        drop(profile);
+        assert_eq!(
+            Profile::open(directory.path().into())
+                .unwrap()
+                .data
+                .settings
+                .hold_notifications,
+            expected
+        );
+    }
+}

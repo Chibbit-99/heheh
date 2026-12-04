@@ -1,5 +1,22 @@
 use super::*;
 
+/// Shared rule/schedule gate for regular tabs and sidebar main-frame loads.
+/// Focus/category classification remains owned by the not-yet-wired focus/AI services.
+pub(super) fn blocked_address(profile: &SharedProfile, address: &str) -> Option<String> {
+    let profile = profile.lock().ok()?;
+    let now = jiff::Zoned::now();
+    let reason = scterra::privacy::blocker::block_reason(
+        &profile.data.settings.privacy.blocker,
+        false,
+        address,
+        now.weekday().to_sunday_zero_offset() as u8,
+        now.hour() as u16 * 60 + now.minute() as u16,
+    )?;
+    Some(scterra::privacy::blocker::blocked_page_url(
+        address, &reason,
+    ))
+}
+
 wrap_client! {
     pub struct PageClient { window: WindowId, tab: TabId, profile: SharedProfile }
 
@@ -225,6 +242,12 @@ wrap_request_handler! {
             let (Some(frame), Some(request)) = (frame, request) else { return 0 };
             let url = CefString::from(&request.url()).to_string();
             if !is_internal(&url) {
+                if frame.is_main() != 0
+                    && let Some(blocked) = blocked_address(&self.profile, &url)
+                {
+                    enqueue(self.window, Command::RedirectTab(self.tab, blocked));
+                    return 1;
+                }
                 if frame.is_main() != 0 && is_web(&url)
                     && let Some(window) = state(self.window)
                     && let Ok(profile) = self.profile.lock()
