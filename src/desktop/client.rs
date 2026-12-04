@@ -337,11 +337,9 @@ wrap_find_handler! {
     struct FindEvents { window: WindowId, tab: TabId }
 
     impl FindHandler {
-        fn on_find_result(&self, _browser: Option<&mut Browser>, _identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, finished: i32) {
-            if finished != 0
-                && let Some(window) = state(self.window)
-            {
-                super::find_actions::result(&window, self.tab, ordinal, count);
+        fn on_find_result(&self, _browser: Option<&mut Browser>, identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, _finished: i32) {
+            if let Some(window) = state(self.window) {
+                super::find_actions::result(&window, self.tab, identifier, ordinal, count);
             }
         }
     }

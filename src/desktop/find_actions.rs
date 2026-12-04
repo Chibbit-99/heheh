@@ -132,10 +132,16 @@ pub(super) fn query(window: &BrowserWindow, text: &str, forward: bool, next: boo
     }
 }
 
-pub(super) fn result(window: &BrowserWindow, tab: TabId, ordinal: i32, count: i32) {
+pub(super) fn result(
+    window: &BrowserWindow,
+    tab: TabId,
+    identifier: i32,
+    ordinal: i32,
+    count: i32,
+) {
     let counts = {
         let mut state = window.borrow_mut();
-        if !state.find_bar.receive(tab, ordinal, count) {
+        if !state.find_bar.receive(tab, identifier, ordinal, count) {
             return;
         }
         state.find_bar.result
