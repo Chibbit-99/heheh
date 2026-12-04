@@ -88,3 +88,36 @@ pub fn prepare_context(
     };
     Some((pages, event))
 }
+
+/// Gather web context through the browser session; a failed search does not
+/// prevent the assistant from answering with its other available sources.
+#[cfg(feature = "desktop")]
+pub fn prepare_web_context(
+    context: cef::RequestContext,
+    request: &AssistantRequest,
+    disabled_hosts: Vec<String>,
+    local: Vec<(PageContext, Option<i64>, ContextSource)>,
+    complete: impl FnOnce(Option<(Vec<PageContext>, AssistantUpdate)>) + 'static,
+) {
+    let Some(question) = search_question(request).map(str::to_owned) else {
+        complete(prepare_context(local, Vec::new()));
+        return;
+    };
+    crate::assistant::web_search::cef_web_context::web_context(
+        context,
+        question,
+        Default::default(),
+        move |address| {
+            url::Url::parse(address).ok().is_some_and(|url| {
+                let Some(host) = url.host_str() else {
+                    return false;
+                };
+                let host = url
+                    .port()
+                    .map_or_else(|| host.to_owned(), |port| format!("{host}:{port}"));
+                disabled_hosts.contains(&host)
+            })
+        },
+        move |result| complete(prepare_context(local, result.unwrap_or_default())),
+    );
+}

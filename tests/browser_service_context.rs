@@ -1,6 +1,7 @@
 pub use scterra::{assistant, citations};
 
 #[path = "../src/assistant/browser_service.rs"]
+#[allow(dead_code)]
 mod browser_service;
 
 use browser_service::{prepare_context, requested_tabs, search_question};

@@ -1,0 +1,13 @@
+<aside class="assistant" aria-label="Assistant">
+  <header class="assistant-header">
+    <span class="heading">Assistant</span><button class="model" data-action="settings"></button>
+    <button class="icon" data-action="new" aria-label="New chat" title="New chat">✎</button>
+    <button class="icon" data-action="chats" aria-label="Saved chats" title="Saved chats">◷</button>
+    <button class="icon" data-action="export" aria-label="Save chat as Markdown" title="Save chat as Markdown">⇩</button>
+    <button class="icon" data-action="open-tab" aria-label="Open in a tab" title="Open in a tab">↗</button>
+    <span class="divider"></span><button class="icon" data-action="close" aria-label="Close assistant" title="Close assistant">×</button>
+  </header>
+  <div class="setup" hidden><p></p><button data-action="hosted">Use scTerra AI</button><p class="hosted-note">Your messages, and pages you share, go to our server and its AI provider.</p><button data-action="settings">Use my own key</button></div>
+  <div class="conversation" role="log" aria-label="Conversation"><div class="empty"><h2>What can I help with?</h2></div></div>
+  <div class="composer"><div class="field"><textarea rows="2" aria-label="Message the assistant" placeholder="Ask anything, / for skills, @ for tabs"></textarea><div class="toolbar"><button class="chip" data-action="page" aria-pressed="true">This page</button><button class="chip" data-action="web" aria-pressed="false" title="Search the web for each message">◎ Web</button><button class="send" data-action="send" aria-label="Send" disabled>↑</button></div></div></div>
+</aside>
