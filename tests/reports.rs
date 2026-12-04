@@ -29,6 +29,7 @@ fn turn(role: &str, content: impl Into<String>) -> Turn {
         role: role.to_owned(),
         content: content.into(),
         page_title: None,
+        extra: Default::default(),
     }
 }
 fn reply(title: &str, summary: &str) -> String {
@@ -202,21 +203,32 @@ fn preserves_report_revisions_and_continuations() {
     let rest = "agraph\",\"text\":\"Two\"}]}\n```";
     let mut earlier = turn("assistant", head);
     earlier.page_title = Some("Source".to_owned());
-    let (settled, repair) = settle_reply(vec![
-        earlier,
-        turn("user", CONTINUE_PROMPT),
-        turn("assistant", rest),
-    ]);
+    earlier.extra.insert("sources".into(), json!([1]));
+    earlier.extra.insert("shared".into(), json!("earlier"));
+    let mut continuation = turn("assistant", rest);
+    continuation.extra.insert("shared".into(), json!("later"));
+    let (settled, repair) =
+        settle_reply(vec![earlier, turn("user", CONTINUE_PROMPT), continuation]);
     assert!(!repair);
     assert_eq!(settled.len(), 1);
     assert_eq!(settled[0].page_title.as_deref(), Some("Source"));
+    assert_eq!(settled[0].extra["sources"], json!([1]));
+    assert_eq!(settled[0].extra["shared"], json!("later"));
+    let serialized = serde_json::to_value(&settled[0]).unwrap();
+    assert_eq!(serialized["sources"], json!([1]));
+    assert_eq!(
+        serde_json::from_value::<Turn>(serialized).unwrap(),
+        settled[0]
+    );
     assert_eq!(
         split_reply(&settled[0].content, true)
             .report
             .unwrap()
-            .blocks
-            .len(),
-        2
+            .blocks,
+        [
+            ReportBlock::Paragraph { text: "One".into() },
+            ReportBlock::Paragraph { text: "Two".into() }
+        ]
     );
     assert_eq!(
         stitch_reply(
@@ -327,6 +339,10 @@ fn compares_drafts_and_displays_presets() {
     assert_eq!(
         shown_message(&preset_prompt(study, "Buses", false)),
         "Study notes: Buses"
+    );
+    assert_eq!(
+        shown_preset_message(&preset_prompt(study, "Buses", false)).as_deref(),
+        Some("Study notes: Buses")
     );
     let template = template_from(&make(&["Private body text"]), "Template", 42);
     assert!(template.shape.contains("Open with a paragraph."));

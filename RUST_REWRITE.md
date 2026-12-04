@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **129 done**, **147 in progress**, and **236 pending**. **25.2% verified**.
+This checklist tracks 512 files. **130 done**, **146 in progress**, and **236 pending**. **25.4% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -470,9 +470,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/release102.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) · [`tests/release102.rs`](tests/release102.rs) | Shared scope · Autoplay and bookmark shortcut fixtures ported; release-note fixture remains. Terra Code cases excluded; desktop and non-desktop tests pass. |
 | `packages/shared/src/release103.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release104.test.ts` | **Pending** |  |  | Shared scope |
-| `packages/shared/src/report.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization and streaming with escaped HTML exports and editing while some individual original fixtures remain unported. |
+| `packages/shared/src/report.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization, nested and rich blocks, streaming, escaped HTML exports and editing; some individual original fixtures remain unported. |
 | `packages/shared/src/report.ts` | **Done** |  | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
-| `packages/shared/src/report055.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output, live drafts, continuation and repair, repeated revisions, report diffs, slides and quiz CSV. Some individual original fixtures remain unported. |
+| `packages/shared/src/report055.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output, live drafts, continuation and repair, repeated revisions, report diffs, slides and quiz CSV. Continuation now retains turn sources and other metadata; validation is pending. |
 | `packages/shared/src/reportDiff.ts` | **Done** |  | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
 | `packages/shared/src/reportPresets.ts` | **Done** |  | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
 | `packages/shared/src/reportSlides.ts` | **Done** |  | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |
@@ -541,7 +541,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `server/package-lock.json` | **Pending** |  |  |  |
 | `server/package.json` | **Pending** |  |  |  |
 | `server/src/app.ts` | **Done** |  | [`src/hosted_ai/app.rs`](src/hosted_ai/app.rs) | Serves hosted chat, health, discovery and opt-in diagnostics with bounded bodies and SSE streams. |
-| `server/src/app_test.ts` | **In progress** | arena.ai agent #6 | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Tests cover HTTP discovery, tool and usage SSE, cancellation, reports, redacted failures and additional original rate-limit/proxy fixtures. Desktop and non-desktop tests pass; remaining original HTTP edge cases need coverage. |
+| `server/src/app_test.ts` | **Done** | arena.ai agent #6 | [`tests/hosted_ai.rs`](tests/hosted_ai.rs) | Original HTTP, streaming, validation, report, proxy and rate-limit scenarios covered by integration and limiter tests; desktop and non-desktop suites pass. Distributed storage and Worker behavior are tracked separately. |
 | `server/src/config.ts` | **Done** |  | [`src/hosted_ai/config.rs`](src/hosted_ai/config.rs) | Rust environment configuration retains hosted API default limits. |
 | `server/src/deno_kv.ts` | **Pending** |  |  |  |
 | `server/src/limits.ts` | **In progress** | arena.ai agent #6 | [`src/hosted_ai/limits.rs`](src/hosted_ai/limits.rs) | Provides time-window and per-IP token/concurrency limits with private IPv6 prefixes and cancellation accounting. Distributed counters remain pending. |
