@@ -934,11 +934,11 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     thread::sleep(Duration::from_millis(250));
     xdotool(&["type", "--delay", "20", "--clearmodifiers", &needle]);
     xdotool(&["key", "Return"]);
-    expect_title_with_diagnostics(&window, "Haystack document", || {
-        format!(
-            "step 4a newtab direct type: profile={:?}",
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 4a newtab direct type: actual={actual:?} profile={:?}",
             read_profile(profile.path()).map(|d| d.windows)
-        )
+        );
     });
     wait_for("needle page recorded", || {
         read_profile(profile.path())?
@@ -953,11 +953,11 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
     thread::sleep(Duration::from_millis(120));
     xdotool(&["key", "--delay", "80", "Down", "Down", "Return"]);
-    expect_title_with_diagnostics(&window, "Haystack document", || {
-        format!(
-            "step 4b switch-to-tab: profile={:?}",
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 4b switch-to-tab: actual={actual:?} profile={:?}",
             read_profile(profile.path()).map(|d| d.windows)
-        )
+        );
     });
     assert_eq!(
         read_profile(profile.path()).unwrap().windows[0].tabs.len(),
@@ -974,11 +974,11 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "rarepangolin"]);
     thread::sleep(Duration::from_millis(120));
     xdotool(&["key", "Return"]);
-    expect_title_with_diagnostics(&window, "Haystack document", || {
-        format!(
-            "step 5a tab-search page-text: profile={:?}",
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 5a tab-search page-text: actual={actual:?} profile={:?}",
             read_profile(profile.path()).map(|d| d.windows)
-        )
+        );
     });
     // Picking an "In pages" match also opens the Find bar; close it with Escape.
     xdotool(&["key", "Escape"]);
@@ -990,11 +990,11 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
     thread::sleep(Duration::from_millis(100));
     xdotool(&["key", "Return"]);
-    expect_title_with_diagnostics(&window, "Haystack document", || {
-        format!(
-            "step 5b tab-search reopen closed: profile={:?}",
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 5b tab-search reopen closed: actual={actual:?} profile={:?}",
             read_profile(profile.path()).map(|d| d.windows)
-        )
+        );
     });
 
     // 5. SiteControls overlay (Ctrl+Alt+I): toggle AI on this site and persist.
