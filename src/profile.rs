@@ -151,6 +151,42 @@ impl Default for SavedTab {
     }
 }
 
+/// Normal (unmaximized) window geometry in device-independent screen pixels.
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+pub struct WindowBounds {
+    pub x: i32,
+    pub y: i32,
+    pub width: i32,
+    pub height: i32,
+}
+
+impl WindowBounds {
+    /// Keep restored windows on a connected monitor, including monitors with
+    /// negative origins. Use wide arithmetic for untrusted saved coordinates.
+    pub fn fit_to(self, area: Self) -> Self {
+        let width = self
+            .width
+            .clamp(540.min(area.width.max(1)), area.width.max(1));
+        let height = self
+            .height
+            .clamp(360.min(area.height.max(1)), area.height.max(1));
+        let x = i64::from(self.x).clamp(
+            i64::from(area.x),
+            i64::from(area.x) + i64::from(area.width.max(1) - width),
+        );
+        let y = i64::from(self.y).clamp(
+            i64::from(area.y),
+            i64::from(area.y) + i64::from(area.height.max(1) - height),
+        );
+        Self {
+            x: x.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            y: y.clamp(i32::MIN as i64, i32::MAX as i64) as i32,
+            width,
+            height,
+        }
+    }
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq)]
 #[serde(default)]
 pub struct Session {
@@ -158,6 +194,9 @@ pub struct Session {
     pub active: usize,
     pub split: Option<[usize; 2]>,
     pub size: Option<[i32; 2]>,
+    pub bounds: Option<WindowBounds>,
+    pub maximized: bool,
+    pub split_ratio: Option<f64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -515,6 +554,16 @@ impl Data {
             self.workspaces.insert(0, Workspace::default());
         }
         for session in &mut self.windows {
+            session.bounds = session
+                .bounds
+                .filter(|bounds| bounds.width > 0 && bounds.height > 0);
+            session.size = session
+                .size
+                .filter(|[width, height]| *width > 0 && *height > 0);
+            session.split_ratio = session
+                .split_ratio
+                .filter(|ratio| ratio.is_finite())
+                .map(|ratio| ratio.clamp(0.2, 0.8));
             session.tabs.truncate(MAX_TABS);
             for tab in &mut session.tabs {
                 if !openable(&tab.url) {

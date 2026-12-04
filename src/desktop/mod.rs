@@ -35,7 +35,7 @@ use scterra::{
         is_new_tab, is_web, openable, resolve,
     },
     omnibox::{self, Action, Autofill, OpenTab, Options},
-    profile::{Profile, SavedTab, Session},
+    profile::{Profile, SavedTab, Session, WindowBounds},
 };
 use url::Url;
 
@@ -59,6 +59,7 @@ struct Application {
     next_window: WindowId,
     startup_urls: Vec<String>,
     quitting: bool,
+    session_save_pending: bool,
 }
 
 #[derive(Clone)]
@@ -105,6 +106,7 @@ enum Command {
     Maximize,
     Quit,
     Fullscreen,
+    SplitRatio(f64),
     RefreshPermissions,
     PermissionAnswer(u64, bool),
     StartFind,
@@ -164,6 +166,9 @@ struct WindowState {
     split: Option<[TabId; 2]>,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
+    normal_bounds: Option<WindowBounds>,
+    initial_maximized: bool,
+    split_ratio: f64,
     permissions: permission_actions::Permissions,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
@@ -232,6 +237,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             next_window: 1,
             startup_urls,
             quitting: false,
+            session_save_pending: false,
         });
     });
 
@@ -408,6 +414,9 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         tabs,
         closed: VecDeque::new(),
         initial_size: session.size,
+        normal_bounds: session.bounds,
+        initial_maximized: session.maximized,
+        split_ratio: session.split_ratio.unwrap_or(0.5),
         permissions: Default::default(),
         system_dark: false,
         suggestions: Vec::new(),
@@ -550,18 +559,40 @@ wrap_window_delegate! {
 
         fn is_frameless(&self, _window: Option<&mut Window>) -> i32 { 1 }
 
+        fn initial_show_state(&self, _window: Option<&mut Window>) -> ShowState {
+            if state(self.id).is_some_and(|window| window.borrow().initial_maximized) {
+                ShowState::MAXIMIZED
+            } else { ShowState::NORMAL }
+        }
+
         fn initial_bounds(&self, _window: Option<&mut Window>) -> Rect {
-            let area = display_get_primary().map_or(Rect { x: 0, y: 0, width: 1320, height: 860 }, |display| display.work_area());
-            let [width, height] = state(self.id).and_then(|window| window.borrow().initial_size).unwrap_or([1320, 860]);
-            let width = width.clamp(540, area.width.max(540));
-            let height = height.clamp(360, area.height.max(360));
-            Rect { x: area.x + (area.width - width) / 2, y: area.y + (area.height - height) / 2, width, height }
+            let (saved, size) = state(self.id).map_or((None, None), |window| {
+                let state = window.borrow(); (state.normal_bounds, state.initial_size)
+            });
+            let wanted = saved.map(|bounds| Rect { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+            let area = wanted.as_ref().and_then(|bounds| display_get_matching_bounds(Some(bounds), 0))
+                .or_else(display_get_primary)
+                .map_or(Rect { x: 0, y: 0, width: 1320, height: 860 }, |display| display.work_area());
+            let [width, height] = size.unwrap_or([1320, 860]);
+            let initial = saved.unwrap_or(WindowBounds {
+                x: area.x.saturating_add((area.width - width.min(area.width)) / 2),
+                y: area.y.saturating_add((area.height - height.min(area.height)) / 2), width, height,
+            }).fit_to(WindowBounds { x: area.x, y: area.y, width: area.width, height: area.height });
+            if let Some(window) = state(self.id) { window.borrow_mut().normal_bounds = Some(initial); }
+            Rect { x: initial.x, y: initial.y, width: initial.width, height: initial.height }
         }
 
         fn on_window_bounds_changed(&self, native: Option<&mut Window>, bounds: Option<&Rect>) {
             let Some(native) = native else { return };
             set_drag_area(native);
             if let Some(state) = state(self.id) {
+                if native.is_maximized() == 0 && native.is_minimized() == 0 && native.is_fullscreen() == 0 {
+                    let bounds = native.bounds_in_screen();
+                    if bounds.width > 0 && bounds.height > 0 {
+                        state.borrow_mut().normal_bounds = Some(WindowBounds { x: bounds.x, y: bounds.y, width: bounds.width, height: bounds.height });
+                    }
+                }
+                persist_sessions();
                 if let Some(chrome) = active_chrome(&state) {
                     chrome.layout_suggestions();
                     chrome.fit_site_panel(native.size().width);
@@ -624,7 +655,7 @@ wrap_window_delegate! {
         }
 
         fn on_window_closing(&self, _window: Option<&mut Window>) {
-            persist_sessions();
+            flush_sessions();
         }
 
         fn can_close(&self, _window: Option<&mut Window>) -> i32 { 1 }
@@ -675,6 +706,33 @@ fn maybe_quit() {
 }
 
 fn persist_sessions() {
+    let schedule = APP.with(|state| {
+        let mut state = state.borrow_mut();
+        let Some(app) = state
+            .as_mut()
+            .filter(|app| !app.quitting && !app.session_save_pending)
+        else {
+            return false;
+        };
+        app.session_save_pending = true;
+        true
+    });
+    if schedule {
+        post_delayed_task(ThreadId::UI, Some(&mut SaveSessions::new()), 1000);
+    }
+}
+
+wrap_task! {
+    struct SaveSessions;
+    impl Task {
+        fn execute(&self) {
+            APP.with(|state| { if let Some(app) = state.borrow_mut().as_mut() { app.session_save_pending = false; } });
+            flush_sessions();
+        }
+    }
+}
+
+fn flush_sessions() {
     let (profile, windows, quitting) = APP.with(|state| {
         let state = state.borrow();
         let app = state.as_ref().expect("application");
@@ -700,14 +758,16 @@ fn persist_sessions() {
                 active: index(state.active).unwrap_or_default(),
                 split: state.split.and_then(|[a, b]| Some([index(a)?, index(b)?])),
                 size: state
+                    .normal_bounds
+                    .map(|bounds| [bounds.width, bounds.height])
+                    .or(state.initial_size),
+                bounds: state.normal_bounds,
+                maximized: state
                     .window
                     .as_ref()
                     .filter(|window| window.is_valid() != 0)
-                    .map(|window| {
-                        let size = window.size();
-                        [size.width, size.height]
-                    })
-                    .or(state.initial_size),
+                    .map_or(state.initial_maximized, |window| window.is_maximized() != 0),
+                split_ratio: Some(state.split_ratio),
             })
         })
         .collect::<Vec<_>>();
@@ -760,8 +820,25 @@ fn show_tabs(window: &BrowserWindow) {
             .collect::<Vec<_>>();
         (chrome, views)
     };
+    let split_ratio = window.borrow().split_ratio;
+    let layout = chrome
+        .pages
+        .get_layout()
+        .and_then(|layout| layout.as_box_layout());
     for (id, view) in views {
         view.set_visible(i32::from(ids.contains(&id)));
+        if let Some(layout) = &layout {
+            let weight = if ids.len() == 2 {
+                if id == ids[0] {
+                    (split_ratio * 100.0).round() as i32
+                } else {
+                    ((1.0 - split_ratio) * 100.0).round() as i32
+                }
+            } else {
+                1
+            };
+            chrome::flex(layout, View::from(&view), weight.max(1));
+        }
     }
     chrome.root.layout();
     refresh(window, true);
@@ -2086,7 +2163,7 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Quit => {
-            persist_sessions();
+            flush_sessions();
             let windows = APP.with(|state| {
                 let mut state = state.borrow_mut();
                 let app = state.as_mut().expect("application");
@@ -2193,6 +2270,13 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Split => split(&window),
+        Command::SplitRatio(ratio) => {
+            if ratio.is_finite() {
+                window.borrow_mut().split_ratio = ratio.clamp(0.2, 0.8);
+                show_tabs(&window);
+                persist_sessions();
+            }
+        }
         Command::Menu => show_menu(&window),
         Command::DevTools => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
@@ -2271,6 +2355,9 @@ const MENU: &[(&str, Command)] = &[
     ("QR code for this page", Command::ShareQr),
     ("View page source", Command::ViewSource),
     ("Developer tools", Command::DevTools),
+    ("Split: more room on left", Command::SplitRatio(0.7)),
+    ("Split: equal panes", Command::SplitRatio(0.5)),
+    ("Split: more room on right", Command::SplitRatio(0.3)),
     ("Site permissions", Command::Page("sc://permissions/")),
     ("Quit", Command::Quit),
 ];

@@ -1118,3 +1118,47 @@ fn native_media_callbacks_use_persisted_profile_decisions() {
         Some(false)
     );
 }
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_normal_window_geometry_is_saved_and_restored() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut browser = launch(directory.path(), Some("sc://reports/"));
+    let window = wait_for("geometry fixture", || window_with_title("Local crash log"));
+    xdotool(&["windowsize", &window, "940", "680"]);
+    xdotool(&["windowmove", &window, "40", "60"]);
+    wait_for("coalesced native normal bounds persisted", || {
+        let data = read_profile(directory.path())?;
+        let bounds = data.windows.first()?.bounds?;
+        (bounds.x == 40 && bounds.y == 60 && bounds.width == 940 && bounds.height == 680)
+            .then_some(())
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("geometry fixture shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+    drop(browser);
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("restored geometry fixture", || {
+        window_with_title("Local crash log")
+    });
+    wait_for("native restored position and dimensions", || {
+        let geometry = xdotool(&["getwindowgeometry", "--shell", &window]);
+        ["X=40", "Y=60", "WIDTH=940", "HEIGHT=680"]
+            .iter()
+            .all(|expected| geometry.lines().any(|line| line == *expected))
+            .then_some(())
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(
+        wait_for("restored geometry shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+}
