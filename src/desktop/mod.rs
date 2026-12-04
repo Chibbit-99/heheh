@@ -1741,7 +1741,10 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
             Err(_) => (false, refused("startup-address", &startup_add)),
         }
     } else if !startup_remove.is_empty() {
-        (settings::remove_startup_page(values, &startup_remove), browsing)
+        (
+            settings::remove_startup_page(values, &startup_remove),
+            browsing,
+        )
     } else if let Some(open_tabs) = open_tabs {
         (settings::add_open_tabs(values, &open_tabs), browsing)
     } else if !reset.is_empty() {

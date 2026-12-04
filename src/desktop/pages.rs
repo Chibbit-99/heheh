@@ -279,9 +279,7 @@ fn framed(url: &Url, data: &Data, private: bool) -> Option<String> {
 
 /// sc://settings, with the browsers found to import from and what an import or a clear just did.
 fn settings_page(url: &Url, data: &Data, private: bool) -> String {
-    use scterra::internal_pages::settings::{
-        ALREADY_LISTED, NOT_AN_ADDRESS, SettingsView, render,
-    };
+    use scterra::internal_pages::settings::{ALREADY_LISTED, NOT_AN_ADDRESS, SettingsView, render};
     // What was typed comes back with why it wasn't kept, as the original kept it in the box.
     let draft = parameter(url, "draft");
     let startup_problem = match parameter(url, "problem").as_str() {
