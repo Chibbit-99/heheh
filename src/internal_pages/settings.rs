@@ -259,13 +259,11 @@ pub fn typed_address(text: &str) -> Option<String> {
     let trimmed = text.trim();
     let mut chars = trimmed.chars();
     let has_scheme = chars.next().is_some_and(|c| c.is_ascii_alphabetic())
-        && trimmed
-            .split_once(':')
-            .is_some_and(|(scheme, _)| {
-                scheme
-                    .chars()
-                    .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
-            });
+        && trimmed.split_once(':').is_some_and(|(scheme, _)| {
+            scheme
+                .chars()
+                .all(|c| c.is_ascii_alphanumeric() || matches!(c, '+' | '.' | '-'))
+        });
     let address = if has_scheme {
         trimmed.to_owned()
     } else {
@@ -497,7 +495,11 @@ fn setting_row(around: &str, view: &SettingsView, setting: &Setting) -> String {
     row_toned(
         around,
         setting.label,
-        if problem { NOT_AN_ADDRESS } else { setting.hint },
+        if problem {
+            NOT_AN_ADDRESS
+        } else {
+            setting.hint
+        },
         setting.keywords,
         changed,
         &control,
@@ -537,7 +539,11 @@ fn startup_pages(view: &SettingsView) -> String {
         draft = escape(draft),
         input = input_class("min-w-0 flex-1 basis-48"),
         add = button_class(Variant::Secondary, Size::Md, ""),
-        disabled = if full || draft.trim().is_empty() { " disabled" } else { "" },
+        disabled = if full || draft.trim().is_empty() {
+            " disabled"
+        } else {
+            ""
+        },
         // At the most pages, Add stays off whatever is typed.
         full = if full { " data-always-disabled" } else { "" },
         plus = icon("plus", 14, 1.75, ""),
@@ -717,9 +723,15 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
             // Startup pages sit under "When scTerra starts" when it opens them, as the original.
             let around = format!("{title} Startup");
             let mut rows = String::new();
-            for setting in SETTINGS.iter().filter(|setting| setting.group == "browsing") {
+            for setting in SETTINGS
+                .iter()
+                .filter(|setting| setting.group == "browsing")
+            {
                 rows.push_str(&setting_row(&around, view, setting));
-                if setting.key == "startup" && view.settings.open_startup_pages && !view.settings.restore_session {
+                if setting.key == "startup"
+                    && view.settings.open_startup_pages
+                    && !view.settings.restore_session
+                {
                     rows.push_str(&startup_pages(view));
                 }
             }
@@ -1035,7 +1047,10 @@ mod tests {
             settings.startup_pages,
             ["https://example.com", "https://example.org/"]
         );
-        assert!(!add_open_tabs(&mut settings, &["https://example.org/".into()]));
+        assert!(!add_open_tabs(
+            &mut settings,
+            &["https://example.org/".into()]
+        ));
         assert!(remove_startup_page(&mut settings, "https://example.com"));
         assert!(!remove_startup_page(&mut settings, "https://example.com"));
         for n in 0..MAX_STARTUP_PAGES + 5 {
@@ -1063,7 +1078,9 @@ mod tests {
         let html = render(&shown);
         assert!(html.contains(r#"title="https://example.com/a">example.com/a</span>"#));
         assert!(html.contains(r#"aria-label="Remove https://example.com/a""#));
-        assert!(html.contains(r#"<p role="alert" class="text-xs text-danger">That page is already in the list.</p>"#));
+        assert!(html.contains(
+            r#"<p role="alert" class="text-xs text-danger">That page is already in the list.</p>"#
+        ));
         assert!(html.contains(r#"value="example.com/a""#));
     }
 
@@ -1073,8 +1090,12 @@ mod tests {
         let mut shown = view(&settings);
         shown.home_draft = Some("not here");
         let html = render(&shown);
-        assert!(html.contains(r#"<div class="text-xs text-danger" role="alert">That isn’t a web address.</div>"#));
-        assert!(html.contains(r#"value="not here" spellcheck="false" autocomplete="off" data-save-on-blur"#));
+        assert!(html.contains(
+            r#"<div class="text-xs text-danger" role="alert">That isn’t a web address.</div>"#
+        ));
+        assert!(html.contains(
+            r#"value="not here" spellcheck="false" autocomplete="off" data-save-on-blur"#
+        ));
         assert!(html.contains(r#"aria-invalid="true""#));
     }
 
