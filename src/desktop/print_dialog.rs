@@ -16,6 +16,7 @@ use scterra::{
         DEFAULT_PRINT, PrintChoice, PrinterChoice, pages_in, parse_page_ranges,
         print_choice_from_value,
     },
+    web_ui::{Size, Variant, button_class, cx, icon, icon_button_class, input_class, select_class},
 };
 use tempfile::{Builder, NamedTempFile, TempDir};
 use url::Url;
@@ -64,6 +65,10 @@ pub(super) struct Dialog {
     choice: PrintChoice,
     preview: Arc<Preview>,
     busy: bool,
+    /// Busy saving or printing rather than drawing the preview.
+    printing: bool,
+    /// The pages and layout of the preview drawn last, or being drawn.
+    previewed: String,
     problem: Option<String>,
 }
 
@@ -131,12 +136,13 @@ fn open(window: &BrowserWindow) {
     let source_page = super::active_saved(window);
     let token = rand::random::<u64>();
     let css = pages::styles();
+    let kit = scterra::web_ui::internal_styles();
     let extra_css = include_str!("print_dialog.css");
     let theme = if dark { "dark" } else { "light" };
     let page = format!(
         r#"<!doctype html><html lang="en"><head><meta charset="utf-8"><title>Print</title>
         <meta http-equiv="Content-Security-Policy" content="default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action https://{ACTION_HOST}">
-        <style>{css}{extra_css}</style></head><body data-theme="{theme}"></body></html>"#
+        <style>{css}{kit}{extra_css}</style></head><body data-theme="{theme}"></body></html>"#
     );
     let address = format!(
         "data:text/html;base64,{}",
@@ -176,6 +182,8 @@ fn open(window: &BrowserWindow) {
         },
         preview: Arc::default(),
         busy: true,
+        printing: false,
+        previewed: preview_key("", false),
         problem: None,
     };
     window.borrow_mut().print_dialog = Some(dialog);
@@ -279,12 +287,18 @@ fn submit(window: &BrowserWindow, token: u64, route: &Url) {
         ) {
             Ok(plan) => {
                 dialog.busy = true;
+                dialog.printing = action == "print";
+                if action == "preview" {
+                    dialog.previewed = preview_key(&choice.pages, choice.landscape);
+                }
                 dialog.problem = None;
                 Ok((id, dialog.directory.clone(), plan, dialog.choice.clone()))
             }
-            Err(problem) if dialog.preview.pages.is_none() && problem.starts_with("Pages must") => {
-                Err("Use page numbers such as 1-3, 5.".into())
-            }
+            // The original's words for a page list it can't read.
+            Err(problem) if problem.starts_with("Pages must") => Err(match dialog.preview.pages {
+                Some(count) => format!("Use page numbers from 1 to {count}, like 1-3, 5."),
+                None => "Use page numbers such as 1-3, 5.".into(),
+            }),
             Err(problem) => Err(problem),
         }
     };
@@ -471,6 +485,7 @@ fn finished(window: &BrowserWindow, token: u64, result: Result<Output, String>) 
             Err(problem) => {
                 dialog.problem = Some(problem);
                 dialog.busy = false;
+                dialog.printing = false;
             }
             Ok(Output::Preview(preview)) => {
                 if dialog.preview.printers.is_empty()
@@ -486,6 +501,7 @@ fn finished(window: &BrowserWindow, token: u64, result: Result<Output, String>) 
                 }
                 dialog.preview = preview;
                 dialog.busy = false;
+                dialog.printing = false;
             }
             Ok(Output::ChoosePdf {
                 file,
@@ -496,6 +512,7 @@ fn finished(window: &BrowserWindow, token: u64, result: Result<Output, String>) 
             }
             Ok(Output::Cancelled) => {
                 dialog.busy = false;
+                dialog.printing = false;
             }
             Ok(Output::Complete) => {
                 drop(state);
@@ -715,7 +732,7 @@ fn paint_current(window: &BrowserWindow) {
         let Some(dialog) = state.print_dialog.as_ref() else {
             return;
         };
-        (dialog.view.clone(), render(dialog))
+        (dialog.view.clone(), render(&dialog.markup()))
     };
     if let Some(frame) = markup.0.browser().and_then(|browser| browser.main_frame())
         && CefString::from(&frame.url())
@@ -723,121 +740,382 @@ fn paint_current(window: &BrowserWindow) {
             .starts_with("data:text/html;base64,")
         && let Ok(markup) = serde_json::to_string(&markup.1)
     {
-        let script = CefString::from(format!("document.body.innerHTML={markup};").as_str());
+        let script = CefString::from(format!("({PAINT})({markup});").as_str());
         frame.execute_java_script(Some(&script), None, 0);
     }
 }
 
-fn render(dialog: &Dialog) -> String {
-    let choice = &dialog.choice;
-    let print_to_pdf = choice.destination == "pdf";
-    let mut sheets = String::new();
-    for (page, image) in &dialog.preview.sheets {
+/// The page's live parts, run once it has loaded.
+const SCRIPT: &str = include_str!("print_dialog.js");
+
+/// Draws the box the first time, and after that only what the browser decides: the preview, the
+/// problem, the button and the form's state, so what is being typed or chosen stays as it is.
+const PAINT: &str = r#"(markup) => {
+  const old = document.querySelector('form[data-print]')
+  if (!old) {
+    document.body.innerHTML = markup
+  } else {
+    const next = document.createElement('div')
+    next.innerHTML = markup
+    const fresh = next.querySelector('form[data-print]')
+    for (const selector of ['[data-print-preview-area]', '[data-print-problem]', '[data-print-submit]', '[data-print-no-printers]']) {
+      const before = document.querySelector(selector)
+      const after = next.querySelector(selector)
+      if (before && after) before.replaceWith(after)
+    }
+    for (const name of ['pages', 'busy', 'printing', 'previewed']) {
+      if (fresh.dataset[name] === undefined) delete old.dataset[name]
+      else old.dataset[name] = fresh.dataset[name]
+    }
+    const list = old.querySelector('select[name=destination]')
+    const printers = fresh.querySelector('select[name=destination]')
+    if (list && printers && list.options.length !== printers.options.length) list.replaceWith(printers)
+    // Off only while the first preview is drawn: a disabled list isn't sent with the form.
+    else if (list && printers) list.disabled = printers.disabled
+    old.querySelector('input[name=pages]').placeholder = fresh.querySelector('input[name=pages]').placeholder
+  }
+  window.__scPrint?.sync()
+}"#;
+
+/// What the box shows, apart from the Chromium views it is drawn in.
+struct Markup<'a> {
+    choice: &'a PrintChoice,
+    preview: &'a Preview,
+    busy: bool,
+    printing: bool,
+    problem: Option<&'a str>,
+    dark: bool,
+    previewed: &'a str,
+}
+
+impl Dialog {
+    fn markup(&self) -> Markup<'_> {
+        Markup {
+            choice: &self.choice,
+            preview: &self.preview,
+            busy: self.busy,
+            printing: self.printing,
+            problem: self.problem.as_deref(),
+            dark: self.dark,
+            previewed: &self.previewed,
+        }
+    }
+}
+
+/// The pages and layout a preview is drawn for, as the page script compares them.
+fn preview_key(pages: &str, landscape: bool) -> String {
+    format!(
+        "{}|{}",
+        pages.trim(),
+        if landscape { "landscape" } else { "portrait" }
+    )
+}
+
+const FIELD_LABEL: &str = "text-2xs font-semibold tracking-[0.06em] text-text-muted uppercase";
+const SEGMENT: &str = "grid h-7 flex-1 cursor-pointer place-items-center rounded-sm px-3 text-sm font-medium whitespace-nowrap text-text-muted transition-colors hover:bg-surface-hover hover:text-text peer-checked:bg-text peer-checked:text-surface peer-checked:hover:bg-text peer-checked:hover:text-surface peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-focus-ring";
+
+/// The original's `Field`: a small capitalised label over its control.
+fn field(label: &str, class: &str, body: &str) -> String {
+    format!(
+        r#"<div class="{}"><span class="{FIELD_LABEL}">{label}</span>{body}</div>"#,
+        cx(&["flex flex-col gap-1.5", class])
+    )
+}
+
+/// The kit's `Segmented`, as radio buttons so the form sends the choice by itself.
+fn segmented(label: &str, name: &str, options: &[(&str, &str)], chosen: &str) -> String {
+    let mut out = format!(
+        r#"<div role="radiogroup" aria-label="{label}" class="flex gap-0.5 rounded-md border border-border bg-surface p-[3px]">"#
+    );
+    for (value, text) in options {
+        let checked = if *value == chosen { " checked" } else { "" };
         let _ = write!(
-            sheets,
-            r#"<figure><img alt="Page {page}" src="data:image/png;base64,{image}"><figcaption>{page}</figcaption></figure>"#
+            out,
+            r#"<label class="flex flex-1"><input type="radio" name="{name}" value="{value}" class="peer sr-only"{checked}><span class="{SEGMENT}">{text}</span></label>"#
         );
     }
-    if sheets.is_empty() {
-        sheets.push_str(if dialog.busy {
-            "<p>Preparing the preview…</p>"
-        } else {
-            "<p>Page thumbnails are unavailable.</p>"
-        });
+    out.push_str("</div>");
+    out
+}
+
+fn render(view: &Markup) -> String {
+    let choice = view.choice;
+    let to_pdf = choice.destination == "pdf";
+    let count = view.preview.pages;
+    let ranges = count.and_then(|count| parse_page_ranges(&choice.pages, count));
+    let chosen = ranges.as_ref().map(|ranges| pages_in(ranges).count());
+
+    let mut sheets = String::new();
+    for (page, image) in &view.preview.sheets {
+        let _ = write!(
+            sheets,
+            r#"<figure class="flex flex-col items-center gap-1.5"><div class="print-sheet grid place-items-center overflow-hidden rounded-sm bg-[white] p-2 shadow-1 transition-[width,height] duration-150"><img alt="Page {page}" class="max-h-full max-w-full object-contain" src="data:image/png;base64,{image}"></div><figcaption class="text-2xs text-text-muted tabular-nums">{page}</figcaption></figure>"#
+        );
     }
-    let selected_pages = dialog
-        .preview
-        .pages
-        .and_then(|count| parse_page_ranges(&choice.pages, count))
-        .map(|ranges| pages_in(&ranges).count());
-    if let Some(count) = selected_pages.filter(|count| *count > MAX_PREVIEW as usize)
-        && !dialog.preview.sheets.is_empty()
+    if let Some(more) = chosen
+        .filter(|chosen| *chosen > MAX_PREVIEW as usize && !view.preview.sheets.is_empty())
+        .map(|chosen| chosen - MAX_PREVIEW as usize)
     {
         let _ = write!(
             sheets,
-            r#"<p class="print-more">and {} more</p>"#,
-            count - MAX_PREVIEW as usize
+            r#"<p class="w-full text-center text-xs text-text-muted">and {more} more</p>"#
         );
     }
-    let count = selected_pages.map_or_else(String::new, |count| {
-        if print_to_pdf {
-            format!("{count} {}", if count == 1 { "page" } else { "pages" })
+    let sheets = if !sheets.is_empty() {
+        format!(r#"<div class="flex flex-wrap content-start justify-center gap-5">{sheets}</div>"#)
+    } else {
+        // Drawing the page takes a moment, and needs Poppler's tools.
+        let note = if view.busy {
+            "Preparing the preview…"
         } else {
-            let count =
-                (count * usize::from(choice.copies)).div_ceil(if choice.two_sided { 2 } else { 1 });
+            "Page thumbnails are unavailable."
+        };
+        format!(r#"<p class="grid h-full place-items-center text-text-muted">{note}</p>"#)
+    };
+    let no_pages = count.is_some() && ranges.is_none();
+    let preview = format!(
+        r#"<div data-print-preview-area class="contents"><div data-print-sheets class="contents"{}>{sheets}</div><p data-print-none class="grid h-full place-items-center text-text-muted"{}>No pages chosen</p></div>"#,
+        if no_pages { " hidden" } else { "" },
+        if no_pages { "" } else { " hidden" },
+    );
+
+    let count_text = match (count, chosen) {
+        (Some(_), Some(pages)) if to_pdf => {
+            format!("{pages} {}", if pages == 1 { "page" } else { "pages" })
+        }
+        (Some(_), Some(pages)) => {
+            let sheets =
+                (pages * usize::from(choice.copies)).div_ceil(if choice.two_sided { 2 } else { 1 });
             format!(
-                "{count} {} of paper",
-                if count == 1 { "sheet" } else { "sheets" }
+                "{sheets} {} of paper",
+                if sheets == 1 { "sheet" } else { "sheets" }
             )
         }
-    });
-    let selected = |value| if value { " selected" } else { "" };
-    let mut destination = String::new();
-    for printer in &dialog.preview.printers {
+        (Some(_), None) if to_pdf => "0 pages".into(),
+        (Some(_), None) => "0 sheets of paper".into(),
+        _ => String::new(),
+    };
+
+    let mut destination = format!(
+        r#"<select name="destination" aria-label="Destination" class="{}"{}>"#,
+        select_class(""),
+        if view.busy && view.preview.pages.is_none() {
+            " disabled"
+        } else {
+            ""
+        }
+    );
+    for printer in &view.preview.printers {
         let _ = write!(
             destination,
             r#"<option value="{}"{}>{}</option>"#,
             pages::escape(&printer.name),
-            selected(printer.name == choice.destination),
+            if printer.name == choice.destination {
+                " selected"
+            } else {
+                ""
+            },
             pages::escape(&printer.display_name)
         );
     }
     let _ = write!(
         destination,
-        "<option value=\"pdf\"{}>Save as PDF</option>",
-        selected(print_to_pdf)
+        r#"<option value="pdf"{}>Save as PDF</option></select><span data-print-no-printers class="text-xs text-text-muted"{}>No printers found. You can still save as PDF.</span>"#,
+        if to_pdf { " selected" } else { "" },
+        if view.preview.printers.is_empty() && !view.busy {
+            ""
+        } else {
+            " hidden"
+        }
     );
-    let problem = dialog
-        .problem
-        .as_deref()
-        .map_or_else(String::new, |problem| {
-            format!("<p role=\"alert\">{}</p>", pages::escape(problem))
-        });
-    let no_printers = if dialog.preview.printers.is_empty() && !dialog.busy {
-        "<small>No printers found. You can still save as PDF.</small>"
-    } else {
-        ""
-    };
-    let disabled = if dialog.busy { " disabled" } else { "" };
-    let button = if dialog.busy {
-        "Preparing…"
-    } else if print_to_pdf {
-        "Save"
-    } else {
-        "Print"
-    };
-    let title = pages::escape(&dialog.title);
-    let theme = if dialog.dark { "dark" } else { "light" };
-    format!(
-        r#"<div class="print-backdrop" data-theme="{theme}">
-        <a class="print-scrim" href="https://{ACTION_HOST}/change?action=close" aria-hidden="true" tabindex="-1"></a>
-        <div class="print-dialog" role="dialog" aria-modal="true" aria-label="Print">
-        <section class="print-preview" aria-label="Preview">{sheets}</section>
-        <form action="https://{ACTION_HOST}/change" method="get" aria-label="Print settings">
-          <header><h1>Print</h1><span>{count}</span><a href="https://{ACTION_HOST}/change?action=close" aria-label="Close">×</a></header>
-          <div class="print-settings">
-            <div class="print-title">{title}</div>
-            <label>Destination<select name="destination">{destination}</select>{no_printers}</label>
-            <label>Pages<select name="page-selection"><option value="all">All</option><option value="custom"{}>Custom</option></select></label>
-            <label class="print-range">Page range<input name="pages" aria-label="Page range" maxlength="200" placeholder="e.g. 1-3, 5" value="{}"></label>
-            <label class="print-paper">Copies<input type="number" name="copies" min="1" max="99" value="{}"></label>
-            <label>Layout<select name="layout"><option value="portrait">Portrait</option><option value="landscape"{}>Landscape</option></select></label>
-            <label class="print-paper">Colour<select name="color"><option value="color">Colour</option><option value="mono"{}>Black and white</option></select></label>
-            <label class="print-paper print-check"><input type="checkbox" name="duplex"{}>Print on both sides</label>
-            {problem}
-          </div>
-          <footer>
-            <div><button class="print-submit" name="action" value="print"{disabled}>{button}</button><button name="action" value="preview"{disabled}>Update preview</button><a href="https://{ACTION_HOST}/change?action=close">Cancel</a></div>
-            <a href="https://{ACTION_HOST}/change?action=system">Use the system print dialog…</a>
-          </footer>
-        </form></div></div>"#,
-        selected(!choice.pages.is_empty()),
+
+    let placeholder = count.map_or_else(
+        || "e.g. 1-3, 5".to_owned(),
+        |count| format!("e.g. 1-{}, {count}", count.min(3)),
+    );
+    let custom = !choice.pages.is_empty();
+    let pages_field = format!(
+        r#"{}<input name="pages" aria-label="Page range" aria-invalid="{no_pages}" maxlength="200" spellcheck="false" autocomplete="off" placeholder="{}" value="{}" class="print-range {}">"#,
+        segmented(
+            "Pages",
+            "page-selection",
+            &[("all", "All"), ("custom", "Custom")],
+            if custom { "custom" } else { "all" }
+        ),
+        pages::escape(&placeholder),
         pages::escape(&choice.pages),
+        input_class("")
+    );
+    let copies = format!(
+        r#"<input type="number" name="copies" aria-label="Copies" min="1" max="99" value="{}" class="{}">"#,
         choice.copies,
-        selected(choice.landscape),
-        selected(!choice.color),
+        input_class("")
+    );
+    let switch = format!(
+        r#"<label class="print-paper flex items-center justify-between gap-3">Print on both sides<input type="checkbox" role="switch" name="duplex" aria-label="Print on both sides" class="peer sr-only"{}><span aria-hidden="true" class="relative h-5 w-9 shrink-0 rounded-full bg-border-strong transition-colors peer-checked:bg-accent peer-focus-visible:outline-2 peer-focus-visible:outline-offset-1 peer-focus-visible:outline-focus-ring after:absolute after:top-0.5 after:left-0.5 after:size-4 after:rounded-full after:bg-surface after:shadow-1 after:transition-transform peer-checked:after:translate-x-4"></span></label>"#,
         if choice.two_sided { " checked" } else { "" }
+    );
+    let problem = view.problem.map_or_else(String::new, |problem| {
+        format!(
+            r#"<p role="alert" class="text-xs text-danger">{}</p>"#,
+            pages::escape(problem)
+        )
+    });
+    let label = match (view.busy && view.printing, to_pdf) {
+        (true, true) => "Saving…",
+        (true, false) => "Printing…",
+        (false, true) => "Save",
+        (false, false) => "Print",
+    };
+    let disabled = view.busy || chosen == Some(0) || no_pages;
+    let submit = format!(
+        r#"<button type="submit" name="action" value="print" data-print-submit class="{}"{}><span data-print-icon="pdf"{}>{}</span><span data-print-icon="printer"{}>{}</span><span data-print-label>{label}</span></button>"#,
+        button_class(Variant::Primary, Size::Md, "flex-1"),
+        if disabled { " disabled" } else { "" },
+        if to_pdf { "" } else { " hidden" },
+        icon("file-down", 14, 1.75, ""),
+        if to_pdf { " hidden" } else { "" },
+        icon("printer", 14, 1.75, ""),
+    );
+    let state = format!(
+        r#"{}{}{} data-previewed="{}""#,
+        count.map_or_else(String::new, |count| format!(r#" data-pages="{count}""#)),
+        if view.busy { " data-busy" } else { "" },
+        if view.printing { " data-printing" } else { "" },
+        pages::escape(view.previewed),
+    );
+    let close = format!("https://{ACTION_HOST}/change?action=close");
+    let theme = if view.dark { "dark" } else { "light" };
+    format!(
+        r#"<div class="print-backdrop grid place-items-center p-6" data-theme="{theme}"><a class="print-scrim" href="{close}" aria-hidden="true" tabindex="-1"></a><div role="dialog" aria-modal="true" aria-label="Print" class="print-dialog relative flex h-[min(640px,100%)] w-[min(880px,100%)] overflow-hidden rounded-lg border border-border bg-surface shadow-2"><section aria-label="Preview" class="min-w-0 flex-1 overflow-y-auto bg-bg p-6">{preview}</section><form data-print action="https://{ACTION_HOST}/change" method="get" aria-label="Print settings" class="flex w-80 shrink-0 flex-col border-l border-border"{state}><header class="flex h-12 shrink-0 items-center justify-between border-b border-border pr-2 pl-4"><h2 class="font-semibold">Print</h2><span data-print-count class="ml-auto pr-2 text-xs text-text-muted tabular-nums">{count_text}</span><a href="{close}" aria-label="Close" data-tooltip="Close" class="{}">{}</a></header><div class="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto p-4">{}{}{}{}{}{switch}<div data-print-problem>{problem}</div></div><footer class="flex shrink-0 flex-col gap-2 border-t border-border p-4"><div class="flex gap-2">{submit}<a href="{close}" class="{}">Cancel</a><button type="submit" name="action" value="preview" hidden data-print-preview></button></div><a href="https://{ACTION_HOST}/change?action=system" class="self-start text-xs text-text-muted underline-offset-2 hover:text-text hover:underline">Use the system print dialog…</a></footer></form></div></div>"#,
+        icon_button_class(true, ""),
+        icon("x", 14, 1.75, ""),
+        field("Destination", "", &destination),
+        field("Pages", "", &pages_field),
+        field("Copies", "print-paper", &copies),
+        field(
+            "Layout",
+            "",
+            &segmented(
+                "Layout",
+                "layout",
+                &[("portrait", "Portrait"), ("landscape", "Landscape")],
+                if choice.landscape {
+                    "landscape"
+                } else {
+                    "portrait"
+                }
+            )
+        ),
+        field(
+            "Colour",
+            "print-paper",
+            &segmented(
+                "Colour",
+                "color",
+                &[("color", "Colour"), ("mono", "Black and white")],
+                if choice.color { "color" } else { "mono" }
+            )
+        ),
+        button_class(Variant::Ghost, Size::Md, ""),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn preview(pages: Option<u32>, sheets: usize, printers: bool) -> Preview {
+        Preview {
+            pages,
+            sheets: (1..=sheets as u32)
+                .map(|page| (page, "AA==".into()))
+                .collect(),
+            printers: if printers {
+                vec![PrinterChoice {
+                    name: "office".into(),
+                    display_name: "Office printer".into(),
+                    is_default: true,
+                }]
+            } else {
+                Vec::new()
+            },
+        }
+    }
+
+    fn markup<'a>(choice: &'a PrintChoice, preview: &'a Preview, busy: bool) -> Markup<'a> {
+        Markup {
+            choice,
+            preview,
+            busy,
+            printing: false,
+            problem: None,
+            dark: false,
+            previewed: "|portrait",
+        }
+    }
+
+    #[test]
+    fn draws_the_original_box_for_saving_as_pdf() {
+        let choice = PrintChoice {
+            destination: "pdf".into(),
+            ..DEFAULT_PRINT
+        };
+        let preview = preview(Some(14), 12, false);
+        let html = render(&markup(&choice, &preview, false));
+        assert!(html.contains(r#"<h2 class="font-semibold">Print</h2>"#));
+        assert!(html.contains(">14 pages</span>"));
+        assert!(html.contains(r#"<option value="pdf" selected>Save as PDF</option>"#));
+        assert!(
+            html.contains(r#"data-print-no-printers class="text-xs text-text-muted">No printers"#)
+        );
+        assert!(html.contains(r#"role="radiogroup" aria-label="Pages""#));
+        assert!(html.contains(r#"value="all" class="peer sr-only" checked"#));
+        assert!(html.contains(r#"placeholder="e.g. 1-3, 14""#));
+        assert!(html.contains(r#"role="radiogroup" aria-label="Layout""#));
+        assert!(html.contains(r#"role="switch" name="duplex""#));
+        assert!(html.contains("and 2 more"));
+        assert_eq!(html.matches("<figure").count(), 12);
+        assert!(html.contains(r#"<span data-print-label>Save</span>"#));
+        assert!(html.contains("Use the system print dialog…"));
+        assert!(html.contains(r#" data-pages="14" data-previewed="|portrait""#));
+        assert!(!html.contains("Update preview"));
+    }
+
+    #[test]
+    fn counts_sheets_of_paper_for_a_printer() {
+        let choice = PrintChoice {
+            destination: "office".into(),
+            pages: "1-3".into(),
+            copies: 2,
+            two_sided: true,
+            ..DEFAULT_PRINT
+        };
+        let preview = preview(Some(5), 3, true);
+        let mut view = markup(&choice, &preview, true);
+        view.printing = true;
+        let html = render(&view);
+        assert!(html.contains(">3 sheets of paper</span>"));
+        assert!(html.contains(r#"<option value="office" selected>Office printer</option>"#));
+        assert!(html.contains(r#"value="custom" class="peer sr-only" checked"#));
+        assert!(html.contains(r#"<span data-print-label>Printing…</span>"#));
+        assert!(html.contains(r#"data-print-submit class="#) && html.contains(" disabled>"));
+        assert!(html.contains(" data-busy data-printing"));
+    }
+
+    #[test]
+    fn a_range_outside_the_document_chooses_no_pages() {
+        let choice = PrintChoice {
+            destination: "pdf".into(),
+            pages: "9".into(),
+            ..DEFAULT_PRINT
+        };
+        let preview = preview(Some(4), 0, false);
+        let html = render(&markup(&choice, &preview, false));
+        assert!(html.contains(r#"<p data-print-none class="grid h-full place-items-center text-text-muted">No pages chosen</p>"#));
+        assert!(html.contains(r#"aria-invalid="true""#));
+        assert_eq!(preview_key(" 1-2 ", true), "1-2|landscape");
+    }
 }
 
 wrap_client! {
@@ -900,9 +1178,13 @@ wrap_load_handler! {
 
     impl LoadHandler {
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
-            if frame.is_some_and(|frame| frame.is_main() != 0) && let Some(window) = state(self.window) {
+            let Some(frame) = frame.filter(|frame| frame.is_main() != 0) else { return };
+            if let Some(window) = state(self.window) {
                 let visible = window.borrow().print_dialog.as_ref().is_some_and(|dialog| dialog.token == self.token);
-                if visible { paint_current(&window); }
+                if visible {
+                    frame.execute_java_script(Some(&CefString::from(SCRIPT)), None, 0);
+                    paint_current(&window);
+                }
             }
         }
     }
