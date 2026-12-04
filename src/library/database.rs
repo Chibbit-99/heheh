@@ -323,12 +323,11 @@ fn restore_legacy_state(data: &mut Data) {
     data.library
         .values
         .set("settings:vertical-default-applied", json!(true));
-    match raw.get("startup").and_then(Value::as_str) {
-        Some(mode @ ("restore" | "new-tab" | "pages")) => {
-            settings.restore_session = mode == "restore";
-            settings.open_startup_pages = mode == "pages";
-        }
-        _ => {}
+    if let Some(mode @ ("restore" | "new-tab" | "pages")) =
+        raw.get("startup").and_then(Value::as_str)
+    {
+        settings.restore_session = mode == "restore";
+        settings.open_startup_pages = mode == "pages";
     }
     if let Some(pages) = raw.get("startupPages").and_then(Value::as_array) {
         settings.startup_pages = pages

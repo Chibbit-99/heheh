@@ -152,6 +152,9 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
         for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.starts_with("SCB_SAVE ") {
+                eprintln!("{line}");
+            }
             if line.starts_with("SCB_FIND ")
                 || line.starts_with("SCB_TAB_TEXT ")
                 || line.starts_with("SCB_SAVE ")
@@ -1241,18 +1244,96 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
     xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
     xdotool(&["key", "Return", "alt+s"]);
     find_trace(&events, "SCB_SAVE chosen format=mhtml");
-    let archive = wait_for("atomic native MHTML save", || {
-        let text = std::fs::read_to_string(&output)
-            .ok()?
-            .replace("=\r\n", "")
-            .replace("=\n", "");
-        (text.contains("multipart/related")
-            && text.contains("saved.css")
-            && text.contains("rgb(12, 34, 56)"))
-        .then_some(text)
-    });
-    assert!(archive.contains("A rendered archive with a subresource"));
-    assert!(archive.contains("Content-Location:"));
+    find_trace(&events, "SCB_SAVE result success=1");
+    find_trace(&events, "SCB_SAVE write success=true");
+    let archive = std::fs::read_to_string(&output).expect("saved archive at the chosen path");
+    assert!(
+        archive.contains("multipart/related"),
+        "archive must be multipart MIME"
+    );
+    let parts = mhtml_text_parts(&archive);
+    let html = parts
+        .iter()
+        .find(|(headers, _)| headers.contains("Content-Type: text/html"))
+        .expect("HTML part");
+    assert!(html.1.contains("A rendered archive with a subresource"));
+    let css = parts
+        .iter()
+        .find(|(headers, _)| headers.contains("saved.css"))
+        .expect("captured stylesheet, not merely a link in the HTML");
+    assert!(css.0.contains("Content-Location:"));
+    assert!(
+        css.1.contains("rgb(12, 34, 56)"),
+        "decoded stylesheet: {}",
+        css.1
+    );
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("archive fixture shutdown", || browser.0.try_wait().unwrap()).success());
+}
+
+// Chromium may encode stylesheet parts as base64 and HTML as quoted-printable.
+// Inspect decoded MIME payloads rather than searching the transfer encoding.
+fn mhtml_text_parts(archive: &str) -> Vec<(String, String)> {
+    use base64::Engine;
+    let (envelope, _) = archive.split_once("\r\n\r\n").expect("MIME envelope");
+    let boundary = envelope
+        .split("boundary=\"")
+        .nth(1)
+        .and_then(|value| value.split('"').next())
+        .expect("MIME boundary");
+    archive
+        .split(&format!("--{boundary}"))
+        .skip(1)
+        .filter_map(|part| {
+            let (headers, body) = part.trim_start_matches("\r\n").split_once("\r\n\r\n")?;
+            let body = body.trim_end_matches("\r\n");
+            let bytes = if headers
+                .to_ascii_lowercase()
+                .contains("content-transfer-encoding: base64")
+            {
+                let compact: String = body
+                    .chars()
+                    .filter(|ch| !ch.is_ascii_whitespace())
+                    .collect();
+                base64::engine::general_purpose::STANDARD
+                    .decode(compact)
+                    .ok()?
+            } else if headers
+                .to_ascii_lowercase()
+                .contains("content-transfer-encoding: quoted-printable")
+            {
+                let unfolded = body.replace("=\r\n", "");
+                let bytes = unfolded.as_bytes();
+                let mut decoded = Vec::new();
+                let mut index = 0;
+                while index < bytes.len() {
+                    if bytes[index] == b'='
+                        && index + 2 < bytes.len()
+                        && let Ok(hex) = std::str::from_utf8(&bytes[index + 1..index + 3])
+                        && let Ok(byte) = u8::from_str_radix(hex, 16)
+                    {
+                        decoded.push(byte);
+                        index += 3;
+                        continue;
+                    }
+                    decoded.push(bytes[index]);
+                    index += 1;
+                }
+                decoded
+            } else {
+                body.as_bytes().to_vec()
+            };
+            String::from_utf8(bytes)
+                .ok()
+                .map(|body| (headers.into(), body))
+        })
+        .collect()
+}
+
+#[test]
+fn mhtml_assertions_decode_stylesheet_and_html_transfer_encodings() {
+    let archive = "Content-Type: multipart/related; boundary=\"test\"\r\n\r\n--test\r\nContent-Type: text/html\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n<p id=3D\"a\">Line=\r\n two</p>\r\n--test\r\nContent-Type: text/css\r\nContent-Location: http://example.test/saved.css\r\nContent-Transfer-Encoding: base64\r\n\r\ncCB7IGNvbG9yOiByZWQ7IH0=\r\n--test--\r\n";
+    let parts = mhtml_text_parts(archive);
+    assert_eq!(parts[0].1, "<p id=\"a\">Line two</p>");
+    assert_eq!(parts[1].1, "p { color: red; }");
 }
