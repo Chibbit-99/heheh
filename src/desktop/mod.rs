@@ -12,6 +12,7 @@ mod qr_actions;
 mod reader_actions;
 mod reading_page;
 mod sidebar_sites;
+mod site_icons;
 mod site_appearance;
 mod tab_utility_actions;
 mod vertical_tabs;
@@ -920,6 +921,8 @@ fn refresh_bookmarks(window: &BrowserWindow) {
         drop(profile);
         chrome.bookmarks(id, &settings, &bookmarks, &folders);
     }
+    // As the original's publishBookmarks: a bookmark with no icon asks its site once.
+    site_icons::fill_missing(window);
 }
 
 fn active_saved(window: &BrowserWindow) -> SavedTab {

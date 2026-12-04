@@ -57,6 +57,15 @@ wrap_display_handler! {
             persist_sessions();
         }
 
+        fn on_favicon_urlchange(&self, browser: Option<&mut Browser>, icon_urls: Option<&mut CefStringList>) {
+            let (Some(browser), Some(icon_urls)) = (browser, icon_urls) else { return };
+            let raw: *mut sys::_cef_string_list_t = icon_urls.into();
+            let Some(icon) = CefStringList::from(raw).into_iter().next() else { return };
+            let Some(frame) = browser.main_frame() else { return };
+            let page = CefString::from(&frame.url()).to_string();
+            site_icons::page_icon(self.window, &page, &icon);
+        }
+
         fn on_title_change(&self, _browser: Option<&mut Browser>, title: Option<&CefString>) {
             let (Some(window), Some(title)) = (state(self.window), title) else { return };
             let title: String = title.to_string().chars().take(512).collect();
