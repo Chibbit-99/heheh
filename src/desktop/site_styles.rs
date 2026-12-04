@@ -1,6 +1,8 @@
 //! Author-origin inspector sheets support @import without weakening a site's
 //! Content-Security-Policy. Updates are serialized/coalesced per document so
-//! overlapping edits never leave an untracked second sheet behind.
+//! overlapping edits never leave an untracked second sheet behind. Main-frame
+//! load/close callbacks invalidate documents; fragment/history navigation does
+//! not replace the document and must retain its tracked sheet.
 use cef::*;
 use serde_json::Value;
 use std::{
@@ -20,7 +22,7 @@ enum Stage {
 }
 struct Styles {
     browser: Browser,
-    address: String,
+    retired: bool,
     registration: Option<Registration>,
     message: i32,
     stage: Stage,
@@ -35,44 +37,43 @@ struct Styles {
 type Operation = Rc<RefCell<Styles>>;
 thread_local! { static SHEETS: RefCell<BTreeMap<i32, Operation>> = const { RefCell::new(BTreeMap::new()) }; }
 
-pub(super) fn apply(frame: &Frame, address: &str, css: &str) -> bool {
+pub(super) fn apply(frame: &Frame, css: &str) -> bool {
     let Some(browser) = frame.browser() else {
         return false;
     };
     let id = browser.identifier();
     let existing = SHEETS.with(|sheets| sheets.borrow().get(&id).cloned());
-    let operation = if let Some(operation) =
-        existing.filter(|operation| operation.borrow().address == address)
-    {
-        operation.borrow_mut().desired = css.into();
-        operation
-    } else {
-        let Some(host) = browser.host() else {
-            return false;
+    let operation =
+        if let Some(operation) = existing.filter(|operation| !operation.borrow().retired) {
+            operation.borrow_mut().desired = css.into();
+            operation
+        } else {
+            let Some(host) = browser.host() else {
+                return false;
+            };
+            let operation = Rc::new(RefCell::new(Styles {
+                browser,
+                retired: false,
+                registration: None,
+                message: 0,
+                stage: Stage::Frame,
+                frame: String::new(),
+                sheet: None,
+                desired: css.into(),
+                writing: String::new(),
+                applied: String::new(),
+                running: false,
+                revision: 0,
+            }));
+            let Some(registration) = host.add_dev_tools_message_observer(Some(
+                &mut StyleEvents::new(Rc::downgrade(&operation)),
+            )) else {
+                return false;
+            };
+            operation.borrow_mut().registration = Some(registration);
+            SHEETS.with(|sheets| sheets.borrow_mut().insert(id, operation.clone()));
+            operation
         };
-        let operation = Rc::new(RefCell::new(Styles {
-            browser,
-            address: address.into(),
-            registration: None,
-            message: 0,
-            stage: Stage::Frame,
-            frame: String::new(),
-            sheet: None,
-            desired: css.into(),
-            writing: String::new(),
-            applied: String::new(),
-            running: false,
-            revision: 0,
-        }));
-        let Some(registration) = host
-            .add_dev_tools_message_observer(Some(&mut StyleEvents::new(Rc::downgrade(&operation))))
-        else {
-            return false;
-        };
-        operation.borrow_mut().registration = Some(registration);
-        SHEETS.with(|sheets| sheets.borrow_mut().insert(id, operation.clone()));
-        operation
-    };
     begin(&operation);
     true
 }
@@ -86,11 +87,8 @@ pub(super) fn forget(id: i32) {
 
 fn current(operation: &Operation) -> bool {
     let styles = operation.borrow();
-    styles.browser.is_valid() != 0
-        && styles
-            .browser
-            .main_frame()
-            .is_some_and(|frame| CefString::from(&frame.url()).to_string() == styles.address)
+    !styles.retired
+        && styles.browser.is_valid() != 0
         && SHEETS.with(|sheets| {
             sheets
                 .borrow()
@@ -99,22 +97,26 @@ fn current(operation: &Operation) -> bool {
         })
 }
 fn retire(operation: &Operation) {
+    let id = {
+        let mut styles = operation.borrow_mut();
+        styles.retired = true;
+        styles.message = 0;
+        styles.browser.identifier()
+    };
     post_task(
         ThreadId::UI,
-        Some(&mut RetireSheet::new(
-            operation.borrow().browser.identifier(),
-            Rc::downgrade(operation),
-        )),
+        Some(&mut RetireSheet::new(id, Rc::downgrade(operation))),
     );
 }
 wrap_task! {
     struct RetireSheet { id: i32, operation: Weak<RefCell<Styles>> }
     impl Task {
         fn execute(&self) {
-            SHEETS.with(|sheets| {
+            let retired = SHEETS.with(|sheets| {
                 let mut sheets = sheets.borrow_mut();
-                if self.operation.upgrade().is_some_and(|operation| sheets.get(&self.id).is_some_and(|registered| Rc::ptr_eq(registered, &operation))) { sheets.remove(&self.id); }
+                if self.operation.upgrade().is_some_and(|operation| sheets.get(&self.id).is_some_and(|registered| Rc::ptr_eq(registered, &operation))) { sheets.remove(&self.id) } else { None }
             });
+            drop(retired);
         }
     }
 }
@@ -199,7 +201,7 @@ wrap_dev_tools_message_observer! {
         fn on_dev_tools_method_result(&self, _browser: Option<&mut Browser>, id: i32, success: i32, data: Option<&[u8]>) {
             let Some(operation) = self.operation.upgrade() else { return };
             let (message, stage) = { let styles = operation.borrow(); (styles.message, styles.stage) };
-            if id != message { return; }
+            if id != message || id == 0 { return; }
             if success == 0 || !current(&operation) { retire(&operation); return; }
             let Some(value) = data.filter(|data| data.len() <= 512 * 1024).and_then(|data| serde_json::from_slice::<Value>(data).ok()) else { retire(&operation); return };
             match stage {

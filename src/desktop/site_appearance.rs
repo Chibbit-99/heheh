@@ -212,7 +212,7 @@ pub(super) fn apply(frame: &Frame, url: &str, settings: &SiteAppearance, allow_c
     if css.is_empty() && !allow_clear {
         return;
     }
-    if super::site_styles::apply(frame, url, &css) {
+    if super::site_styles::apply(frame, &css) {
         return;
     }
     // Best-effort fallback when a closing browser cannot attach DevTools.

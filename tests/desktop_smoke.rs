@@ -222,9 +222,10 @@ fn focus_document(window: &str) {
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
-        "/import-style" => ("Waiting for imported site CSS", r#"<p id="saved-archive">An imported author stylesheet</p><script>
+        "/import-style" => ("Waiting for imported site CSS", r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'none'"><p id="saved-archive">An imported author stylesheet</p><script>
             setInterval(() => {
-                if (getComputedStyle(document.getElementById('saved-archive')).color === 'rgb(12, 34, 56)') document.title = 'Imported site CSS applied';
+                const color = getComputedStyle(document.getElementById('saved-archive')).color;
+                document.title = color === 'rgb(12, 34, 56)' ? 'Imported site CSS applied' : color === 'rgb(45, 67, 89)' ? 'Updated site CSS applied' : 'Site CSS removed';
             }, 40);
         </script>"#.into()),
         "/picker" => ("Picker fixture", format!(r#"<div id="picker-target">{}</div><script>
@@ -1747,13 +1748,54 @@ fn native_site_css_imports_work_without_weakening_the_page_policy() {
     profile.changed();
     profile.flush().unwrap();
     drop(profile);
-    let mut browser = launch(
+    let (mut browser, events) = launch_find(
         directory.path(),
-        Some(&format!("http://127.0.0.1:{port}/import-style")),
+        &format!("http://127.0.0.1:{port}/import-style"),
     );
     let window = wait_for("native imported author stylesheet", || {
         window_with_title("Imported site CSS applied")
     });
+    find_trace(&events, "SCB_FIND loaded");
+    // Same-address reload gets a fresh document: history deduplication must not
+    // skip reinserting its style, nor retain the old DevTools registration.
+    xdotool(&["windowfocus", &window, "key", "ctrl+r"]);
+    find_trace(&events, "SCB_FIND loaded");
+    expect_title(&window, "Imported site CSS applied");
+    // Same-document URL changes must not orphan the old stylesheet when
+    // subsequent edits replace or clear it.
+    enter(&format!(
+        "http://127.0.0.1:{port}/import-style#same-document"
+    ));
+    expect_title(&window, "Imported site CSS applied");
+    xdotool(&["key", "ctrl+t"]);
+    for css in ["#saved-archive { color: rgb(45, 67, 89); }", ""] {
+        for _ in events.try_iter() {}
+        enter("sc://site-appearance/?edit=127.0.0.1");
+        expect_title(&window, "Site appearance");
+        find_trace(&events, "SCB_FIND loaded");
+        // Click the actual textarea rather than assuming a queued address-to-
+        // document focus handoff has completed on a busy native runner.
+        xdotool(&["mousemove", "--window", &window, "620", "250", "click", "1"]);
+        xdotool(&["key", "ctrl+a", "BackSpace"]);
+        if !css.is_empty() {
+            xdotool(&["type", "--clearmodifiers", css]);
+        }
+        xdotool(&["key", "--delay", "100", "Tab", "Tab", "Return"]);
+        wait_for("updated appearance persisted", || {
+            let data = read_profile(directory.path())?;
+            (data.settings.site_appearance.css("127.0.0.1") == css).then_some(())
+        });
+        xdotool(&["key", "ctrl+1"]);
+        expect_title(
+            &window,
+            if css.is_empty() {
+                "Site CSS removed"
+            } else {
+                "Updated site CSS applied"
+            },
+        );
+        xdotool(&["key", "ctrl+2"]);
+    }
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(
         wait_for("imported stylesheet shutdown", || browser

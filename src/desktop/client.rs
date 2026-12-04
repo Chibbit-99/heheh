@@ -348,28 +348,30 @@ wrap_load_handler! {
             if frame.is_main() == 0 || status == 0 { return; }
             super::find_actions::loaded(&window, self.tab);
             if !is_web(&url) { return; }
-            let (profile, title) = {
+            let (profile, title, record) = {
                 let mut state = window.borrow_mut();
                 let profile = state.profile.clone();
                 let Some(tab) = state.tabs.iter_mut().find(|tab| tab.id == self.tab) else { return };
-                if tab.last_recorded.as_deref() == Some(&url) {
-                    return;
-                }
+                let record = tab.last_recorded.as_deref() != Some(&url);
                 tab.last_recorded = Some(url.clone());
                 let title = if tab.saved.title == url { "" } else { &tab.saved.title };
-                (profile, title.to_owned())
+                (profile, title.to_owned(), record)
             };
             if let Ok(mut profile) = profile.lock() {
+                // Appearance belongs to this document, not to history dedup:
+                // reloading the same address must install a fresh stylesheet.
                 super::site_appearance::apply(
                     frame,
                     &url,
                     &profile.data.settings.site_appearance,
                     false,
                 );
-                profile.record_visit(&url, &title);
-                flush(&mut profile);
+                if record {
+                    profile.record_visit(&url, &title);
+                    flush(&mut profile);
+                }
             }
-            enqueue(self.window, Command::TabUtility(super::tab_utility_actions::Action::Visited(url)));
+            if record { enqueue(self.window, Command::TabUtility(super::tab_utility_actions::Action::Visited(url))); }
         }
 
         fn on_load_error(
