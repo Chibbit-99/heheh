@@ -58,6 +58,14 @@ impl Reporting {
             sender,
         };
         if let Ok(mut profile) = reporting.profile.lock() {
+            if let Some(directory) = profile.directory() {
+                let journal = directory.join(scterra::reports::panic_log::FILE_NAME);
+                reporting.dispatch(scterra::reports::panic_log::recover(
+                    &mut profile,
+                    &journal,
+                    &reporting.environment,
+                ));
+            }
             reporting.dispatch(runtime::start(
                 &mut profile,
                 now_ms() as i64,

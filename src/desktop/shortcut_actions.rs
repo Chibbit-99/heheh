@@ -14,6 +14,10 @@ pub(super) fn install(window: &BrowserWindow) {
         .lock()
         .map(|profile| profile.data.settings.shortcut_overrides.clone())
         .unwrap_or_default();
+    let signature = (overrides.clone(), permission_actions::current_id(window));
+    if window.borrow().shortcut_signature.as_ref() == Some(&signature) {
+        return;
+    }
     let mut combos: Vec<String> = shortcuts::build_keymap(&overrides)
         .keys()
         .map(|key| (*key).to_owned())
@@ -62,6 +66,7 @@ pub(super) fn install(window: &BrowserWindow) {
     for (combo, command) in [
         ("Ctrl+Shift+W", Command::CloseWindow),
         ("Ctrl+Alt+S", Command::SaveMhtml),
+        ("Ctrl+Alt+H", Command::PickElement),
     ] {
         if shortcuts::resolve_shortcut(combo, &overrides, false, false).is_none()
             && let Some((key, shift, ctrl, alt)) = native_combo(combo)
@@ -85,7 +90,11 @@ pub(super) fn install(window: &BrowserWindow) {
         .iter()
         .map(|(_, _, _, _, command)| command.clone())
         .collect();
-    window.borrow_mut().shortcut_actions = actions;
+    {
+        let mut state = window.borrow_mut();
+        state.shortcut_actions = actions;
+        state.shortcut_signature = Some(signature);
+    }
     for (index, (key, shift, ctrl, alt, _)) in bindings.iter().enumerate() {
         native.set_accelerator(
             index as i32 + 1,

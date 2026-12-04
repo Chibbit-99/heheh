@@ -168,6 +168,7 @@ wrap_life_span_handler! {
 
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             if let Some(browser) = browser {
+                super::element_picker::cancel(browser.identifier());
                 APP.with(|app| {
                     if let Some(app) = app.borrow_mut().as_mut() {
                         app.browsers.remove(&browser.identifier());
@@ -319,12 +320,14 @@ wrap_load_handler! {
             }
         }
 
-        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition: TransitionType) {
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
                 && let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == self.tab)
             {
                 tab.audible.clear();
+                tab.document_epoch = tab.document_epoch.saturating_add(1);
+                if let Some(browser) = browser { super::element_picker::cancel(browser.identifier()); }
             }
         }
 

@@ -16,3 +16,5 @@ pub mod report;
 pub mod report_call;
 pub mod runtime;
 pub mod slides;
+
+pub mod panic_log;

@@ -409,6 +409,10 @@ impl Profile {
         }
     }
 
+    pub fn directory(&self) -> Option<&Path> {
+        self.directory.as_deref()
+    }
+
     pub fn is_private(&self) -> bool {
         self.directory.is_none()
     }

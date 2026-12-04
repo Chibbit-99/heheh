@@ -5,6 +5,7 @@ mod chrome;
 mod clear_data;
 mod client;
 mod downloads;
+mod element_picker;
 mod file_actions;
 mod find_actions;
 mod pages;
@@ -140,6 +141,8 @@ enum Command {
     OpenFile,
     SaveHtml,
     SaveMhtml,
+    PickElement,
+    PickedElement(TabId, u64, String, String),
     ShareQr,
     ViewSource,
     ToggleReader,
@@ -157,6 +160,7 @@ struct Tab {
     loading: bool,
     failed: bool,
     last_active_at: i64,
+    document_epoch: u64,
     /// The frames of its page now playing sound.
     audible: audible::Frames,
 }
@@ -188,6 +192,10 @@ struct WindowState {
     text_search: find_actions::TextSearch,
     print_dialog: Option<print_dialog::Dialog>,
     shortcut_actions: Vec<Command>,
+    shortcut_signature: Option<(
+        scterra::tab_tools::shortcuts::ShortcutOverrides,
+        Option<u64>,
+    )>,
     recent_cycle: scterra::tab_tools::shortcuts::RecentCycle,
 }
 
@@ -212,6 +220,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             .to_owned(),
     };
     let profile = Profile::open(data_dir.clone())?;
+    scterra::reports::panic_log::install(data_dir.join(scterra::reports::panic_log::FILE_NAME));
     let last_download = profile
         .data
         .downloads
@@ -453,6 +462,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         text_search: Default::default(),
         print_dialog: None,
         shortcut_actions: Vec::new(),
+        shortcut_signature: None,
         recent_cycle: Default::default(),
     }));
     APP.with(|app| {
@@ -482,6 +492,7 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
         loading: false,
         failed: false,
         last_active_at: scterra::profile::now_ms() as i64,
+        document_epoch: 0,
         audible: audible::Frames::default(),
     }
 }
@@ -2375,6 +2386,10 @@ fn dispatch(id: WindowId, command: Command) {
         Command::OpenFile => file_actions::open(&window),
         Command::SaveHtml => file_actions::save_html(&window),
         Command::SaveMhtml => file_actions::save_mhtml(&window),
+        Command::PickElement => element_picker::start(&window),
+        Command::PickedElement(tab, epoch, address, selector) => {
+            site_appearance::picked(&window, tab, epoch, &address, &selector)
+        }
         Command::ToggleReader => reader_actions::toggle(&window),
         Command::TranslateMenu => {}
         Command::Translate(language) => assistant_actions::translate(&window, language),
@@ -2428,6 +2443,7 @@ const MENU: &[(&str, Command)] = &[
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
     ("Save page as web archive (MHTML)", Command::SaveMhtml),
+    ("Hide part of this page", Command::PickElement),
     ("Reader view", Command::ToggleReader),
     ("Translate page", Command::TranslateMenu),
     ("Print", Command::Print),

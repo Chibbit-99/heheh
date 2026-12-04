@@ -151,6 +151,41 @@ pub(super) fn change(window: &BrowserWindow, id: TabId, route: &Url) {
     }
 }
 
+pub(super) fn picked(
+    window: &BrowserWindow,
+    tab: TabId,
+    epoch: u64,
+    address: &str,
+    selector: &str,
+) {
+    let current =
+        window.borrow().tabs.iter().any(|item| {
+            item.id == tab && item.document_epoch == epoch && item.saved.url == address
+        });
+    if !current || !scterra::site_tweaks::is_safe_selector(selector) {
+        return;
+    }
+    let Some(site) = site_of(address) else { return };
+    let profile = window.borrow().profile.clone();
+    let appearance = {
+        let Ok(mut profile) = profile.lock() else {
+            return;
+        };
+        if !profile
+            .data
+            .settings
+            .site_appearance
+            .hide_selector(&site, selector)
+        {
+            return;
+        }
+        profile.changed();
+        flush(&mut profile);
+        profile.data.settings.site_appearance.clone()
+    };
+    update_tabs(&profile, &site, &appearance);
+}
+
 fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
     for window in profile_windows(profile) {
         let views: Vec<_> = window

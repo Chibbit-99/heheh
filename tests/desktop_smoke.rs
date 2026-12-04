@@ -159,6 +159,7 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
                 || line.starts_with("SCB_TAB_TEXT ")
                 || line.starts_with("SCB_SAVE ")
                 || line.starts_with("SCB_PERMISSION ")
+                || line.starts_with("SCB_PICK ")
             {
                 let _ = send.send(line);
             } else {
@@ -193,6 +194,15 @@ fn enter(address: &str) {
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
+        "/picker" => ("Picker fixture", format!(r#"<div id="picker-target">{}</div><script>
+            setInterval(() => {{
+                const target = document.getElementById('picker-target');
+                const host = document.querySelector('scterra-picker');
+                if (getComputedStyle(target).display === 'none') document.title = 'Picked part hidden';
+                else if (host && host.shadowRoot === null && window.__scterraPicking === undefined) document.title = 'Picker isolated';
+                else document.title = 'Picker fixture';
+            }}, 40);
+        </script>"#, "<p>A browser-owned isolated picker can select this page element.</p>".repeat(24))),
         "/permissions" => ("Checking native permissions", r#"<script>
             (async () => {
                 try {
@@ -1006,7 +1016,7 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
     // main-frame completion before activating the actual, trusted clear link.
     // Re-entering the same URL here races the old title against the new load.
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["windowfocus", &window, "key", "alt+c"]);
+    xdotool(&["windowfocus", &window, "key", "ctrl+l", "Escape", "alt+c"]);
     wait_for("native log clear persisted", || {
         read_profile(directory.path())?
             .reporter
@@ -1249,7 +1259,7 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
     let dialog = wait_for("native Save page chooser", || {
         window_with_title("Save page")
     });
-    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l", "ctrl+a"]);
     xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
     xdotool(&["key", "Return", "alt+s"]);
     find_trace(&events, "SCB_SAVE chosen format=mhtml");
@@ -1377,7 +1387,7 @@ fn native_download_persists_matches_the_repository_and_clear_keeps_the_file() {
     xdotool(&["windowfocus", &window]);
     enter(&format!("http://127.0.0.1:{port}/download-fixture.txt"));
     let dialog = wait_for("native download save chooser", || window_with_title("Save"));
-    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l", "ctrl+a"]);
     xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
     xdotool(&["key", "Return", "alt+s"]);
     let completed = wait_for("CEF completion mirrored into repository", || {
@@ -1396,7 +1406,7 @@ fn native_download_persists_matches_the_repository_and_clear_keeps_the_file() {
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(wait_for("download shutdown", || browser.0.try_wait().unwrap()).success());
     drop(browser);
-    let mut browser = launch(directory.path(), Some("sc://downloads/"));
+    let (mut browser, events) = launch_find(directory.path(), "sc://downloads/");
     let window = wait_for("downloads after native restart", || {
         window_with_title("Downloads")
     });
@@ -1404,7 +1414,8 @@ fn native_download_persists_matches_the_repository_and_clear_keeps_the_file() {
         read_profile(directory.path()).unwrap().downloads[0],
         completed
     );
-    xdotool(&["windowfocus", &window, "key", "alt+c"]);
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+l", "Escape", "alt+c"]);
     wait_for("native clear finished removes both record views", || {
         let data = read_profile(directory.path())?;
         (data.downloads.is_empty() && data.library.downloads.list().is_empty()).then_some(())
@@ -1560,7 +1571,7 @@ fn native_permission_prompts_can_be_answered_revoked_live_and_cancelled_on_close
     let (send, events) = mpsc::channel();
     thread::spawn(move || {
         for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
-            if line.starts_with("SCB_PERMISSION ") {
+            if line.starts_with("SCB_PERMISSION ") || line.starts_with("SCB_FIND ") {
                 let _ = send.send(line);
             } else {
                 eprintln!("{line}");
@@ -1582,9 +1593,11 @@ fn native_permission_prompts_can_be_answered_revoked_live_and_cancelled_on_close
         saved.library.permissions.get(&origin, "microphone"),
         Some(false)
     );
+    for _ in events.try_iter() {}
     enter("sc://permissions/");
     expect_title(&window, "Site permissions");
-    xdotool(&["key", "alt+r"]);
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["key", "ctrl+l", "Escape", "alt+r"]);
     wait_for("live revoke persisted", || {
         let data = read_profile(directory.path())?;
         data.library
@@ -1630,4 +1643,57 @@ fn native_permission_prompts_can_be_answered_revoked_live_and_cancelled_on_close
             .unwrap())
         .success()
     );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_element_picker_is_isolated_cancelable_and_persists_the_selected_part() {
+    let directory = tempfile::tempdir().unwrap();
+    let port = fixture_server();
+    let (mut browser, events) =
+        launch_find(directory.path(), &format!("http://127.0.0.1:{port}/picker"));
+    let window = wait_for("element picker fixture", || {
+        window_with_title("Picker fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+alt+h"]);
+    find_trace(&events, "SCB_PICK ready");
+    expect_title(&window, "Picker isolated");
+    xdotool(&["key", "Escape"]);
+    expect_title(&window, "Picker fixture");
+    assert_eq!(
+        read_profile(directory.path())
+            .unwrap()
+            .settings
+            .site_appearance
+            .hidden_count("127.0.0.1"),
+        0
+    );
+    xdotool(&["key", "ctrl+alt+h"]);
+    find_trace(&events, "SCB_PICK ready");
+    expect_title(&window, "Picker isolated");
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "500",
+        "400",
+        "key",
+        "Up",
+        "Return",
+    ]);
+    expect_title(&window, "Picked part hidden");
+    wait_for("picked selector persisted", || {
+        let data = read_profile(directory.path())?;
+        (data.settings.site_appearance.hidden_count("127.0.0.1") == 1).then_some(())
+    });
+    xdotool(&["key", "ctrl+q"]);
+    assert!(wait_for("picker shutdown", || browser.0.try_wait().unwrap()).success());
+    drop(browser);
+    let mut browser = launch(directory.path(), None);
+    let window = wait_for("picked appearance after restart", || {
+        window_with_title("Picked part hidden")
+    });
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("picker restart shutdown", || browser.0.try_wait().unwrap()).success());
 }
