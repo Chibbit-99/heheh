@@ -1018,19 +1018,20 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let js_article_url = format!("http://127.0.0.1:{port}/js-article");
     enter(&js_article_url);
     expect_title(&window, "Client article ready");
-    let js_visits_before =
-        wait_for("client-rendered article main-frame load recorded", || {
-            visit_count(profile.path(), &js_article_url)
-        });
-    xdotool(&["key", "F9"]);
-    wait_for("sc://reader/ opened for client-rendered DOM article", || {
-        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
+    let js_visits_before = wait_for("client-rendered article main-frame load recorded", || {
+        visit_count(profile.path(), &js_article_url)
     });
+    xdotool(&["key", "F9"]);
+    wait_for(
+        "sc://reader/ opened for client-rendered DOM article",
+        || active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id=")),
+    );
     expect_title(&window, "Client article ready");
     xdotool(&["key", "F9"]);
-    wait_for("F9 returns from client-rendered sc://reader/ article", || {
-        visit_count(profile.path(), &js_article_url).filter(|&count| count > js_visits_before)
-    });
+    wait_for(
+        "F9 returns from client-rendered sc://reader/ article",
+        || visit_count(profile.path(), &js_article_url).filter(|&count| count > js_visits_before),
+    );
 
     let reader_url = format!("http://127.0.0.1:{port}/reader-fixture");
     enter(&reader_url);
