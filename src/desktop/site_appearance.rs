@@ -186,7 +186,7 @@ pub(super) fn picked(
     update_tabs(&profile, &site, &appearance);
 }
 
-fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
+pub(super) fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
     for window in profile_windows(profile) {
         let views: Vec<_> = window
             .borrow()

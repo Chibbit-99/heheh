@@ -1,6 +1,7 @@
 use std::{
     cell::{Cell, RefCell},
-    collections::VecDeque,
+    collections::{BTreeMap, VecDeque},
+    fmt::Write,
     sync::{
         Arc,
         atomic::{AtomicI32, Ordering},
@@ -9,21 +10,34 @@ use std::{
 
 use cef::*;
 use scterra::{
-    navigation::{clean_address, is_web},
-    profile::now_ms,
+    navigation::{clean_address, is_internal, is_web},
+    profile::{Data, now_ms},
     sidebar_sites::{MAX_SIDEBAR_SITES, MAX_SIDEBAR_TITLE_LENGTH, SidebarSite, SidebarSiteState},
 };
-use url::Url;
+use url::{Position, Url};
 
 use super::{
     BrowserWindow, Command, SharedProfile, WindowId, active_chrome, active_saved, chrome, client,
-    enqueue, flush, focus_page, profile_windows, state,
+    enqueue, flush, focus_page, pages, profile_windows, state,
+    vertical_tabs::{
+        ACTION_HOST, ARROW_LEFT, CLOSE, EXTERNAL_LINK, PLUS, ROTATE_CW, SidebarView, ViewKind, icon,
+    },
 };
 
 const KEEP_LOADED: usize = 4;
+/// The original's `sidebarSiteWidth` default, `MIN_WIDTH` and `MAX_WIDTH`.
 const PANEL_WIDTH: i32 = 400;
+const MIN_WIDTH: i32 = 300;
+const MAX_WIDTH: i32 = 720;
 const RAIL_WIDTH: i32 = 44;
-type RenderedRail = (Vec<SidebarSite>, Option<String>, bool);
+const HANDLE_WIDTH: i32 = 6;
+/// The original header's `h-9`.
+const HEADER_HEIGHT: i32 = 36;
+const MENU_OPEN: i32 = 26_100;
+const MENU_RELOAD: i32 = 26_101;
+const MENU_UP: i32 = 26_102;
+const MENU_DOWN: i32 = 26_103;
+const MENU_REMOVE: i32 = 26_104;
 
 #[derive(Clone)]
 pub(super) enum Action {
@@ -34,7 +48,12 @@ pub(super) enum Action {
     Reload,
     OpenTab,
     Close,
-    Menu,
+    /// The rail menu's Open as tab, for any of its sites.
+    OpenSite(String),
+    /// The rail menu's Reload: the open site reloads, another one opens.
+    ReloadSite(String),
+    /// The panel's edge dragged to a width, and whether it was let go.
+    Width(i32, bool),
     Move(String, isize),
     Remove(String),
     Redirect(i32, String),
@@ -75,79 +94,118 @@ pub(super) struct SidebarSites {
     pub(super) rail: Panel,
     pub(super) panel: Panel,
     content: Panel,
-    label: LabelButton,
-    back: LabelButton,
-    reload: LabelButton,
-    menu: LabelButton,
+    handle_slot: Panel,
+    header_slot: Panel,
+    rail_view: RefCell<Option<SidebarView>>,
+    header_view: RefCell<Option<SidebarView>>,
+    handle_view: RefCell<Option<SidebarView>>,
     width: Arc<AtomicI32>,
+    /// The width kept in the settings, or the one being dragged to.
+    preferred: Cell<i32>,
+    /// The room there was at the last fit: the window's width and the tab sidebar's.
+    room: Cell<(i32, i32)>,
     loaded: RefCell<VecDeque<Loaded>>,
     open: Cell<bool>,
     hidden: Cell<scterra::sidebar_sites::HiddenReasons>,
-    window: WindowId,
     resize_revision: Cell<u64>,
     dark: Cell<bool>,
-    rendered_rail: RefCell<Option<RenderedRail>>,
+    has_sites: Cell<bool>,
+    /// The window and its profile's context, for the rail's document, which is made with its first
+    /// markup in it.
+    window: Cell<Option<WindowId>>,
+    context: RefCell<Option<RequestContext>>,
 }
 
 impl SidebarSites {
-    pub(super) fn new(window: WindowId) -> Self {
+    pub(super) fn new() -> Self {
         let rail = panel_create(Some(&mut Width::new(Arc::new(AtomicI32::new(RAIL_WIDTH)))))
             .expect("CEF sites rail");
-        rail.set_to_box_layout(Some(&BoxLayoutSettings {
-            between_child_spacing: 4,
-            inside_border_insets: Insets {
-                top: 8,
-                right: 4,
-                bottom: 0,
-                left: 4,
-            },
-            cross_axis_alignment: AxisAlignment::STRETCH,
-            ..Default::default()
-        }));
+        rail.set_to_fill_layout();
         rail.set_visible(0);
         let width = Arc::new(AtomicI32::new(PANEL_WIDTH));
         let panel = panel_create(Some(&mut Width::new(width.clone()))).expect("CEF site panel");
         let layout = panel
             .set_to_box_layout(Some(&BoxLayoutSettings {
+                horizontal: 1,
                 cross_axis_alignment: AxisAlignment::STRETCH,
                 ..Default::default()
             }))
             .expect("CEF site panel layout");
         panel.set_visible(0);
+        let handle_slot = panel_create(Some(&mut Width::new(Arc::new(AtomicI32::new(
+            HANDLE_WIDTH,
+        )))))
+        .expect("CEF site panel edge");
+        handle_slot.set_to_fill_layout();
+        let (column, column_layout) = chrome::panel(false, 0, 0);
+        let header_slot =
+            panel_create(Some(&mut Height::new(HEADER_HEIGHT))).expect("CEF site panel header");
+        header_slot.set_to_fill_layout();
         let (content, _) = chrome::panel(false, 0, 0);
         content.set_to_fill_layout();
-
-        let (header, header_layout) = chrome::panel(true, 1, 2);
-        let back = control(window, "←", "Panel back", Action::Back);
-        let label = chrome::button(window, "", "Open site", Command::None);
-        label.set_focusable(0);
-        let reload = control(window, "↻", "Reload panel", Action::Reload);
-        let open = control(window, "↗", "Open panel as tab", Action::OpenTab);
-        let menu = control(window, "⋯", "Sidebar site menu", Action::Menu);
-        let close = control(window, "×", "Close sidebar site", Action::Close);
-        for button in [&back, &label, &reload, &open, &menu, &close] {
-            chrome::add(&header, View::from(button));
-        }
-        chrome::flex(&header_layout, View::from(&label), 1);
-        chrome::add(&panel, View::from(&header));
-        chrome::add(&panel, View::from(&content));
-        chrome::flex(&layout, View::from(&content), 1);
+        chrome::add(&column, View::from(&header_slot));
+        chrome::add(&column, View::from(&content));
+        chrome::flex(&column_layout, View::from(&content), 1);
+        chrome::add(&panel, View::from(&handle_slot));
+        chrome::add(&panel, View::from(&column));
+        chrome::flex(&layout, View::from(&column), 1);
         Self {
             rail,
             panel,
             content,
-            label,
-            back,
-            reload,
-            menu,
+            handle_slot,
+            header_slot,
+            rail_view: RefCell::new(None),
+            header_view: RefCell::new(None),
+            handle_view: RefCell::new(None),
             width,
+            preferred: Cell::new(PANEL_WIDTH),
+            room: Cell::new((0, 0)),
             loaded: RefCell::new(VecDeque::new()),
             open: Cell::new(false),
             hidden: Cell::new(Default::default()),
-            window,
             resize_revision: Cell::new(0),
             dark: Cell::new(false),
-            rendered_rail: RefCell::new(None),
+            has_sites: Cell::new(false),
+            window: Cell::new(None),
+            context: RefCell::new(None),
+        }
+    }
+
+    /// The rail, the panel's header and its edge are drawn by the browser's own documents.
+    pub(super) fn attach(&self, window: WindowId, context: &mut RequestContext) {
+        self.window.set(Some(window));
+        self.context.replace(Some(context.clone()));
+        for (slot, cell) in [
+            (&self.header_slot, &self.header_view),
+            (&self.handle_slot, &self.handle_view),
+        ] {
+            if let Some(view) = SidebarView::create(window, context, ViewKind::Document) {
+                chrome::add(slot, View::from(&view.view));
+                cell.replace(Some(view));
+            }
+        }
+    }
+
+    /// Whether the window has a sites rail: any sidebar sites.
+    pub(super) fn has_rail(&self) -> bool {
+        self.has_sites.get() && self.rail_view.borrow().is_some()
+    }
+
+    /// Whether `browser` is the rail's document.
+    pub(super) fn is_rail(&self, browser: &Browser) -> bool {
+        self.rail_view
+            .borrow()
+            .as_ref()
+            .and_then(|view| view.view.browser())
+            .is_some_and(|rail| rail.identifier() == browser.identifier())
+    }
+
+    pub(super) fn paint(&self) {
+        for cell in [&self.rail_view, &self.header_view, &self.handle_view] {
+            if let Some(view) = cell.borrow().as_ref() {
+                view.paint();
+            }
         }
     }
 
@@ -158,19 +216,38 @@ impl SidebarSites {
         self.panel.set_background_color(color);
     }
 
+    pub(super) fn saved_width(&self, width: i32) {
+        self.preferred.set(width.clamp(MIN_WIDTH, MAX_WIDTH));
+    }
+
     pub(super) fn fit(&self, window_width: i32, tab_width: i32) {
-        let width = (window_width - tab_width - RAIL_WIDTH - 160).clamp(120, PANEL_WIDTH);
+        self.room.set((window_width, tab_width));
+        let preferred = self.preferred.get();
+        let width = (window_width - tab_width - RAIL_WIDTH - 160).clamp(120, preferred);
         if self.width.swap(width, Ordering::Relaxed) != width {
             self.set_hidden_for(scterra::sidebar_sites::HiddenFor::Resizing, true);
             let revision = self.resize_revision.get().saturating_add(1);
             self.resize_revision.set(revision);
             post_delayed_task(
                 ThreadId::UI,
-                Some(&mut ResizeSettled::new(self.window, revision)),
+                Some(&mut ResizeSettled::new(
+                    self.window.get().unwrap_or_default(),
+                    revision,
+                )),
                 150,
             );
             self.panel.invalidate_layout();
         }
+        if let Some(view) = self.handle_view.borrow().as_ref() {
+            view.set_markup(handle_markup(preferred, self.dark.get()));
+        }
+    }
+
+    /// Draws the panel at the width its edge is dragged to.
+    fn resize(&self, width: i32) {
+        self.preferred.set(width.clamp(MIN_WIDTH, MAX_WIDTH));
+        let (window_width, tab_width) = self.room.get();
+        self.fit(window_width, tab_width);
     }
 
     pub(super) fn set_hidden(&self, hidden: bool) {
@@ -197,13 +274,9 @@ impl SidebarSites {
 
     fn apply_visibility(&self) {
         let open = self.open.get() && !self.hidden.get().is_hidden();
-        let has_sites = self
-            .rendered_rail
-            .borrow()
-            .as_ref()
-            .is_some_and(|(sites, _, _)| !sites.is_empty());
-        self.rail
-            .set_visible(i32::from(has_sites && !self.hidden.get().is_hidden()));
+        self.rail.set_visible(i32::from(
+            self.has_sites.get() && !self.hidden.get().is_hidden(),
+        ));
         self.panel.set_visible(i32::from(open));
         for (index, entry) in self.loaded.borrow().iter().enumerate() {
             entry.view.set_visible(i32::from(open && index == 0));
@@ -296,114 +369,206 @@ impl SidebarSites {
         self.open.set(true);
     }
 
-    fn refresh(&self, window: WindowId, sites: Vec<SidebarSite>) {
-        self.prune(&sites);
+    fn refresh(&self, sites: &[SidebarSite], icons: &BTreeMap<String, String>) {
+        self.prune(sites);
         let state = self.state();
-        let active = state.as_ref().map(|state| state.home.clone());
-        if let Some(state) = state {
-            let display = if state.title.trim().is_empty() {
-                host_label(&state.url)
-            } else {
-                state.title
-            };
-            let title: String = display.chars().take(20).collect();
-            self.label.set_text(Some(&CefString::from(title.as_str())));
-            self.label
-                .set_tooltip_text(Some(&CefString::from(display.as_str())));
-            self.label
-                .set_accessible_name(Some(&CefString::from(display.as_str())));
-            self.back.set_enabled(i32::from(state.can_go_back));
-            self.reload
-                .set_text(Some(&CefString::from(if state.loading {
-                    "…"
-                } else {
-                    "↻"
-                })));
-        }
         let dark = self.dark.get();
-        let redraw = self.rendered_rail.borrow().as_ref().is_none_or(
-            |(drawn_sites, drawn_active, drawn_dark)| {
-                *drawn_sites != sites || *drawn_active != active || *drawn_dark != dark
-            },
-        );
-        if redraw {
-            self.rail.remove_all_child_views();
-            for site in &sites {
-                let label = host_label(&site.url);
-                let letter = label
-                    .chars()
-                    .next()
-                    .map(|c| c.to_uppercase().to_string())
-                    .unwrap_or_else(|| "•".into());
-                let button = rail_control(
-                    window,
-                    &letter,
-                    if site.title.is_empty() {
-                        &label
-                    } else {
-                        &site.title
-                    },
-                    Action::Toggle(site.url.clone()),
-                );
-                if active.as_ref() == Some(&site.url) {
-                    button.set_background_color(if dark { 0xff343434 } else { 0xffe5e5e5 });
-                }
-                chrome::add(&self.rail, View::from(&button));
-            }
-            if !sites.is_empty() && sites.len() < MAX_SIDEBAR_SITES {
-                let add = rail_control(
-                    window,
-                    "+",
-                    "Add this page to the sidebar",
-                    Action::AddCurrent,
-                );
-                chrome::add(&self.rail, View::from(&add));
-            }
-            self.rendered_rail.replace(Some((sites, active, dark)));
+        if let (Some(state), Some(view)) = (&state, self.header_view.borrow().as_ref()) {
+            view.set_markup(header_markup(state, dark));
         }
+        let open = state.as_ref().map(|state| state.home.as_str());
+        let markup = rail_markup(sites, open, icons, dark);
+        let made = self.rail_view.borrow().is_some();
+        if made {
+            if let Some(view) = self.rail_view.borrow().as_ref() {
+                view.set_markup(markup);
+            }
+        } else if let (Some(window), Some(mut context)) =
+            (self.window.get(), self.context.borrow().clone())
+            && let Some(view) =
+                SidebarView::create_with(window, &mut context, ViewKind::Document, markup)
+        {
+            chrome::add(&self.rail, View::from(&view.view));
+            self.rail_view.replace(Some(view));
+        }
+        self.has_sites.set(!sites.is_empty());
         self.apply_visibility();
     }
+}
 
-    fn menu(&self, window: &BrowserWindow, sites: &[SidebarSite]) {
-        let Some(native) = window.borrow().window.clone() else {
-            return;
+/// The original's `hostOf`: a site's host without `www.`.
+fn host_of(address: &str) -> String {
+    Url::parse(address).map_or_else(
+        |_| address.to_owned(),
+        |url| {
+            url[Position::BeforeHost..Position::AfterPort]
+                .trim_start_matches("www.")
+                .to_owned()
+        },
+    )
+}
+
+/// Bookmark icons by site. They are saved on this computer, so drawing the rail contacts nobody.
+fn bookmark_icons(data: &Data) -> BTreeMap<String, String> {
+    let mut icons = BTreeMap::new();
+    for bookmark in super::bookmark_actions::library_bookmarks(data).list() {
+        if let Some(icon) = bookmark.icon.filter(|icon| icon.starts_with("data:image/")) {
+            icons.entry(host_of(&bookmark.url)).or_insert(icon);
+        }
+    }
+    icons
+}
+
+fn route(path: &str) -> String {
+    format!("https://{ACTION_HOST}/site/{path}")
+}
+
+/// The original's `SidebarRail`: a button for each site, with an accent bar by the open one.
+fn rail_markup(
+    sites: &[SidebarSite],
+    open: Option<&str>,
+    icons: &BTreeMap<String, String>,
+    dark: bool,
+) -> String {
+    let theme = if dark { "dark" } else { "light" };
+    let mut result =
+        format!(r#"<nav class="site-rail" data-theme="{theme}" aria-label="Sidebar sites">"#);
+    for site in sites {
+        let host = host_of(&site.url);
+        let label = pages::escape(if site.title.is_empty() {
+            &host
+        } else {
+            &site.title
+        });
+        let pressed = open == Some(site.url.as_str());
+        let mark = if pressed {
+            r#"<span aria-hidden="true" class="site-mark"></span>"#
+        } else {
+            ""
         };
-        let Some(current) = self.state() else {
-            return;
-        };
-        let Some(index) = sites.iter().position(|site| site.url == current.home) else {
-            return;
-        };
-        let actions = vec![
-            Action::OpenTab,
-            Action::Reload,
-            Action::Move(current.home.clone(), -1),
-            Action::Move(current.home.clone(), 1),
-            Action::Remove(current.home),
-        ];
-        let id = window.borrow().id;
-        let Some(mut menu) = menu_model_create(Some(&mut MenuEvents::new(id, actions))) else {
-            return;
-        };
-        menu.add_item(1, Some(&CefString::from("Open as tab")));
-        menu.add_item(2, Some(&CefString::from("Reload")));
-        menu.add_separator();
-        menu.add_item(3, Some(&CefString::from("Move up")));
-        menu.set_enabled(3, i32::from(index > 0));
-        menu.add_item(4, Some(&CefString::from("Move down")));
-        menu.set_enabled(4, i32::from(index + 1 < sites.len()));
-        menu.add_separator();
-        menu.add_item(5, Some(&CefString::from("Remove from sidebar")));
-        let bounds = self.menu.bounds_in_screen();
-        native.show_menu(
-            Some(&mut menu),
-            Some(&Point {
-                x: bounds.x + bounds.width,
-                y: bounds.y + bounds.height,
-            }),
-            MenuAnchorPosition::TOPRIGHT,
+        // A site's icon from its bookmark, or its first letter.
+        let icon = icons.get(&host).map_or_else(
+            || {
+                let letter = host.chars().next().map(String::from).unwrap_or_default();
+                format!(
+                    r#"<span class="site-letter">{}</span>"#,
+                    pages::escape(&letter)
+                )
+            },
+            |icon| {
+                format!(
+                    r#"<img src="{}" alt="" class="site-icon">"#,
+                    pages::escape(icon)
+                )
+            },
+        );
+        let address = pages::escape(
+            &url::form_urlencoded::Serializer::new(String::new())
+                .append_pair("url", &site.url)
+                .finish(),
+        );
+        let _ = write!(
+            result,
+            r#"<a class="rail-site" href="{}?{address}" aria-label="{label}" title="{label}" aria-pressed="{pressed}">{mark}{icon}</a>"#,
+            route("toggle")
         );
     }
+    if sites.len() < MAX_SIDEBAR_SITES {
+        let _ = write!(
+            result,
+            r#"<a class="rail-site" href="{}" aria-label="Add this page to the sidebar" title="Add this page to the sidebar">{}</a>"#,
+            route("add"),
+            icon(PLUS)
+        );
+    }
+    result.push_str("</nav>");
+    result
+}
+
+/// The original `SidebarSitePanel`'s header: Back, the site's name, Reload, Open as tab and Close.
+fn header_markup(state: &SidebarSiteState, dark: bool) -> String {
+    let theme = if dark { "dark" } else { "light" };
+    let name = pages::escape(&if state.title.trim().is_empty() {
+        host_of(&state.url)
+    } else {
+        state.title.clone()
+    });
+    let back = if state.can_go_back {
+        format!(
+            r#"<a class="icon-button" href="{}" aria-label="Back" title="Back">{}</a>"#,
+            route("back"),
+            icon(ARROW_LEFT)
+        )
+    } else {
+        format!(
+            r#"<span class="icon-button" role="button" aria-disabled="true" aria-label="Back">{}</span>"#,
+            icon(ARROW_LEFT)
+        )
+    };
+    let spinning = if state.loading { " spinning" } else { "" };
+    format!(
+        r#"<header class="site-header" data-theme="{theme}" aria-label="{name} in the sidebar">{back}<span class="site-name" title="{name}">{name}</span><a class="icon-button{spinning}" href="{}" aria-label="Reload" title="Reload">{}</a><a class="icon-button" href="{}" aria-label="Open as tab" title="Open as tab">{}</a><a class="icon-button" href="{}" aria-label="Close" title="Close">{}</a></header>"#,
+        route("reload"),
+        icon(ROTATE_CW),
+        route("open-tab"),
+        icon(EXTERNAL_LINK),
+        route("close"),
+        icon(CLOSE)
+    )
+}
+
+/// The panel's edge, as the original's `ResizeHandle` on its left.
+fn handle_markup(width: i32, dark: bool) -> String {
+    let theme = if dark { "dark" } else { "light" };
+    format!(
+        r#"<div class="site-edge" data-theme="{theme}"><div class="resize-handle" data-edge="left" data-route="site-width" role="separator" aria-orientation="vertical" aria-label="Sidebar site width" aria-valuenow="{width}" aria-valuemin="{MIN_WIDTH}" aria-valuemax="{MAX_WIDTH}" tabindex="0"></div></div>"#
+    )
+}
+
+/// The rail's right-click menu for one site, as the original's `sidebarSiteMenu`.
+pub(super) fn rail_menu(window: WindowId, address: &str, model: &mut MenuModel) {
+    let Some(window) = state(window) else { return };
+    let profile = window.borrow().profile.clone();
+    let Some((index, count)) = profile.lock().ok().and_then(|profile| {
+        let sites = &profile.data.settings.sidebar_sites;
+        Some((
+            sites.iter().position(|site| site.url == address)?,
+            sites.len(),
+        ))
+    }) else {
+        return;
+    };
+    model.add_item(MENU_OPEN, Some(&CefString::from("Open as tab")));
+    model.add_item(MENU_RELOAD, Some(&CefString::from("Reload")));
+    model.add_separator();
+    model.add_item(MENU_UP, Some(&CefString::from("Move up")));
+    model.set_enabled(MENU_UP, i32::from(index > 0));
+    model.add_item(MENU_DOWN, Some(&CefString::from("Move down")));
+    model.set_enabled(MENU_DOWN, i32::from(index + 1 < count));
+    model.add_separator();
+    model.add_item(MENU_REMOVE, Some(&CefString::from("Remove from sidebar")));
+}
+
+/// What a rail menu choice does, or `None` for other menus' commands.
+pub(super) fn rail_command(address: String, command: i32) -> Option<Command> {
+    let action = match command {
+        MENU_OPEN => Action::OpenSite(address),
+        MENU_RELOAD => Action::ReloadSite(address),
+        MENU_UP => Action::Move(address, -1),
+        MENU_DOWN => Action::Move(address, 1),
+        MENU_REMOVE => Action::Remove(address),
+        _ => return None,
+    };
+    Some(Command::SidebarSites(action))
+}
+
+/// The site a right-clicked rail button stands for.
+pub(super) fn rail_target(link: &Url) -> Option<String> {
+    (link.scheme() == "https"
+        && link.host_str() == Some(ACTION_HOST)
+        && link.path() == "/site/toggle")
+        .then(|| pages::parameter(link, "url"))
+        .filter(|address| !address.is_empty())
 }
 
 fn host_label(address: &str) -> String {
@@ -416,35 +581,21 @@ fn host_label(address: &str) -> String {
         .unwrap_or_else(|| address.to_owned())
 }
 
-fn control(window: WindowId, text: &str, tooltip: &str, action: Action) -> LabelButton {
-    chrome::button(window, text, tooltip, Command::SidebarSites(action))
-}
-
-fn rail_control(window: WindowId, text: &str, tooltip: &str, action: Action) -> LabelButton {
-    let button = control(window, text, tooltip, action);
-    let size = Size {
-        width: RAIL_WIDTH - 8,
-        height: 32,
-    };
-    button.set_minimum_size(Some(&size));
-    button.set_maximum_size(Some(&size));
-    button.set_horizontal_alignment(HorizontalAlignment::CENTER);
-    button
-}
-
 pub(super) fn refresh(window: &BrowserWindow) {
     let Some(chrome) = active_chrome(window) else {
         return;
     };
-    let (id, profile) = {
-        let window = window.borrow();
-        (window.id, window.profile.clone())
-    };
-    let sites = profile.lock().map_or_else(
-        |_| Vec::new(),
-        |profile| profile.data.settings.sidebar_sites.clone(),
+    let profile = window.borrow().profile.clone();
+    let (sites, icons) = profile.lock().map_or_else(
+        |_| (Vec::new(), BTreeMap::new()),
+        |profile| {
+            (
+                profile.data.settings.sidebar_sites.clone(),
+                bookmark_icons(&profile.data),
+            )
+        },
     );
-    chrome.sidebar_sites.refresh(id, sites);
+    chrome.sidebar_sites.refresh(&sites, &icons);
     chrome.root.layout();
 }
 
@@ -541,12 +692,38 @@ pub(super) fn run(window: &BrowserWindow, action: Action) {
             panel.close();
             focus_page(window);
         }
-        Action::Menu => {
-            let sites = profile.lock().map_or_else(
-                |_| Vec::new(),
-                |profile| profile.data.settings.sidebar_sites.clone(),
-            );
-            panel.menu(window, &sites);
+        Action::OpenSite(address) => {
+            enqueue(id, Command::OpenLink(address, true));
+            return;
+        }
+        Action::ReloadSite(address) => {
+            if panel.state().is_some_and(|state| state.home == address) {
+                if let Some(browser) = panel.browser() {
+                    browser.reload();
+                }
+            } else {
+                enqueue(id, Command::SidebarSites(Action::Toggle(address)));
+                return;
+            }
+        }
+        Action::Width(width, done) => {
+            panel.resize(width);
+            chrome.root.layout();
+            if done {
+                let width = panel.preferred.get();
+                let saved = profile.lock().is_ok_and(|mut profile| {
+                    if profile.data.settings.sidebar_site_width == width {
+                        return false;
+                    }
+                    profile.data.settings.sidebar_site_width = width;
+                    profile.changed();
+                    flush(&mut profile);
+                    true
+                });
+                if saved {
+                    super::refresh_profile_chrome(&profile);
+                }
+            }
             return;
         }
         Action::Move(address, offset) => {
@@ -649,15 +826,15 @@ wrap_panel_delegate! {
     impl PanelDelegate {}
 }
 
-wrap_menu_model_delegate! {
-    struct MenuEvents { id: WindowId, actions: Vec<Action> }
-    impl MenuModelDelegate {
-        fn execute_command(&self, _model: Option<&mut MenuModel>, command: i32, _flags: EventFlags) {
-            if let Some(action) = self.actions.get(command.saturating_sub(1) as usize) {
-                enqueue(self.id, Command::SidebarSites(action.clone()));
-            }
+wrap_panel_delegate! {
+    struct Height { height: i32 }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            // CEF takes a size with no width as none, and would size the panel by its page.
+            Size { width: 1, height: self.height }
         }
     }
+    impl PanelDelegate {}
 }
 
 wrap_browser_view_delegate! {

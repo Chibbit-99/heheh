@@ -283,6 +283,7 @@ fn settings_page(url: &Url, data: &Data, private: bool) -> String {
         "startup-listed" => Some(ALREADY_LISTED),
         _ => None,
     };
+    let css_site = scterra::site_tweaks::typed_site(&parameter(url, "css-site"));
     let error = parameter(url, "shortcut-error");
     let warning = if error.is_empty() {
         String::new()
@@ -298,6 +299,9 @@ fn settings_page(url: &Url, data: &Data, private: bool) -> String {
             engine: ENGINE,
             home_draft: (parameter(url, "problem") == "home-page").then_some(draft.as_str()),
             startup_problem: startup_problem.map(|problem| (problem, draft.as_str())),
+            css_site: css_site.as_deref(),
+            css_draft: (parameter(url, "problem") == "css-site").then_some(draft.as_str()),
+            bound_keys: &[],
         })
 }
 

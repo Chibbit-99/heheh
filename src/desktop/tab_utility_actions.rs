@@ -547,6 +547,12 @@ fn sidebar_target(params: Option<&ContextMenuParams>, prefix: &str) -> Option<u6
     link.path().strip_prefix(prefix)?.parse().ok()
 }
 
+/// The site a right-clicked sidebar site button stands for.
+fn rail_site(params: Option<&ContextMenuParams>) -> Option<String> {
+    let link = Url::parse(&CefString::from(&params?.link_url()).to_string()).ok()?;
+    super::sidebar_sites::rail_target(&link)
+}
+
 wrap_context_menu_handler! {
     pub(super) struct SidebarContextMenu { window: WindowId }
 
@@ -554,6 +560,10 @@ wrap_context_menu_handler! {
         fn on_before_context_menu(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, model: Option<&mut MenuModel>) {
             let Some(model) = model else { return };
             model.clear();
+            if let Some(address) = rail_site(params.as_deref()) {
+                super::sidebar_sites::rail_menu(self.window, &address, model);
+                return;
+            }
             if let Some(id) = sidebar_target(params.as_deref(), "/workspace/") {
                 use super::vertical_tabs::WorkspaceEditor;
                 enqueue(self.window, Command::EditWorkspace(Some(WorkspaceEditor::Existing(id))));
@@ -577,6 +587,11 @@ wrap_context_menu_handler! {
         }
 
         fn on_context_menu_command(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, params: Option<&mut ContextMenuParams>, command: i32, _flags: EventFlags) -> i32 {
+            if let Some(address) = rail_site(params.as_deref()) {
+                let Some(action) = super::sidebar_sites::rail_command(address, command) else { return 0 };
+                enqueue(self.window, action);
+                return 1;
+            }
             let Some(id) = sidebar_target(params.as_deref(), "/activate/") else { return 0 };
             let action = match command {
                 CLOSE => Command::CloseTab(Some(id)),

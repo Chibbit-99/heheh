@@ -9,18 +9,23 @@ use std::{
 use cef::*;
 
 use super::sidebar_sites::SidebarSites;
-use super::vertical_tabs::SidebarView;
+use super::vertical_tabs::{SidebarModel, SidebarView, ViewKind, WorkspaceEditor};
 
 use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
 use scterra::{
     library::{BookmarkGroup, FolderEntry, LibraryBookmark, bar_items},
     native_theme::{DARK, LIGHT},
     profile::{Settings, Workspace},
+    tab_tools::tabs::{SPLIT_BAR, SPLIT_GAP, SPLIT_PAD, clamp_split_ratio},
 };
 
 const TOOLBAR: u32 = 0xfff9f9f9;
 const SURFACE: u32 = 0xfff9f9f9;
 const SIDEBAR_WIDTH: i32 = 240;
+/// The original's `--sc-tabstrip-height`.
+const STRIP_HEIGHT: i32 = 40;
+/// The strip with the workspace form under it.
+const STRIP_EDITING_HEIGHT: i32 = 92;
 const FONT: &str = "sans-serif, 13px";
 
 pub struct Chrome {
@@ -44,7 +49,14 @@ pub struct Chrome {
     side: Panel,
     sidebar: RefCell<Option<SidebarView>>,
     sidebar_width: Arc<AtomicI32>,
+    /// The width saved in the settings, or the one being dragged to.
+    saved_sidebar_width: Cell<i32>,
     top: Panel,
+    strip: RefCell<Option<SidebarView>>,
+    strip_height: Arc<AtomicI32>,
+    page_area: Panel,
+    split_slot: Panel,
+    split_bar: RefCell<Option<SidebarView>>,
     bookmarks: Panel,
     bookmark_groups: RefCell<Vec<(u64, LabelButton)>>,
     suggestions: Panel,
@@ -76,7 +88,10 @@ pub struct Suggestion {
 impl Chrome {
     pub fn new(id: WindowId) -> Self {
         let (root, layout) = panel(false, 0, 0);
-        let (top, _) = panel(true, 3, 4);
+        let strip_height = Arc::new(AtomicI32::new(STRIP_HEIGHT));
+        let top =
+            panel_create(Some(&mut StripSize::new(strip_height.clone()))).expect("CEF tab strip");
+        top.set_to_fill_layout();
         top.set_background_color(SURFACE);
         let toolbar = panel_create(Some(&mut PanelSize::new(Size {
             width: 0,
@@ -140,7 +155,20 @@ impl Chrome {
         side.set_to_fill_layout();
         side.set_background_color(SURFACE);
         let (pages, _) = panel(true, 1, 0);
-        let sidebar_sites = SidebarSites::new(id);
+        // Split view's card bars sit over the two pages, as the original's `SplitCard`s.
+        let (page_area, page_area_layout) = panel(false, 0, 0);
+        page_area.set_background_color(SURFACE);
+        let split_slot = panel_create(Some(&mut PanelSize::new(Size {
+            width: 1,
+            height: SPLIT_PAD + SPLIT_BAR,
+        })))
+        .expect("CEF split bar");
+        split_slot.set_to_fill_layout();
+        split_slot.set_visible(0);
+        add(&page_area, View::from(&split_slot));
+        add(&page_area, View::from(&pages));
+        flex(&page_area_layout, View::from(&pages), 1);
+        let sidebar_sites = SidebarSites::new();
 
         let find_bar = panel_create(Some(&mut PanelSize::new(Size {
             width: 0,
@@ -187,10 +215,10 @@ impl Chrome {
         let (permission_bar, _) = panel(true, 6, 6);
         permission_bar.set_visible(0);
         add(&body, View::from(&side));
-        add(&body, View::from(&pages));
+        add(&body, View::from(&page_area));
         add(&body, View::from(&sidebar_sites.panel));
         add(&body, View::from(&sidebar_sites.rail));
-        flex(&body_layout, View::from(&pages), 1);
+        flex(&body_layout, View::from(&page_area), 1);
         for child in [
             &top,
             &toolbar,
@@ -225,7 +253,13 @@ impl Chrome {
             side,
             sidebar: RefCell::new(None),
             sidebar_width,
+            saved_sidebar_width: Cell::new(SIDEBAR_WIDTH),
             top,
+            strip: RefCell::new(None),
+            strip_height,
+            page_area,
+            split_slot,
+            split_bar: RefCell::new(None),
             bookmarks,
             bookmark_groups: RefCell::new(Vec::new()),
             suggestions,
@@ -307,6 +341,7 @@ impl Chrome {
             &self.suggestions,
             &self.find_bar,
             &self.notice_bar,
+            &self.page_area,
         ] {
             panel.set_background_color(colors.background);
         }
@@ -322,7 +357,6 @@ impl Chrome {
 
     pub fn tabs(
         &self,
-        id: WindowId,
         entries: &[TabLabel],
         vertical: bool,
         collapsed: bool,
@@ -331,117 +365,159 @@ impl Chrome {
     ) {
         self.side.set_visible(i32::from(vertical));
         self.top.set_visible(i32::from(!vertical));
+        let dark = self.dark.get().unwrap_or(false);
         if vertical {
             let sidebar = self.sidebar.borrow();
             let collapsed = collapsed
                 && !sidebar
                     .as_ref()
                     .is_some_and(|sidebar| sidebar.editing.get().is_some());
-            self.sidebar_width.store(
-                if collapsed { 48 } else { SIDEBAR_WIDTH },
-                Ordering::Relaxed,
-            );
+            let width = self.saved_sidebar_width.get();
+            self.sidebar_width
+                .store(if collapsed { 48 } else { width }, Ordering::Relaxed);
             self.side.invalidate_layout();
             if let Some(sidebar) = sidebar.as_ref() {
-                sidebar.update(
-                    entries,
+                sidebar.update(&SidebarModel {
+                    tabs: entries,
                     collapsed,
-                    self.dark.get().unwrap_or(false),
+                    dark,
                     workspaces,
                     active,
-                );
+                    width,
+                });
             }
-            self.root.layout();
-            return;
-        }
-        self.top.remove_all_child_views();
-        add(
-            &self.top,
-            View::from(&button(
-                id,
-                "+ New tab",
-                "New tab (Ctrl+T)",
-                Command::NewTab,
-            )),
-        );
-        let (strip, layout) = panel(true, 2, 0);
-        add(&self.top, View::from(&strip));
-        if let Some(top_layout) = self
-            .top
-            .get_layout()
-            .and_then(|layout| layout.as_box_layout())
-        {
-            flex(&top_layout, View::from(&strip), 1);
-        }
-        let limit: usize = 10;
-        let start = entries
-            .iter()
-            .position(|tab| tab.active)
-            .map_or(0, |index| index.saturating_sub(limit - 1));
-        for tab in entries.iter().skip(start).take(limit) {
-            let state = if tab.loading {
-                "◌ "
-            } else if tab.pinned {
-                "◆ "
-            } else if tab.split {
-                "◫ "
+        } else if let Some(strip) = self.strip.borrow().as_ref() {
+            let height = if strip.editing.get().is_some() {
+                STRIP_EDITING_HEIGHT
             } else {
-                ""
+                STRIP_HEIGHT
             };
-            let title = truncate(&tab.title, 12);
-            let (row, row_layout) = panel(true, 2, 0);
-            let main = button(
-                id,
-                &format!("{state}{title}"),
-                &format!("{} — {}", tab.title, tab.url),
-                Command::Activate(tab.id),
-            );
-            add(&row, View::from(&main));
-            flex(&row_layout, View::from(&main), 1);
-            if !tab.pinned {
-                add(
-                    &row,
-                    View::from(&button(
-                        id,
-                        "×",
-                        &format!("Close {}", tab.title),
-                        Command::CloseTab(Some(tab.id)),
-                    )),
-                );
+            if self.strip_height.swap(height, Ordering::Relaxed) != height {
+                self.top.invalidate_layout();
             }
-            add(&strip, View::from(&row));
-            flex(&layout, View::from(&row), 1);
-            if tab.active {
-                row.set_background_color(self.selected_background());
+            strip.update(&SidebarModel {
+                tabs: entries,
+                collapsed: false,
+                dark,
+                workspaces,
+                active,
+                width: 0,
+            });
+        }
+        self.root.layout();
+    }
+
+    /// Lays the pages out as split view's two cards, left then right, sharing the room by `ratio`,
+    /// or as the one page.
+    pub(super) fn split_pages(&self, split: Option<([BrowserView; 2], f64)>) {
+        let insets = if split.is_some() {
+            Insets {
+                top: 0,
+                right: SPLIT_PAD,
+                bottom: SPLIT_PAD,
+                left: SPLIT_PAD,
+            }
+        } else {
+            Insets::default()
+        };
+        let Some(layout) = self.pages.set_to_box_layout(Some(&BoxLayoutSettings {
+            horizontal: 1,
+            between_child_spacing: if split.is_some() { SPLIT_GAP } else { 1 },
+            inside_border_insets: insets,
+            cross_axis_alignment: AxisAlignment::STRETCH,
+            ..Default::default()
+        })) else {
+            return;
+        };
+        self.split_slot.set_visible(i32::from(split.is_some()));
+        if let Some((views, ratio)) = split {
+            let left = split_weight(ratio);
+            for (index, (view, weight)) in views.iter().zip([left, 1000 - left]).enumerate() {
+                let index = i32::try_from(index).unwrap_or_default();
+                self.pages
+                    .reorder_child_view(Some(&mut View::from(view)), index);
+                flex(&layout, View::from(view), weight);
+            }
+        } else {
+            for index in 0..self.pages.child_view_count() {
+                let child = i32::try_from(index)
+                    .ok()
+                    .and_then(|index| self.pages.child_view_at(index));
+                if let Some(child) = child {
+                    flex(&layout, child, 1);
+                }
             }
         }
         self.root.layout();
     }
 
-    pub(super) fn workspace_editor(&self) -> Option<super::vertical_tabs::WorkspaceEditor> {
-        self.sidebar.borrow().as_ref()?.editing.get()
-    }
-
-    pub(super) fn show_workspace_name_error(&self) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.invalid_workspace_name.set(true);
+    /// Draws split view's card bars for the two tabs, left then right.
+    pub(super) fn split_bar(&self, tabs: [&TabLabel; 2], ratio: f64, linked: bool) {
+        if let Some(bar) = self.split_bar.borrow().as_ref() {
+            bar.set_markup(super::vertical_tabs::split_bar_markup(
+                tabs,
+                split_weight(ratio),
+                linked,
+                self.dark.get().unwrap_or(false),
+            ));
         }
     }
 
-    pub(super) fn set_workspace_editor(
-        &self,
-        target: Option<super::vertical_tabs::WorkspaceEditor>,
-    ) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.editing.set(target);
-            sidebar.invalid_workspace_name.set(false);
+    /// The widths kept in the settings, which a drag in progress isn't overruled by.
+    pub(super) fn saved_widths(&self, sidebar: i32, site: i32) {
+        self.saved_sidebar_width.set(sidebar.clamp(180, 480));
+        self.sidebar_sites.saved_width(site);
+    }
+
+    /// Draws the sidebar at the width its edge is being dragged to.
+    pub(super) fn resize_sidebar(&self, width: i32) {
+        self.saved_sidebar_width.set(width);
+        if self.side.is_visible() == 0 {
+            return;
+        }
+        self.sidebar_width.store(width, Ordering::Relaxed);
+        self.side.invalidate_layout();
+        self.root.layout();
+    }
+
+    /// The sidebar and the tab strip, whichever is in use, share the workspace form.
+    fn tab_views(&self) -> [std::cell::Ref<'_, Option<SidebarView>>; 2] {
+        [self.sidebar.borrow(), self.strip.borrow()]
+    }
+
+    pub(super) fn workspace_editor(&self) -> Option<WorkspaceEditor> {
+        self.tab_views()
+            .iter()
+            .find_map(|view| view.as_ref()?.editing.get())
+    }
+
+    pub(super) fn show_workspace_name_error(&self) {
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.invalid_workspace_name.set(true);
+            }
+        }
+    }
+
+    pub(super) fn set_workspace_editor(&self, target: Option<WorkspaceEditor>) {
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.editing.set(target);
+                view.invalid_workspace_name.set(false);
+            }
         }
     }
 
     pub fn paint_sidebar(&self) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.paint();
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.paint();
+            }
         }
+        if let Some(bar) = self.split_bar.borrow().as_ref() {
+            bar.paint();
+        }
+        self.sidebar_sites.paint();
     }
 
     pub fn bookmarks(
@@ -653,11 +729,21 @@ impl Chrome {
     }
 
     pub fn attach(&self, window: &Window, id: WindowId, context: &mut RequestContext) {
-        if let Some(sidebar) = SidebarView::create(id, context) {
+        if let Some(sidebar) = SidebarView::create(id, context, ViewKind::Sidebar) {
             let view = sidebar.view.clone();
             self.sidebar.replace(Some(sidebar));
             add(&self.side, View::from(&view));
         }
+        if let Some(strip) = SidebarView::create(id, context, ViewKind::Strip) {
+            let view = strip.view.clone();
+            self.strip.replace(Some(strip));
+            add(&self.top, View::from(&view));
+        }
+        if let Some(bar) = SidebarView::create(id, context, ViewKind::Document) {
+            add(&self.split_slot, View::from(&bar.view));
+            self.split_bar.replace(Some(bar));
+        }
+        self.sidebar_sites.attach(id, context);
         let overlay = window.add_overlay_view(
             Some(&mut View::from(&self.suggestions)),
             DockingMode::CUSTOM,
@@ -750,6 +836,11 @@ wrap_task! {
             }
         }
     }
+}
+
+/// The left page's share of split view, in thousandths.
+fn split_weight(ratio: f64) -> i32 {
+    (clamp_split_ratio(ratio) * 1000.0).round() as i32
 }
 
 pub fn panel(horizontal: bool, spacing: i32, padding: i32) -> (Panel, BoxLayout) {
@@ -869,6 +960,17 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: self.width.load(Ordering::Relaxed), height: 200 }
+        }
+    }
+    impl PanelDelegate {}
+}
+
+wrap_panel_delegate! {
+    struct StripSize { height: Arc<AtomicI32> }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            // CEF takes a size with no width as none, and would size the panel by its page.
+            Size { width: 1, height: self.height.load(Ordering::Relaxed) }
         }
     }
     impl PanelDelegate {}

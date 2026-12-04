@@ -38,6 +38,8 @@ pub struct Settings {
     pub home_page: String,
     pub shortcut_overrides: crate::tab_tools::shortcuts::ShortcutOverrides,
     pub recent_tab_order: bool,
+    pub sidebar_width: i32,
+    pub sidebar_site_width: i32,
 }
 
 // Preferences are untrusted persisted input, not a reason to discard an entire
@@ -71,7 +73,9 @@ impl<'de> Deserialize<'de> for Settings {
             open_startup_pages,
             home_page,
             shortcut_overrides,
-            recent_tab_order
+            recent_tab_order,
+            sidebar_width,
+            sidebar_site_width
         );
         if let Some(privacy) = raw.get("privacy").filter(|value| value.is_object()) {
             // Nested defaults must come from Settings too: PrivacySettings's
@@ -136,6 +140,7 @@ impl Settings {
         let values = json!({
             "searchEngine": self.search_template, "addressAutofill": self.address_autofill,
             "theme": self.theme, "tabLayout": if self.vertical_tabs { "vertical" } else { "horizontal" },
+            "sidebarWidth": self.sidebar_width, "sidebarSiteWidth": self.sidebar_site_width,
             "verticalTabsCollapsed": self.sidebar_collapsed, "sidebarSites": self.sidebar_sites,
             "bookmarksBar": self.bookmarks_bar,
             "startup": if self.restore_session { "restore" } else if self.open_startup_pages { "pages" } else { "new-tab" },
@@ -183,6 +188,8 @@ impl Default for Settings {
             home_page: String::new(),
             shortcut_overrides: Default::default(),
             recent_tab_order: false,
+            sidebar_width: 240,
+            sidebar_site_width: 400,
         }
     }
 }
