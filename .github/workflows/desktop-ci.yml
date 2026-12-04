@@ -66,4 +66,7 @@ jobs:
       - name: Launch CEF and exercise the browser under private Xvfb
         run: |
           xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
-            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture
+            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture 2>&1 | tee "$RUNNER_TEMP/smoke.log"
+          status=${PIPESTATUS[0]}
+          grep -A2 -E "panicked|timeout:" "$RUNNER_TEMP/smoke.log" | while IFS= read -r line; do echo "::error::$line"; done
+          exit "$status"
