@@ -15,6 +15,7 @@ pub mod gestures;
 pub mod google_sign_in;
 pub mod highlights;
 pub mod hosted_ai;
+pub mod internal_pages;
 pub mod library;
 pub mod link_check;
 pub mod mark_found;
@@ -45,6 +46,7 @@ pub mod study;
 pub mod tab_tools;
 pub mod units;
 pub mod watch;
+pub mod web_ui;
 
 pub mod briefs_text;
 pub mod confirm_button;

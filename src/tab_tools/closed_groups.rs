@@ -1,7 +1,7 @@
 use crate::archive::{ClosedGroup, MAX_CLOSED_GROUPS};
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Debug, Default, Deserialize, Serialize)]
+#[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(transparent)]
 pub struct ClosedGroups(Vec<ClosedGroup>);
 

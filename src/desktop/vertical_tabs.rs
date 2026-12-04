@@ -90,12 +90,53 @@ impl SidebarView {
         let Ok(html) = serde_json::to_string(&*self.markup.borrow()) else {
             return;
         };
-        let script = CefString::from(format!(
-            "{{ const previous = document.getElementById('workspace-name'); const draft = previous?.value; const target = previous?.form?.action; const focused = document.activeElement === previous; document.body.innerHTML={html}; const editor = document.getElementById('workspace-name'); if (editor) {{ if (draft !== undefined && target === editor.form.action) {{ editor.value = draft; if (focused) editor.focus(); }} else {{ editor.focus(); editor.select(); }} }} }}"
-        ).as_str());
+        let script = CefString::from(PAINT_SCRIPT.replace("__MARKUP__", &html).as_str());
         frame.execute_java_script(Some(&script), None, 0);
     }
 }
+
+/// Draws the sidebar's markup in its document. A repaint that arrives while a button is held down
+/// waits until the press ends and its click has fired: replacing the body under the pointer would
+/// drop the click, as a tab finishing loading could do to the press on Collapse. The original's
+/// React kept the pressed element, so its clicks always landed. `__MARKUP__` is the JSON string.
+const PAINT_SCRIPT: &str = r#"{
+  const sidebar = (window.__scSidebar ??= (() => {
+    const state = { pressing: false, pending: null };
+    state.apply = (html) => {
+      const previous = document.getElementById('workspace-name');
+      const draft = previous?.value;
+      const target = previous?.form?.action;
+      const focused = document.activeElement === previous;
+      document.body.innerHTML = html;
+      const editor = document.getElementById('workspace-name');
+      if (editor) {
+        if (draft !== undefined && target === editor.form.action) {
+          editor.value = draft;
+          if (focused) editor.focus();
+        } else {
+          editor.focus();
+          editor.select();
+        }
+      }
+    };
+    addEventListener('pointerdown', () => { state.pressing = true }, true);
+    const release = () => setTimeout(() => {
+      state.pressing = false;
+      if (state.pending !== null) {
+        const html = state.pending;
+        state.pending = null;
+        state.apply(html);
+      }
+    }, 0);
+    addEventListener('pointerup', release, true);
+    addEventListener('pointercancel', release, true);
+    addEventListener('blur', release);
+    return state;
+  })());
+  const html = __MARKUP__;
+  if (sidebar.pressing) sidebar.pending = html;
+  else sidebar.apply(html);
+}"#;
 
 fn icon(paths: &str) -> String {
     format!(
@@ -391,3 +432,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
+
+#[cfg(test)]
+mod tests {
+    use super::PAINT_SCRIPT;
+
+    #[test]
+    fn repaints_wait_for_a_press_to_finish() {
+        assert_eq!(PAINT_SCRIPT.matches("__MARKUP__").count(), 1);
+        // A press holds the repaint, and its release applies it after the click has fired.
+        assert!(PAINT_SCRIPT.contains("if (sidebar.pressing) sidebar.pending = html;"));
+        assert!(PAINT_SCRIPT.contains("addEventListener('pointerdown'"));
+        assert!(PAINT_SCRIPT.contains("addEventListener('pointerup', release, true)"));
+        assert!(PAINT_SCRIPT.contains("setTimeout("));
+    }
+}

@@ -323,3 +323,19 @@ fn usage_checks_stop_after_finish_and_old_profiles_default_to_no_consent() {
     );
     runtime::finish(&mut profile).unwrap();
 }
+
+#[test]
+fn sharing_controls_in_native_settings_are_opt_in_and_resettable() {
+    use scterra::{internal_pages::settings, profile::Settings};
+    let mut preferences = Settings::default();
+    for key in ["crash-reports", "usage-stats"] {
+        assert_eq!(settings::setting(key).unwrap().group, "privacy");
+        assert_eq!(settings::value(&preferences, key).as_deref(), Some("0"));
+        assert!(!settings::set(&mut preferences, key, "invalid"));
+        assert!(settings::set(&mut preferences, key, "1"));
+        assert!(settings::is_changed(&preferences, key));
+    }
+    assert_eq!(settings::reset_group(&mut preferences, "privacy"), 2);
+    assert!(!preferences.crash_reports);
+    assert!(!preferences.usage_stats);
+}
