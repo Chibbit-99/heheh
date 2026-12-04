@@ -246,3 +246,41 @@ pub fn overlay_bounds(regions: &[(Layer, PageRect)]) -> Option<PageRect> {
     }
     bounds
 }
+
+/// Validate actions received from the site controls overlay before dispatch.
+pub fn is_site_action(value: &str) -> bool {
+    match value {
+        "tracking" | "ai" | "forget-on-close" | "forget:keep" | "forget:quit" | "forget:tabs"
+        | "zoom-in" | "zoom-out" | "zoom-reset" | "forget-now" | "settings" | "blocked-toggle"
+        | "qr-toggle" | "copy-link" | "content-toggle" | "content:scripts" | "content:images"
+        | "content:popups" | "content:drm" | "content:autoplay" | "content:dark"
+        | "font:default" | "font:sans" | "font:serif" | "font:mono" => true,
+        _ => {
+            let word = |b: u8| b.is_ascii_alphanumeric() || b == b'_';
+            if let Some(permission) = value.strip_prefix("permission:") {
+                (1..=64).contains(&permission.len())
+                    && permission
+                        .bytes()
+                        .all(|b| word(b) || matches!(b, b':' | b'.' | b'-'))
+            } else if let Some(workspace) = value.strip_prefix("workspace:") {
+                workspace.len() <= 64 && workspace.bytes().all(|b| word(b) || b == b'-')
+            } else {
+                false
+            }
+        }
+    }
+}
+
+pub fn is_download_action(value: &str) -> bool {
+    matches!(
+        value,
+        "pause"
+            | "resume"
+            | "cancel"
+            | "open"
+            | "show"
+            | "remove"
+            | "open-when-done"
+            | "copy-image"
+    )
+}

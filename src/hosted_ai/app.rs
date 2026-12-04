@@ -114,12 +114,12 @@ async fn handle(State(app): State<App>, request: Request) -> Response {
                 Ok(value) => value,
                 Err((status, code, message)) => return failure(status, code, message),
             };
-            let chat = match parse_chat(&value, &app.config) {
+            let (chat, input_chars) = match parse_chat(&value, &app.config) {
                 Ok(chat) => chat,
                 Err(message) => return failure(StatusCode::BAD_REQUEST, "bad_request", message),
             };
             match app.limiter.admit(address) {
-                Ok(permit) => stream_reply(app.upstream, chat, permit),
+                Ok(permit) => stream_reply(app.upstream, chat, input_chars, permit),
                 Err(limit) => {
                     let status = if limit.code == "busy" {
                         StatusCode::SERVICE_UNAVAILABLE
@@ -193,7 +193,7 @@ fn chars(text: &str) -> usize {
     text.encode_utf16().count()
 }
 
-fn parse_chat(value: &Value, config: &Config) -> Result<ChatRequest, &'static str> {
+fn parse_chat(value: &Value, config: &Config) -> Result<(ChatRequest, usize), &'static str> {
     let messages = value["messages"]
         .as_array()
         .filter(|messages| (1..=500).contains(&messages.len()))
@@ -288,13 +288,16 @@ fn parse_chat(value: &Value, config: &Config) -> Result<ChatRequest, &'static st
         .map_or(config.max_output_tokens, |value| {
             (value as u64).min(config.max_output_tokens)
         });
-    Ok(ChatRequest {
-        system: system.join("\n\n"),
-        messages: turns,
-        max_tokens,
-        tools,
-        ..ChatRequest::default()
-    })
+    Ok((
+        ChatRequest {
+            system: system.join("\n\n"),
+            messages: turns,
+            max_tokens,
+            tools,
+            ..ChatRequest::default()
+        },
+        size,
+    ))
 }
 
 fn parse_tools(value: &Value) -> Result<Vec<ToolSpec>, &'static str> {
@@ -347,20 +350,14 @@ fn parse_report(value: &Value) -> Option<Value> {
     Some(Value::Object(report))
 }
 
-fn stream_reply(upstream: Arc<dyn Upstream>, chat: ChatRequest, mut permit: Permit) -> Response {
-    let input = chars(&chat.system)
-        + chat
-            .messages
-            .iter()
-            .map(|message| {
-                chars(&message.content)
-                    + message
-                        .tool_results
-                        .iter()
-                        .map(|result| chars(&result.output))
-                        .sum::<usize>()
-            })
-            .sum::<usize>();
+fn stream_reply(
+    upstream: Arc<dyn Upstream>,
+    chat: ChatRequest,
+    input: usize,
+    mut permit: Permit,
+) -> Response {
+    // Use the validated character count, including tool schemas and original
+    // tool-call arguments, if the upstream never supplies usage information.
     permit.charge(input.div_ceil(4) as u64);
     let stream = async_stream::stream! {
         let id = rand::random::<u128>();
