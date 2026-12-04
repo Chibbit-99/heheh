@@ -222,8 +222,14 @@ fn focus_document(window: &str) {
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
-        "/import-style" => ("Waiting for imported site CSS", r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'none'"><p id="saved-archive">An imported author stylesheet</p><script>
+        "/import-style" => ("Waiting for imported site CSS", r#"<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'unsafe-inline'; style-src 'self'"><p id="saved-archive">An imported author stylesheet</p><p id="policy-sentinel">Page-owned inline CSS stays forbidden</p><script>
+            const forbidden = document.createElement('style');
+            forbidden.textContent = '#policy-sentinel { display: none !important; }';
+            document.head.append(forbidden);
             setInterval(() => {
+                if (getComputedStyle(document.getElementById('policy-sentinel')).display === 'none') {
+                    document.title = 'Page style policy was weakened'; return;
+                }
                 const color = getComputedStyle(document.getElementById('saved-archive')).color;
                 document.title = color === 'rgb(12, 34, 56)' ? 'Imported site CSS applied' : color === 'rgb(45, 67, 89)' ? 'Updated site CSS applied' : 'Site CSS removed';
             }, 40);
@@ -1737,7 +1743,7 @@ fn native_element_picker_is_isolated_cancelable_and_persists_the_selected_part()
 
 #[test]
 #[ignore = "requires the CEF runtime, an X11 display and xdotool"]
-fn native_site_css_imports_work_without_weakening_the_page_policy() {
+fn native_site_css_imports_and_updates_preserve_the_page_inline_style_policy() {
     let directory = tempfile::tempdir().unwrap();
     let port = fixture_server();
     let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
