@@ -161,6 +161,8 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
                 || line.starts_with("SCB_PERMISSION ")
                 || line.starts_with("SCB_PICK ")
                 || line.starts_with("SCB_SHORTCUT ")
+                || line.starts_with("SCB_NOTIFICATION ")
+                || line.starts_with("SCB_SIDEBAR ")
             {
                 let _ = send.send(line);
             } else {
@@ -2390,7 +2392,12 @@ fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
     find_trace(&events, "SCB_FIND loaded");
     focus_document(&window);
     xdotool(&["key", "alt+n"]);
-    expect_title(&window, "Notification held");
+    expect_title_with_diagnostics(&window, "Notification held", |actual| {
+        eprintln!("SCB_NOTIFICATION fixture actual={actual}");
+        for event in events.try_iter() {
+            eprintln!("{event}");
+        }
+    });
     find_trace(&events, "SCB_NOTIFICATION received count=1 held=true");
     xdotool(&["key", "ctrl+k", "End", "Up", "Up", "Return"]);
     find_trace(&events, "SCB_NOTIFICATION menu count=1 unread=0 detached=0");
@@ -2403,7 +2410,25 @@ fn native_notifications_hold_report_update_policy_and_detach_closed_tabs() {
     xdotool(&["key", "alt+n"]);
     expect_title(&window, "Notification shown");
     find_trace(&events, "SCB_NOTIFICATION received count=2 held=false");
-    xdotool(&["key", "ctrl+t"]);
+    xdotool(&["key", "ctrl+n"]);
+    let other = wait_for("shared notification inbox second window", || {
+        window_with_title("New tab")
+    });
+    xdotool(&[
+        "windowfocus",
+        &other,
+        "key",
+        "--delay",
+        "120",
+        "ctrl+k",
+        "End",
+        "Up",
+        "Up",
+        "Return",
+    ]);
+    find_trace(&events, "SCB_NOTIFICATION menu count=2 unread=0 detached=0");
+    xdotool(&["key", "Escape", "ctrl+w"]);
+    xdotool(&["windowfocus", &window, "key", "ctrl+t"]);
     enter("sc://settings/");
     expect_title(&window, "Settings");
     xdotool(&["key", "ctrl+1", "ctrl+w"]);

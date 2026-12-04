@@ -189,7 +189,7 @@ struct WindowState {
     initial_maximized: bool,
     split_ratio: f64,
     permissions: permission_actions::Permissions,
-    notifications: scterra::privacy::site_notifications::SiteNotifications,
+    notifications: LocalRc<RefCell<scterra::privacy::site_notifications::NotificationInbox>>,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
@@ -444,6 +444,10 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
     let split = session
         .split
         .and_then(|[a, b]| Some([tabs.get(a)?.id, tabs.get(b)?.id]));
+    let notifications = profile_windows(&profile)
+        .first()
+        .map(|window| window.borrow().notifications.clone())
+        .unwrap_or_default();
     let state = LocalRc::new(RefCell::new(WindowState {
         id,
         window: None,
@@ -463,7 +467,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         initial_maximized: session.maximized,
         split_ratio: session.split_ratio.unwrap_or(0.5),
         permissions: Default::default(),
-        notifications: Default::default(),
+        notifications,
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
@@ -676,6 +680,9 @@ fn remove_window(id: WindowId) {
             .as_mut()
             .and_then(|app| app.windows.remove(&id))
     });
+    if let Some(window) = &removed {
+        window.borrow().notifications.borrow_mut().forget_window(id);
+    }
     drop(removed);
     persist_sessions();
     maybe_quit();
@@ -1193,7 +1200,7 @@ fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
-        state.notifications.forget_tab(id);
+        state.notifications.borrow_mut().forget_tab(state.id, id);
         state.find_bar.forget(id);
         state.text_search.hits.remove(&id);
         let tab = state.tabs.remove(index);

@@ -46,3 +46,29 @@ fn closing_a_tab_retains_entries_but_revokes_navigation_and_clear_keeps_rate_lim
     inbox.record("https://site.test/", "Later", "", Some(6), false, 60_020);
     assert_eq!(inbox.all().count(), 1);
 }
+
+#[test]
+fn shared_inbox_resolves_window_local_tab_collisions_and_detaches_only_the_owner() {
+    use scterra::privacy::site_notifications::NotificationInbox;
+    let mut inbox = NotificationInbox::default();
+    inbox.record((1, 1), "https://one.test/", "One", "", true, 0);
+    inbox.record((2, 1), "https://two.test/", "Two", "", false, 0);
+    let ids = inbox.all().map(|entry| entry.id).collect::<Vec<_>>();
+    assert_eq!(inbox.target(ids[0]), Some((2, 1)));
+    assert_eq!(inbox.target(ids[1]), Some((1, 1)));
+    inbox.forget_tab(1, 1);
+    assert_eq!(inbox.target(ids[1]), None);
+    assert_eq!(inbox.target(ids[0]), Some((2, 1)));
+    inbox.mark_read();
+    assert_eq!(inbox.unread(), 0);
+    inbox.forget_window(2);
+    assert!(inbox.all().all(|entry| entry.tab_id.is_none()));
+    assert_eq!(inbox.target(ids[0]), None);
+    // A reused local tab number must not revive an old notification target.
+    inbox.record((2, 1), "https://two.test/", "Replacement", "", false, 1);
+    assert_eq!(inbox.target(ids[0]), None);
+    assert_eq!(inbox.target(inbox.all().next().unwrap().id), Some((2, 1)));
+    inbox.clear();
+    assert_eq!(inbox.all().count(), 0);
+    assert_eq!(inbox.target(ids[0]), None);
+}

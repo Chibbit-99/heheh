@@ -40,6 +40,9 @@ pub fn update(browser: &Browser, source: ProcessId, message: &ProcessMessage) ->
 pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
     let address = CefString::from(&frame.url()).to_string();
     if !super::site_notifications::secure_notification_address(&address) {
+        if std::env::var_os("SCB_E2E_FIND").is_some() {
+            eprintln!("SCB_NOTIFICATION adapter skipped insecure frame");
+        }
         return;
     }
     let Some(global) = context.global() else {
@@ -69,7 +72,7 @@ pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
     );
     let mut result = None;
     let mut exception = None;
-    context.eval(
+    let success = context.eval(
         Some(&CefString::from(script.as_str())),
         None,
         0,
@@ -77,6 +80,16 @@ pub fn install(browser: &Browser, frame: &Frame, context: &V8Context) {
         Some(&mut exception),
     );
     global.delete_value_bykey(Some(&key));
+    if std::env::var_os("SCB_E2E_FIND").is_some() {
+        eprintln!(
+            "SCB_NOTIFICATION adapter installed={} held={}",
+            success != 0,
+            HOLD.with(|map| map
+                .borrow()
+                .get(&browser.identifier())
+                .is_some_and(|hold| hold.get()))
+        );
+    }
 }
 
 wrap_v8_handler! {

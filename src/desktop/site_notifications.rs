@@ -102,7 +102,7 @@ pub(super) fn receive(
     }) {
         return 1;
     }
-    let mut state = window.borrow_mut();
+    let state = window.borrow();
     if !state.tabs.iter().any(|item| {
         item.id == tab
             && item
@@ -115,18 +115,18 @@ pub(super) fn receive(
     }
     // The held bit describes what the synchronous renderer returned to this
     // call, even if a policy update is in flight. It grants no privilege.
-    state.notifications.record(
+    state.notifications.borrow_mut().record(
+        (state.id, tab),
         &address,
         &title,
         &body,
-        Some(tab),
         args.bool(2) != 0,
         now_ms(),
     );
     if std::env::var_os("SCB_E2E_FIND").is_some() {
         eprintln!(
             "SCB_NOTIFICATION received count={} held={}",
-            state.notifications.all().count(),
+            state.notifications.borrow().all().count(),
             args.bool(2) != 0
         );
     }
@@ -135,7 +135,7 @@ pub(super) fn receive(
 
 pub(super) fn act(window: &BrowserWindow, action: Action) {
     match action {
-        Action::Clear => window.borrow_mut().notifications.clear(),
+        Action::Clear => window.borrow().notifications.borrow_mut().clear(),
         Action::ToggleQuiet => {
             let profile = window.borrow().profile.clone();
             if let Ok(mut profile) = profile.lock() {
@@ -147,14 +147,15 @@ pub(super) fn act(window: &BrowserWindow, action: Action) {
             refresh_profile_chrome(&profile);
         }
         Action::Open(id) => {
-            let tab = window
-                .borrow()
-                .notifications
-                .all()
-                .find(|one| one.id == id)
-                .and_then(|one| one.tab_id);
-            if let Some(tab) = tab {
-                enqueue(window.borrow().id, Command::Activate(tab));
+            let target = window.borrow().notifications.borrow().target(id);
+            if let Some((window_id, tab)) = target
+                && let Some(target) = state(window_id)
+                && target.borrow().tabs.iter().any(|item| item.id == tab)
+            {
+                enqueue(window_id, Command::Activate(tab));
+                if let Some(native) = target.borrow().window.as_ref() {
+                    native.activate();
+                }
             }
         }
         Action::Show => show(window),
@@ -163,13 +164,19 @@ pub(super) fn act(window: &BrowserWindow, action: Action) {
 
 fn show(window: &BrowserWindow) {
     let (id, native, chrome, entries) = {
-        let mut state = window.borrow_mut();
-        state.notifications.mark_read();
+        let state = window.borrow();
+        state.notifications.borrow_mut().mark_read();
+        let entries = state
+            .notifications
+            .borrow()
+            .all()
+            .cloned()
+            .collect::<Vec<_>>();
         (
             state.id,
             state.window.clone(),
             state.chrome.clone(),
-            state.notifications.all().cloned().collect::<Vec<_>>(),
+            entries,
         )
     };
     let (Some(native), Some(chrome)) = (native, chrome) else {
@@ -206,7 +213,7 @@ fn show(window: &BrowserWindow) {
         eprintln!(
             "SCB_NOTIFICATION menu count={} unread={} detached={}",
             entries.len(),
-            window.borrow().notifications.unread(),
+            window.borrow().notifications.borrow().unread(),
             entries.iter().filter(|one| one.tab_id.is_none()).count()
         );
     }
