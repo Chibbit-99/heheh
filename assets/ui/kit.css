@@ -1,0 +1,26 @@
+/* Pieces the original drew with React components and Radix that the Rust pages draw with plain markup. */
+
+/* The tooltip the original drew with Radix, positioned by internal.js under its button. */
+.sc-tooltip-host {
+  position: fixed;
+  z-index: 50;
+  pointer-events: none;
+}
+
+.sc-tooltip {
+  animation: sc-fade-in var(--sc-duration-fast) var(--sc-ease-out);
+}
+
+@keyframes sc-fade-in {
+  from {
+    opacity: 0;
+  }
+}
+
+[hidden] {
+  display: none !important;
+}
+
+@utility sc-no-drag {
+  -webkit-app-region: no-drag;
+}
