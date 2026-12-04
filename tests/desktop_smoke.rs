@@ -158,6 +158,7 @@ fn enter(address: &str) {
 
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
+        "/save-archive" => ("Archive snapshot fixture", "<link rel=stylesheet href=/saved.css><p id=saved-archive>A rendered archive with a subresource</p>".into()),
         "/permissions" => ("Checking native permissions", r#"<script>
             (async () => {
                 try {
@@ -272,6 +273,14 @@ fn serve(
         loads.article_requested.fetch_add(1, Ordering::Relaxed);
     } else if path == "/other-study" {
         loads.other_study_requested.fetch_add(1, Ordering::Relaxed);
+    }
+    if path == "/saved.css" {
+        let css = "#saved-archive { color: rgb(12, 34, 56); }";
+        return write!(
+            stream,
+            "HTTP/1.1 200 OK\r\nContent-Type: text/css\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{css}",
+            css.len()
+        );
     }
     if path == "/favicon.ico" {
         return stream.write_all(
@@ -1161,4 +1170,50 @@ fn native_normal_window_geometry_is_saved_and_restored() {
             .unwrap())
         .success()
     );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("snapshot.mhtml");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sidebar, _) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    let (mut browser, events) = launch_find(
+        directory.path(),
+        &format!("http://127.0.0.1:{port}/save-archive"),
+    );
+    let window = wait_for("archive source page", || {
+        window_with_title("Archive snapshot fixture")
+    });
+    find_trace(&events, "SCB_FIND loaded");
+    xdotool(&["windowfocus", &window, "key", "ctrl+s"]);
+    let dialog = wait_for("native Save page chooser", || {
+        window_with_title("Save page")
+    });
+    xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
+    xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
+    xdotool(&["key", "Return", "alt+s"]);
+    let archive = wait_for("atomic native MHTML save", || {
+        let text = std::fs::read_to_string(&output).ok()?;
+        (text.contains("multipart/related")
+            && text.contains("saved.css")
+            && text.contains("rgb(12, 34, 56)"))
+        .then_some(text)
+    });
+    assert!(archive.contains("A rendered archive with a subresource"));
+    assert!(archive.contains("Content-Location:"));
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    assert!(wait_for("archive fixture shutdown", || browser.0.try_wait().unwrap()).success());
 }

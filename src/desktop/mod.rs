@@ -133,6 +133,7 @@ enum Command {
     PrintDialog(print_dialog::Action),
     OpenFile,
     SaveHtml,
+    SaveMhtml,
     ShareQr,
     ViewSource,
     ToggleReader,
@@ -2298,6 +2299,7 @@ fn dispatch(id: WindowId, command: Command) {
         Command::ExportBookmarks(tab, path) => bookmark_actions::export_file(&window, tab, &path),
         Command::OpenFile => file_actions::open(&window),
         Command::SaveHtml => file_actions::save_html(&window),
+        Command::SaveMhtml => file_actions::save_mhtml(&window),
         Command::ToggleReader => reader_actions::toggle(&window),
         Command::TranslateMenu => {}
         Command::Translate(language) => assistant_actions::translate(&window, language),
@@ -2350,6 +2352,7 @@ const MENU: &[(&str, Command)] = &[
     ("Settings", Command::Page("sc://settings/")),
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
+    ("Save page as web archive (MHTML)", Command::SaveMhtml),
     ("Reader view", Command::ToggleReader),
     ("Translate page", Command::TranslateMenu),
     ("Print", Command::Print),
