@@ -21,3 +21,12 @@ fn site_controls_and_palette_have_original_release_100_entries() {
     assert!(ids.contains(&"notifications"));
     assert_eq!(ids.iter().copied().collect::<HashSet<_>>().len(), ids.len());
 }
+
+#[test]
+fn original_release_100_notes_include_protected_streaming() {
+    let notes = scterra::release_notes::historical_release_notes()
+        .iter()
+        .find(|notes| notes.version == "1.0.0")
+        .expect("historical release 1.0.0");
+    assert!(notes.items.iter().any(|item| item.contains("Netflix")));
+}

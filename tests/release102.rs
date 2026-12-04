@@ -59,6 +59,17 @@ fn site_autoplay_settings_are_validated_as_a_whole() {
 }
 
 #[test]
+fn original_release_102_has_its_reference_notes() {
+    let notes = scterra::release_notes::historical_release_notes()
+        .iter()
+        .find(|notes| notes.version == "1.0.2")
+        .expect("historical release 1.0.2");
+    assert!(notes.items.len() > 3);
+    assert!(notes.items.iter().any(|item| item.contains("Autoplay")));
+    assert!(notes.items.iter().any(|item| item.contains("Ctrl Shift D")));
+}
+
+#[test]
 fn site_controls_accept_the_autoplay_action() {
     assert!(is_site_action("content:autoplay"));
 }
