@@ -819,6 +819,8 @@ impl Data {
     }
 
     fn validate(&mut self) {
+        self.settings.sidebar_width = self.settings.sidebar_width.clamp(180, 480);
+        self.settings.sidebar_site_width = self.settings.sidebar_site_width.clamp(300, 720);
         if !crate::tab_tools::shortcuts::valid_overrides(&self.settings.shortcut_overrides) {
             self.settings.shortcut_overrides.clear();
         }

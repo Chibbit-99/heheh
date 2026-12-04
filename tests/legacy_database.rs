@@ -209,6 +209,7 @@ fn imports_supported_settings_sessions_and_window_placement_without_dropping_raw
         "homePage":"https://home.test/", "searchEngine":"duckduckgo",
         "crashReports":false, "usageStats":false,
         "sidebarSites":[{"url":"https://side.test/","title":"Saved side site"}],
+        "sidebarWidth": 320, "sidebarSiteWidth": 580,
         "siteCss":{"example.test":"p { color: red; }"},
         "hiddenElements":{"example.test":[".ad"]},
         "futurePreference":{"keep":"without interpreting"}
@@ -250,6 +251,8 @@ fn imports_supported_settings_sessions_and_window_placement_without_dropping_raw
     );
     assert!(!profile.data.settings.vertical_tabs);
     assert!(!profile.data.settings.address_autofill);
+    assert_eq!(profile.data.settings.sidebar_width, 320);
+    assert_eq!(profile.data.settings.sidebar_site_width, 580);
     assert!(!profile.data.settings.restore_session);
     assert!(profile.data.settings.open_startup_pages);
     assert_eq!(profile.data.settings.startup_pages, ["https://start.test/"]);

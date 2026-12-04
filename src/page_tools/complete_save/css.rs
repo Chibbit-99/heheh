@@ -1,8 +1,7 @@
-use cssparser::{ParseError, Parser, ParserInput, Token};
+use cssparser::{ParseError, Parser, Token};
 
 pub(super) fn rewrite(text: &str, reference: impl Fn(&str) -> Option<String>) -> String {
-    let mut input = ParserInput::new(text);
-    let mut parser = Parser::new(&mut input);
+    let mut parser = Parser::new(text);
     let mut changes = Vec::new();
     scan(&mut parser, &reference, &mut changes, 0, false);
     super::apply_changes(text, changes)
@@ -11,7 +10,7 @@ fn quoted(value: &str) -> String {
     format!("\"{}\"", value.replace('\\', "\\\\").replace('"', "\\\""))
 }
 fn scan<'i>(
-    parser: &mut Parser<'i, '_>,
+    parser: &mut Parser<'i>,
     reference: &impl Fn(&str) -> Option<String>,
     changes: &mut Vec<(usize, usize, String)>,
     depth: usize,
@@ -49,12 +48,11 @@ fn scan<'i>(
                 }
             }
             Token::Function(name) if name.eq_ignore_ascii_case("url") => {
-                let result: Result<String, ParseError<'i, ()>> =
-                    parser.parse_nested_block(|nested| {
-                        let value = nested.expect_string_cloned()?.to_string();
-                        nested.expect_exhausted()?;
-                        Ok(value)
-                    });
+                let result: Result<String, ParseError<()>> = parser.parse_nested_block(|nested| {
+                    let value = nested.expect_string_cloned()?.to_string();
+                    nested.expect_exhausted()?;
+                    Ok(value)
+                });
                 if let Ok(value) = result
                     && let Some(next) = reference(&value)
                 {
@@ -68,13 +66,13 @@ fn scan<'i>(
             Token::Function(name) => {
                 let is_image_set = name.eq_ignore_ascii_case("image-set")
                     || name.eq_ignore_ascii_case("-webkit-image-set");
-                let _: Result<(), ParseError<'i, ()>> = parser.parse_nested_block(|nested| {
+                let _: Result<(), ParseError<()>> = parser.parse_nested_block(|nested| {
                     scan(nested, reference, changes, depth + 1, is_image_set);
                     Ok(())
                 });
             }
             Token::ParenthesisBlock | Token::SquareBracketBlock | Token::CurlyBracketBlock => {
-                let _: Result<(), ParseError<'i, ()>> = parser.parse_nested_block(|nested| {
+                let _: Result<(), ParseError<()>> = parser.parse_nested_block(|nested| {
                     scan(nested, reference, changes, depth + 1, false);
                     Ok(())
                 });

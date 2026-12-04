@@ -299,6 +299,19 @@ fn restore_legacy_state(data: &mut Data) {
             *field = value;
         }
     }
+    for (key, target, min, max) in [
+        ("sidebarWidth", &mut settings.sidebar_width, 180, 480),
+        (
+            "sidebarSiteWidth",
+            &mut settings.sidebar_site_width,
+            300,
+            720,
+        ),
+    ] {
+        if let Some(value) = raw.get(key).and_then(Value::as_i64) {
+            *target = value.clamp(min, max) as i32;
+        }
+    }
     if let Some(quiet @ ("always" | "never")) = raw.get("notificationQuiet").and_then(Value::as_str)
     {
         settings.hold_notifications = quiet == "always";

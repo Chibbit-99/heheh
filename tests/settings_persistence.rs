@@ -190,3 +190,67 @@ fn do_not_disturb_control_persists_and_tracks_the_original_changed_key() {
     ));
     assert!(profile.data.settings.hold_notifications);
 }
+
+#[test]
+fn merged_native_sidebar_widths_keep_tolerant_settings_decoding_tracking_and_restart() {
+    let directory = tempfile::tempdir().unwrap();
+    std::fs::write(directory.path().join("profile.json"), serde_json::json!({"settings": {
+        "sidebar_width": 360, "sidebar_site_width": 640, "theme": "dark", "shortcut_overrides": null
+    }}).to_string()).unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(profile.data.settings.sidebar_width, 360);
+    assert_eq!(profile.data.settings.sidebar_site_width, 640);
+    assert_eq!(profile.data.settings.theme, Theme::Dark);
+    assert!(profile.data.settings.shortcut_overrides.is_empty());
+    profile.data.settings.sidebar_width = 400;
+    profile.data.settings.sidebar_site_width = 500;
+    profile.record_settings_changes_at(77);
+    assert_eq!(
+        profile.settings_changed_at().get("sidebarWidth"),
+        Some(&77.0)
+    );
+    assert_eq!(
+        profile.settings_changed_at().get("sidebarSiteWidth"),
+        Some(&77.0)
+    );
+    profile.flush().unwrap();
+    drop(profile);
+    let profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(profile.data.settings.sidebar_width, 400);
+    assert_eq!(profile.data.settings.sidebar_site_width, 500);
+}
+
+#[test]
+fn invalid_sidebar_widths_are_independent_of_other_persisted_preferences() {
+    for (tab_width, site_width, expected) in [
+        (
+            serde_json::json!("wide"),
+            serde_json::json!(null),
+            (240, 400),
+        ),
+        (
+            serde_json::json!(-100),
+            serde_json::json!(99999),
+            (180, 720),
+        ),
+    ] {
+        let directory = tempfile::tempdir().unwrap();
+        std::fs::write(
+            directory.path().join("profile.json"),
+            serde_json::json!({"settings": {
+                "sidebar_width": tab_width, "sidebar_site_width": site_width, "usage_stats": true
+            }})
+            .to_string(),
+        )
+        .unwrap();
+        let profile = Profile::open(directory.path().into()).unwrap();
+        assert_eq!(
+            (
+                profile.data.settings.sidebar_width,
+                profile.data.settings.sidebar_site_width
+            ),
+            expected
+        );
+        assert!(profile.data.settings.usage_stats);
+    }
+}

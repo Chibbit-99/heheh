@@ -40,9 +40,6 @@ jobs:
       - name: Cache Cargo build artifacts
         uses: Swatinem/rust-cache@v2
 
-      - name: Reconcile workspace lockfile
-        run: cargo update --workspace
-
       - name: Format Rust code
         id: format
         run: |
