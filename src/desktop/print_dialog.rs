@@ -880,8 +880,8 @@ fn render(view: &Markup) -> String {
             format!("{pages} {}", if pages == 1 { "page" } else { "pages" })
         }
         (Some(_), Some(pages)) => {
-            let sheets = (pages * usize::from(choice.copies))
-                .div_ceil(if choice.two_sided { 2 } else { 1 });
+            let sheets =
+                (pages * usize::from(choice.copies)).div_ceil(if choice.two_sided { 2 } else { 1 });
             format!(
                 "{sheets} {} of paper",
                 if sheets == 1 { "sheet" } else { "sheets" }
@@ -996,7 +996,11 @@ fn render(view: &Markup) -> String {
                 "Layout",
                 "layout",
                 &[("portrait", "Portrait"), ("landscape", "Landscape")],
-                if choice.landscape { "landscape" } else { "portrait" }
+                if choice.landscape {
+                    "landscape"
+                } else {
+                    "portrait"
+                }
             )
         ),
         field(
@@ -1020,7 +1024,9 @@ mod tests {
     fn preview(pages: Option<u32>, sheets: usize, printers: bool) -> Preview {
         Preview {
             pages,
-            sheets: (1..=sheets as u32).map(|page| (page, "AA==".into())).collect(),
+            sheets: (1..=sheets as u32)
+                .map(|page| (page, "AA==".into()))
+                .collect(),
             printers: if printers {
                 vec![PrinterChoice {
                     name: "office".into(),
@@ -1056,7 +1062,9 @@ mod tests {
         assert!(html.contains(r#"<h2 class="font-semibold">Print</h2>"#));
         assert!(html.contains(">14 pages</span>"));
         assert!(html.contains(r#"<option value="pdf" selected>Save as PDF</option>"#));
-        assert!(html.contains(r#"data-print-no-printers class="text-xs text-text-muted">No printers"#));
+        assert!(
+            html.contains(r#"data-print-no-printers class="text-xs text-text-muted">No printers"#)
+        );
         assert!(html.contains(r#"role="radiogroup" aria-label="Pages""#));
         assert!(html.contains(r#"value="all" class="peer sr-only" checked"#));
         assert!(html.contains(r#"placeholder="e.g. 1-3, 14""#));
