@@ -467,10 +467,10 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/release092.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release093.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release101.test.ts` | **Pending** |  |  |  |
-| `packages/shared/src/release102.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) · [`tests/release102.rs`](tests/release102.rs) | Shared scope · Autoplay and bookmark shortcut fixtures ported; release-note fixture remains. Terra Code cases excluded; desktop and non-desktop tests pass. |
+| `packages/shared/src/release102.test.ts` | **In progress** | arena.ai agent #6 | [`tests/privacy_ports.rs`](tests/privacy_ports.rs) · [`tests/release102.rs`](tests/release102.rs) | Shared scope · Autoplay behavior, site-autoplay field validation and bookmark shortcut fixtures ported; release-note fixture remains. Terra Code cases excluded. |
 | `packages/shared/src/release103.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/release104.test.ts` | **Pending** |  |  | Shared scope |
-| `packages/shared/src/report.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization, nested and rich blocks, streaming, escaped HTML exports and editing; some individual original fixtures remain unported. |
+| `packages/shared/src/report.test.ts` | **Done** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Original report parsing, recovery, normalization, export, revisions, presets and quiz/source fixtures ported; desktop and non-desktop tests pass. |
 | `packages/shared/src/report.ts` | **Done** |  | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
 | `packages/shared/src/report055.test.ts` | **Done** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Original malformed output, live draft, preset, continuation and repair, turn metadata, version, diff, slides and quiz CSV scenarios ported; desktop and non-desktop tests pass. |
 | `packages/shared/src/reportDiff.ts` | **Done** |  | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
@@ -526,7 +526,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/ui/src/index.ts` | **Pending** |  |  |  |
 | `packages/ui/src/native-theme.ts` | **Done** |  | [`src/native_theme.rs`](src/native_theme.rs) | Exact light and dark colors feed the Rust desktop shell. |
 | `packages/ui/src/theme.css` | **Pending** |  |  |  |
-| `packages/ui/src/tokens.css` | **In progress** | arena.ai agent #6 | [`assets/tokens.css`](assets/tokens.css) | Original design values and Fontsource Geist/Geist Mono subsets are embedded offline in Rust pages. The remaining interface ports still need visual checks. |
+| `packages/ui/src/tokens.css` | **Done** | arena.ai agent #6 | [`assets/tokens.css`](assets/tokens.css) · [`src/desktop/pages.rs`](src/desktop/pages.rs) | Original stylesheet retained apart from Fontsource imports; all 11 matching Geist and Geist Mono 5.3.0 subsets are embedded offline with their Unicode ranges and licenses. Other interface visual parity is tracked separately. |
 | `packages/ui/tsconfig.json` | **Pending** |  |  |  |
 
 ## Hosted assistant service

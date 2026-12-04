@@ -5,6 +5,22 @@ pub const ZOOM_CHOICES: [u16; 11] = [50, 67, 75, 80, 90, 100, 110, 125, 150, 175
 pub const MAX_STARTUP_PAGES: usize = 20;
 pub const PERFORMANCE_SLEEP_MINUTES: u16 = 5;
 
+/// Validate the `siteAutoplay` field of a settings patch as a whole. Invalid
+/// fields are discarded rather than partially applying a site's exceptions.
+/// This helper does not apply settings to a profile or running browser.
+pub fn sanitize_site_autoplay(
+    value: &serde_json::Value,
+) -> Option<std::collections::BTreeMap<String, crate::privacy::site_content::SiteAutoplay>> {
+    use crate::privacy::site_content::{SiteAutoplay, valid_site_choices};
+
+    if !value.is_object() {
+        return None;
+    }
+    let rules: std::collections::BTreeMap<String, SiteAutoplay> =
+        serde_json::from_value(value.clone()).ok()?;
+    valid_site_choices(&rules).then_some(rules)
+}
+
 /// An HTTP(S) URL within the original UTF-16 input limit, with no JS whitespace.
 pub fn is_web_address(address: &str) -> bool {
     let js_space = |c: char| matches!(c, '\u{0009}'..='\u{000d}' | ' ' | '\u{00a0}' | '\u{1680}' | '\u{2000}'..='\u{200a}' | '\u{2028}' | '\u{2029}' | '\u{202f}' | '\u{205f}' | '\u{3000}' | '\u{feff}');

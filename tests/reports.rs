@@ -59,7 +59,12 @@ fn splits_fenced_and_bare_reports_without_eating_other_text() {
     );
     assert_eq!(parts.before, "Here it is.");
     assert_eq!(parts.after, "Anything else?");
-    assert_eq!(parts.report.unwrap().theme, "brief");
+    let report = parts.report.unwrap();
+    assert_eq!(report.title, "Plan");
+    assert_eq!(report.theme, "brief");
+    let bare = split_reply(&format!("Here it is.\n{VALID}"), true);
+    assert_eq!(bare.before, "Here it is.");
+    assert_eq!(bare.report.unwrap().title, "Plan");
     for raw in [
         format!("```scdelta-report\n{VALID}\n```"),
         format!("```scterra-report {VALID}```"),
@@ -1201,6 +1206,15 @@ fn original_report_presets_versions_quiz_and_sources() {
         "Change to “Plan”: Shorter"
     );
     assert_eq!(shown_message("A normal question"), "A normal question");
+    let table = to_report(
+        r#"{"blocks":[{"type":"table","headers":["","A","B"],"rows":[["x","1","2"]]}]}"#,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(&table.blocks[0]).unwrap()["headers"],
+        json!(["", "A", "B"])
+    );
     let swot = preset_by_id("swot").unwrap();
     assert_eq!(
         shown_message(&preset_prompt(swot, "Our bakery", false)),
