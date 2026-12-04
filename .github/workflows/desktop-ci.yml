@@ -83,6 +83,13 @@ jobs:
               text = path.read_text(errors="replace")
               if "test result: FAILED" not in text and "error:" not in text:
                   continue
-              tail = "\n".join(text.splitlines()[-70:])
-              tail = tail[-16000:].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
-              print(f"::error title={name}::{tail}")
+              lines = text.splitlines()
+              excerpts = [
+                  ("test panic", "\n".join(lines[index:index + 8])[:3500])
+                  for index, line in enumerate(lines)
+                  if "panicked at" in line
+              ][:8]
+              excerpts.append((name, "\n".join(lines[-30:])[-3500:]))
+              for title, excerpt in excerpts:
+                  encoded = excerpt.replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+                  print(f"::error title={title}::{encoded}")

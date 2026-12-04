@@ -23,6 +23,12 @@ impl FindBar {
         self.active
     }
 
+    pub fn pending_for(&self, tab: TabId) -> bool {
+        self.pending
+            .as_ref()
+            .is_some_and(|request| request.tab == tab)
+    }
+
     /// Returns true when a waiting cross-tab request should start a new search.
     pub fn activate(&mut self, tab: TabId) -> bool {
         if self.active != Some(tab) {

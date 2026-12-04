@@ -1035,6 +1035,7 @@ fn focus_page(window: &BrowserWindow) {
 }
 
 fn activate(window: &BrowserWindow, id: TabId) {
+    let pending_find = window.borrow().find_bar.pending_for(id);
     {
         let mut state = window.borrow_mut();
         state.autofill = None;
@@ -1057,7 +1058,7 @@ fn activate(window: &BrowserWindow, id: TabId) {
     }
     set_suggestions(window, Vec::new(), None);
     show_tabs(window);
-    if !window.borrow().find_bar.open {
+    if !pending_find {
         focus_page(window);
     }
     persist_sessions();
