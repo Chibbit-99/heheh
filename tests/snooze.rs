@@ -114,3 +114,35 @@ mod local_time {
         );
     }
 }
+
+#[test]
+fn original_snooze_suite_brief_helpers() {
+    use scterra::briefs_text::{brief_sites, speech_text};
+    assert_eq!(
+        brief_sites("https://www.TheVerge.com/tech, arstechnica.com nonsense arstechnica.com"),
+        ["theverge.com", "arstechnica.com"]
+    );
+    assert_eq!(
+        speech_text("## Big news\n- **OpenAI** shipped a thing [1]\n- More [2: \"quote\"]"),
+        "Big news.\nOpenAI shipped a thing\nMore"
+    );
+}
+
+#[test]
+fn brief_sites_validate_host_labels_and_limit_unique_results() {
+    use scterra::briefs_text::brief_sites;
+    assert_eq!(
+        brief_sites(
+            "HTTP://WWW.Example.COM/a?b#c;example.com\tbad_host.test -bad.test bad-.test a.c 12.34 foo.test:80"
+        ),
+        ["example.com"]
+    );
+    assert_eq!(
+        brief_sites("a.co b.co a.co c.co d.co e.co f.co"),
+        ["a.co", "b.co", "c.co", "d.co", "e.co"]
+    );
+    assert_eq!(
+        brief_sites("www.www.example.com a-b.test \u{feff}other.test"),
+        ["www.example.com", "a-b.test", "other.test"]
+    );
+}

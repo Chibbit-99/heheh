@@ -8,7 +8,10 @@ use super::{BrowserWindow, TabId, flush, load_tab, pages, refresh_profile_chrome
 use cef::{ImplCookieManager, ImplRequestContext};
 use url::Url;
 
-pub const PAGE: &str = "sc://clear-data/";
+/// Ctrl Shift Delete opens Clear browsing data in Settings, as the original.
+pub const PAGE: &str = scterra::internal_pages::settings::CLEAR_DATA;
+/// Back there after clearing, saying so.
+const CLEARED: &str = "sc://settings/?cleared=1#privacy/clear-data";
 
 pub fn apply(window: &BrowserWindow, tab: TabId, route: &Url) {
     let Some(range) = ClearRange::parse(&pages::parameter(route, "range")) else {
@@ -48,5 +51,5 @@ pub fn apply(window: &BrowserWindow, tab: TabId, route: &Url) {
         context.clear_http_cache(None);
     }
     refresh_profile_chrome(&profile);
-    load_tab(window, tab, PAGE);
+    load_tab(window, tab, CLEARED);
 }

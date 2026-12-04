@@ -834,8 +834,9 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     });
     assert_open_appearance_tabs();
 
+    // Ctrl Shift Delete opens Clear browsing data in Settings, as the original.
     xdotool(&["key", "ctrl+shift+Delete"]);
-    expect_title(&window, "Clear browsing data");
+    expect_title(&window, "Settings");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("restored browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")
@@ -930,10 +931,15 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     // and Switch-to-tab suggestion activates an open tab without creating a duplicate.
     xdotool(&["key", "ctrl+t"]);
     expect_title(&window, "New tab");
-    thread::sleep(Duration::from_millis(80));
+    thread::sleep(Duration::from_millis(250));
     xdotool(&["type", "--delay", "20", "--clearmodifiers", &needle]);
     xdotool(&["key", "Return"]);
-    expect_title(&window, "Haystack document");
+    expect_title_with_diagnostics(&window, "Haystack document", || {
+        format!(
+            "step 4a newtab direct type: profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        )
+    });
     wait_for("needle page recorded", || {
         read_profile(profile.path())?
             .history
@@ -947,7 +953,12 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
     thread::sleep(Duration::from_millis(120));
     xdotool(&["key", "--delay", "80", "Down", "Down", "Return"]);
-    expect_title(&window, "Haystack document");
+    expect_title_with_diagnostics(&window, "Haystack document", || {
+        format!(
+            "step 4b switch-to-tab: profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        )
+    });
     assert_eq!(
         read_profile(profile.path()).unwrap().windows[0].tabs.len(),
         2,
@@ -963,7 +974,12 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "rarepangolin"]);
     thread::sleep(Duration::from_millis(120));
     xdotool(&["key", "Return"]);
-    expect_title(&window, "Haystack document");
+    expect_title_with_diagnostics(&window, "Haystack document", || {
+        format!(
+            "step 5a tab-search page-text: profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        )
+    });
     // Picking an "In pages" match also opens the Find bar; close it with Escape.
     xdotool(&["key", "Escape"]);
 
@@ -974,7 +990,12 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
     thread::sleep(Duration::from_millis(100));
     xdotool(&["key", "Return"]);
-    expect_title(&window, "Haystack document");
+    expect_title_with_diagnostics(&window, "Haystack document", || {
+        format!(
+            "step 5b tab-search reopen closed: profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        )
+    });
 
     // 5. SiteControls overlay (Ctrl+Alt+I): toggle AI on this site and persist.
     xdotool(&["key", "ctrl+alt+i"]);

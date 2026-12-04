@@ -910,11 +910,7 @@ pub(super) fn paint_current(window: &BrowserWindow) {
         let Some(host) = state.popup_host.as_ref() else {
             return;
         };
-        let Some(frame) = host
-            .view
-            .browser()
-            .and_then(|browser| browser.main_frame())
-        else {
+        let Some(frame) = host.view.browser().and_then(|browser| browser.main_frame()) else {
             return;
         };
         let bounds = state.window.as_ref().map_or(

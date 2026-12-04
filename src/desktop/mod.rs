@@ -28,7 +28,6 @@ use std::{
 use cef::*;
 use directories::ProjectDirs;
 use scterra::{
-    native_theme::Theme,
     navigation::{
         NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
         is_new_tab, is_web, openable, resolve,
@@ -95,6 +94,7 @@ enum Command {
     DeleteSuggestedHistory,
     TypewriterClack,
     FocusAddress,
+    RestoreAddressFocus(TabId),
     CancelAddressEdit,
     Suggest(String, bool),
     SuggestStep(i32),
@@ -173,6 +173,7 @@ struct WindowState {
     print_dialog: Option<print_dialog::Dialog>,
     popup_host: Option<popup_overlay::PopupHost>,
     popup: Option<popup_overlay::Popup>,
+    pending_address_focus: Option<(TabId, std::time::Instant)>,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -412,6 +413,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         print_dialog: None,
         popup_host: None,
         popup: None,
+        pending_address_focus: None,
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -616,6 +618,9 @@ wrap_window_delegate! {
             sidebar_sites::refresh(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
+                let tab = active_id(&state);
+                state.borrow_mut().pending_address_focus =
+                    Some((tab, std::time::Instant::now()));
                 enqueue(self.id, Command::FocusAddress);
             }
         }
@@ -821,17 +826,29 @@ wrap_browser_view_delegate! {
     impl ViewDelegate {
         fn on_focus(&self, _view: Option<&mut View>) {
             if let Some(window) = state(self.id) {
-                let changed = {
+                let (changed, restore_address_focus) = {
                     let mut state = window.borrow_mut();
-                    if state.split.is_some_and(|split| split.contains(&self.tab)) && state.active != self.tab {
+                    let restore = state.pending_address_focus.is_some_and(|(t, since)| {
+                        t == self.tab
+                            && since.elapsed() < std::time::Duration::from_millis(600)
+                    }) && state.active == self.tab;
+                    let split_changed = if state
+                        .split
+                        .is_some_and(|split| split.contains(&self.tab))
+                        && state.active != self.tab
+                    {
                         state.active = self.tab;
                         true
                     } else {
                         false
-                    }
+                    };
+                    (split_changed, restore)
                 };
                 if changed {
                     refresh(&window, true);
+                }
+                if restore_address_focus {
+                    enqueue(self.id, Command::RestoreAddressFocus(self.tab));
                 }
             }
         }
@@ -1060,6 +1077,8 @@ fn switch_workspace(window: &BrowserWindow, id: u64) {
             },
             true,
         );
+        let tab = active_id(window);
+        window.borrow_mut().pending_address_focus = Some((tab, std::time::Instant::now()));
         if let Some(chrome) = active_chrome(window) {
             chrome.address.request_focus();
         }
@@ -1071,6 +1090,7 @@ fn active_id(window: &BrowserWindow) -> TabId {
 }
 
 fn focus_page(window: &BrowserWindow) {
+    window.borrow_mut().pending_address_focus = None;
     if let Some(view) = active_view(window) {
         view.request_focus();
     }
@@ -1702,10 +1722,25 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         return;
     }
     if section == "downloads" {
-        if let Ok(id) = pages::parameter(route, "id").parse() {
-            downloads::action(window, id, &pages::parameter(route, "action"));
+        let action = pages::parameter(route, "action");
+        let mut back = "sc://downloads/".to_owned();
+        if action == "clear" {
+            downloads::clear_finished(window);
+        } else if let Ok(download) = pages::parameter(route, "id").parse() {
+            if action == "rename" {
+                if let Err(problem) =
+                    downloads::rename(window, download, &pages::parameter(route, "name"))
+                {
+                    back = pages::make_url(
+                        "sc://downloads/",
+                        &[("rename", &download.to_string()), ("error", &problem)],
+                    );
+                }
+            } else {
+                downloads::action(window, download, &action);
+            }
         }
-        load_tab(window, id, "sc://downloads/");
+        load_tab(window, id, &back);
         return;
     }
     if section == "qr" {
@@ -1729,6 +1764,8 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         let toggle = pages::parameter(route, "toggle");
         if !toggle.is_empty() {
             toggle_setting(window, &toggle);
+            load_tab(window, id, "sc://settings/");
+            return;
         }
         if pages::parameter(route, "play-chime") == "1" {
             play_chime(window);
@@ -1749,6 +1786,8 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
             load_tab(window, id, "sc://settings/");
             return;
         }
+        settings_change(window, id, route);
+        return;
     }
     if section == "flags" {
         if let Ok(mut profile) = profile.lock() {
@@ -1777,36 +1816,61 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         load_tab(window, id, "sc://flags/?changed=1");
         return;
     }
+    if section != "history" {
+        return;
+    }
     if let Ok(mut profile) = profile.lock() {
-        match section {
-            "settings" => {
-                match pages::parameter(route, "theme").as_str() {
-                    "system" => profile.data.settings.theme = Theme::System,
-                    "light" => profile.data.settings.theme = Theme::Light,
-                    "dark" => profile.data.settings.theme = Theme::Dark,
-                    _ => {}
-                }
-                let engine = pages::parameter(route, "search");
-                if let Some((_, template)) = SEARCH_ENGINES.iter().find(|(name, _)| *name == engine)
-                {
-                    profile.data.settings.search_template = (*template).into();
-                }
-            }
-            "history" => {
-                let address = pages::parameter(route, "remove");
-                if pages::parameter(route, "clear") == "1" {
-                    profile.data.history.clear();
-                } else {
-                    profile.data.history.retain(|visit| visit.url != address);
-                }
-            }
-            _ => return,
+        let address = pages::parameter(route, "remove");
+        if pages::parameter(route, "clear") == "1" {
+            profile.data.history.clear();
+        } else {
+            profile.data.history.retain(|visit| visit.url != address);
         }
         profile.changed();
         flush(&mut profile);
     }
     refresh_profile_chrome(&profile);
-    load_tab(window, id, &format!("sc://{section}/"));
+    // History goes back to the search the action was taken from.
+    let back = scterra::internal_pages::history::page_url(&pages::parameter(route, "q"));
+    load_tab(window, id, &back);
+}
+
+/// A change from sc://settings: one setting set or put back, or a whole page of them put back,
+/// then the page again where it was.
+fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
+    use scterra::internal_pages::{SETTINGS_GROUPS, settings};
+    let profile = window.borrow().profile.clone();
+    let key = pages::parameter(route, "set");
+    let reset = pages::parameter(route, "reset");
+    let group = pages::parameter(route, "reset-group");
+    let Ok(mut locked) = profile.lock() else {
+        return;
+    };
+    let values = &mut locked.data.settings;
+    let (changed, back) = if !key.is_empty() {
+        (
+            settings::set(values, &key, &pages::parameter(route, "value")),
+            settings::page_for(&key),
+        )
+    } else if !reset.is_empty() {
+        (settings::reset(values, &reset), settings::page_for(&reset))
+    } else if SETTINGS_GROUPS.iter().any(|known| known.0 == group) {
+        (
+            settings::reset_group(values, &group) > 0,
+            format!("{}#{group}", settings::PAGE),
+        )
+    } else {
+        (false, settings::PAGE.to_owned())
+    };
+    if changed {
+        locked.changed();
+        flush(&mut locked);
+    }
+    drop(locked);
+    if changed {
+        refresh_profile_chrome(&profile);
+    }
+    load_tab(window, id, &back);
 }
 
 fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {
@@ -1937,6 +2001,8 @@ fn dispatch(id: WindowId, command: Command) {
                 },
                 true,
             );
+            let tab = active_id(&window);
+            window.borrow_mut().pending_address_focus = Some((tab, std::time::Instant::now()));
             dispatch(id, Command::FocusAddress);
         }
         Command::CloseTab(tab) => close_tab(&window, tab.unwrap_or_else(|| active_id(&window))),
@@ -2133,6 +2199,15 @@ fn dispatch(id: WindowId, command: Command) {
             if let Some(chrome) = active_chrome(&window) {
                 chrome.address.request_focus();
                 chrome.address.select_all(0);
+            }
+        }
+        Command::RestoreAddressFocus(tab) => {
+            if active_id(&window) == tab
+                && is_new_tab(&active_saved(&window).url)
+                && let Some(chrome) = active_chrome(&window)
+                && chrome.address.has_focus() == 0
+            {
+                chrome.address.request_focus();
             }
         }
         Command::CancelAddressEdit => {

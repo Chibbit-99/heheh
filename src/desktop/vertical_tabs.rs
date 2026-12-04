@@ -213,100 +213,130 @@ impl SidebarView {
         let flags_borrow = self.flags.borrow();
         let flag_refs = flags_borrow.iter().map(String::as_str).collect::<Vec<_>>();
         let fun_script = scterra::fun_flags::apply_fun_flags_script(&flag_refs);
-        let script = CefString::from(
-            format!(
-                r#"(() => {{
-  const previous = document.getElementById('workspace-name');
-  const draft = previous?.value;
-  const target = previous?.form?.action;
-  const focused = document.activeElement === previous;
-  const activeWsAction = document.activeElement?.getAttribute?.('data-ws-action');
-  const activeWsDay = document.activeElement?.getAttribute?.('data-ws-day');
-  const activeId = document.activeElement?.id;
-  const focusedSep = document.activeElement?.getAttribute('role') === 'separator';
-  document.body.innerHTML = {html};
-  const editor = document.getElementById('workspace-name');
-  if (editor) {{
-    if (draft !== undefined && target === editor.form.action) {{
-      editor.value = draft;
-      if (focused) editor.focus();
-      else if (activeWsAction) document.querySelector(`[data-ws-action="${{activeWsAction}}"]`)?.focus();
-      else if (activeWsDay) document.querySelector(`[data-ws-day="${{activeWsDay}}"]`)?.focus();
-      else if (activeId) document.getElementById(activeId)?.focus();
-    }} else {{
-      editor.focus();
-      editor.select();
-    }}
-    const form = editor.form;
-    const syncParams = (extra) => {{
-      const p = new URLSearchParams(extra);
-      p.set('name', editor.value);
-      const fromEl = document.getElementById('ws-from');
-      const toEl = document.getElementById('ws-to');
-      if (fromEl) p.set('from', fromEl.value);
-      if (toEl) p.set('to', toEl.value);
-      location.replace('https://{ACTION_HOST}/workspace-draft?' + p.toString());
-    }};
-    form?.addEventListener('click', (e) => {{
-      const t = e.target;
-      if (!(t instanceof Element)) return;
-      const act = t.closest('[data-ws-action]');
-      if (act) {{ e.preventDefault(); syncParams({{ toggle: act.getAttribute('data-ws-action') }}); return; }}
-      const day = t.closest('[data-ws-day]');
-      if (day) {{ e.preventDefault(); syncParams({{ day: day.getAttribute('data-ws-day') }}); return; }}
-      if (!t.closest('input,button,a,label')) editor.focus();
-    }});
-    document.getElementById('ws-from')?.addEventListener('change', () => syncParams({{}}));
-    document.getElementById('ws-to')?.addEventListener('change', () => syncParams({{}}));
-  }}
-  const sep = document.querySelector('[role="separator"]');
-  if (sep) {{
-    if (focusedSep) sep.focus();
-    const clamp = (n) => Math.max({MIN_SIDEBAR_WIDTH}, Math.min({MAX_SIDEBAR_WIDTH}, Math.round(n)));
-    sep.addEventListener('keydown', (e) => {{
-      const cur = Number(sep.getAttribute('aria-valuenow')) || {DEFAULT_SIDEBAR_WIDTH};
-      if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {{
-        e.preventDefault();
-        const next = clamp(cur + (e.key === 'ArrowRight' ? 16 : -16));
-        location.replace('https://{ACTION_HOST}/resize/' + next);
-      }}
-    }});
-    sep.addEventListener('dblclick', (e) => {{
-      e.preventDefault();
-      location.replace('https://{ACTION_HOST}/resize/{DEFAULT_SIDEBAR_WIDTH}');
-    }});
-    sep.addEventListener('pointerdown', (e) => {{
-      if (e.button !== 0) return;
-      e.preventDefault();
-      sep.focus();
-      const startX = e.screenX;
-      const startW = Number(sep.getAttribute('aria-valuenow')) || {DEFAULT_SIDEBAR_WIDTH};
-      let lastW = startW;
-      sep.setPointerCapture(e.pointerId);
-      const onMove = (ev) => {{
-        const next = clamp(startW + (ev.screenX - startX));
-        if (next !== lastW) {{
-          lastW = next;
-          location.replace('https://{ACTION_HOST}/resize/' + next);
-        }}
-      }};
-      const onEnd = () => {{
-        sep.removeEventListener('pointermove', onMove);
-        sep.removeEventListener('pointerup', onEnd);
-        sep.removeEventListener('pointercancel', onEnd);
-      }};
-      sep.addEventListener('pointermove', onMove);
-      sep.addEventListener('pointerup', onEnd);
-      sep.addEventListener('pointercancel', onEnd);
-    }});
-  }}
-  {fun_script}
-}})();"#
-            )
-            .as_str(),
-        );
+        let paint = paint_script(&html, &fun_script);
+        let script = CefString::from(paint.as_str());
         frame.execute_java_script(Some(&script), None, 0);
     }
+}
+
+/// Draws the sidebar's markup in its document. A repaint that arrives while a button is held down
+/// waits until the press ends and its click has fired: replacing the body under the pointer would
+/// drop the click, as a tab finishing loading could do to the press on Collapse.
+fn paint_script(html: &str, fun_script: &str) -> String {
+    format!(
+        r#"{{
+  const sidebar = (window.__scSidebar ??= (() => {{
+    const state = {{ pressing: false, pending: null }};
+    state.apply = (html) => {{
+      const previous = document.getElementById('workspace-name');
+      const draft = previous?.value;
+      const target = previous?.form?.action;
+      const focused = document.activeElement === previous;
+      const activeWsAction = document.activeElement?.getAttribute?.('data-ws-action');
+      const activeWsDay = document.activeElement?.getAttribute?.('data-ws-day');
+      const activeId = document.activeElement?.id;
+      const focusedSep = document.activeElement?.getAttribute?.('role') === 'separator';
+      document.body.innerHTML = html;
+      const editor = document.getElementById('workspace-name');
+      if (editor) {{
+        if (draft !== undefined && target === editor.form.action) {{
+          editor.value = draft;
+          if (focused) editor.focus();
+          else if (activeWsAction) document.querySelector(`[data-ws-action="${{activeWsAction}}"]`)?.focus();
+          else if (activeWsDay) document.querySelector(`[data-ws-day="${{activeWsDay}}"]`)?.focus();
+          else if (activeId) document.getElementById(activeId)?.focus();
+        }} else {{
+          editor.focus();
+          editor.select();
+        }}
+        const form = editor.form;
+        const syncParams = (extra) => {{
+          const p = new URLSearchParams(extra);
+          p.set('name', editor.value);
+          const fromEl = document.getElementById('ws-from');
+          const toEl = document.getElementById('ws-to');
+          if (fromEl) p.set('from', fromEl.value);
+          if (toEl) p.set('to', toEl.value);
+          location.replace('https://{ACTION_HOST}/workspace-draft?' + p.toString());
+        }};
+        form?.addEventListener('click', (e) => {{
+          const t = e.target;
+          if (!(t instanceof Element)) return;
+          const act = t.closest('[data-ws-action]');
+          if (act) {{ e.preventDefault(); syncParams({{ toggle: act.getAttribute('data-ws-action') }}); return; }}
+          const day = t.closest('[data-ws-day]');
+          if (day) {{ e.preventDefault(); syncParams({{ day: day.getAttribute('data-ws-day') }}); return; }}
+          if (!t.closest('input,button,a,label')) editor.focus();
+        }});
+        document.getElementById('ws-from')?.addEventListener('change', () => syncParams({{}}));
+        document.getElementById('ws-to')?.addEventListener('change', () => syncParams({{}}));
+      }}
+      const sep = document.querySelector('[role="separator"]');
+      if (sep) {{
+        if (focusedSep) sep.focus();
+        const clamp = (n) => Math.max({MIN_SIDEBAR_WIDTH}, Math.min({MAX_SIDEBAR_WIDTH}, Math.round(n)));
+        sep.addEventListener('keydown', (e) => {{
+          const cur = Number(sep.getAttribute('aria-valuenow')) || {DEFAULT_SIDEBAR_WIDTH};
+          if (e.key === 'ArrowLeft' || e.key === 'ArrowRight') {{
+            e.preventDefault();
+            const next = clamp(cur + (e.key === 'ArrowRight' ? 16 : -16));
+            location.replace('https://{ACTION_HOST}/resize/' + next);
+          }}
+        }});
+        sep.addEventListener('dblclick', (e) => {{
+          e.preventDefault();
+          location.replace('https://{ACTION_HOST}/resize/{DEFAULT_SIDEBAR_WIDTH}');
+        }});
+        sep.addEventListener('pointerdown', (e) => {{
+          if (e.button !== 0) return;
+          e.preventDefault();
+          sep.focus();
+          const startX = e.screenX;
+          const startW = Number(sep.getAttribute('aria-valuenow')) || {DEFAULT_SIDEBAR_WIDTH};
+          let lastW = startW;
+          sep.setPointerCapture(e.pointerId);
+          const onMove = (ev) => {{
+            const next = clamp(startW + (ev.screenX - startX));
+            if (next !== lastW) {{
+              lastW = next;
+              location.replace('https://{ACTION_HOST}/resize/' + next);
+            }}
+          }};
+          const onEnd = () => {{
+            sep.removeEventListener('pointermove', onMove);
+            sep.removeEventListener('pointerup', onEnd);
+            sep.removeEventListener('pointercancel', onEnd);
+          }};
+          sep.addEventListener('pointermove', onMove);
+          sep.addEventListener('pointerup', onEnd);
+          sep.addEventListener('pointercancel', onEnd);
+        }});
+      }}
+    }};
+    addEventListener('pointerdown', (e) => {{
+      if (!(e.target instanceof Element) || !e.target.closest('[role="separator"]')) {{
+        state.pressing = true;
+      }}
+    }}, true);
+    const release = () => setTimeout(() => {{
+      state.pressing = false;
+      if (state.pending !== null) {{
+        const next = state.pending;
+        state.pending = null;
+        state.apply(next);
+      }}
+    }}, 0);
+    addEventListener('pointerup', release, true);
+    addEventListener('pointercancel', release, true);
+    addEventListener('blur', release);
+    return state;
+  }})());
+  const html = {html};
+  if (sidebar.pressing) sidebar.pending = html;
+  else sidebar.apply(html);
+  {fun_script}
+}}"#
+    )
 }
 
 fn icon(paths: &str) -> String {
@@ -691,3 +721,18 @@ LIABILITY, WHETHER IN AN ACTION OF CONTRACT, TORT OR OTHERWISE, ARISING FROM,
 OUT OF OR IN CONNECTION WITH THE SOFTWARE OR THE USE OR OTHER DEALINGS IN THE
 SOFTWARE.
 */
+
+#[cfg(test)]
+mod tests {
+    use super::PAINT_SCRIPT;
+
+    #[test]
+    fn repaints_wait_for_a_press_to_finish() {
+        assert_eq!(PAINT_SCRIPT.matches("__MARKUP__").count(), 1);
+        // A press holds the repaint, and its release applies it after the click has fired.
+        assert!(PAINT_SCRIPT.contains("if (sidebar.pressing) sidebar.pending = html;"));
+        assert!(PAINT_SCRIPT.contains("addEventListener('pointerdown'"));
+        assert!(PAINT_SCRIPT.contains("addEventListener('pointerup', release, true)"));
+        assert!(PAINT_SCRIPT.contains("setTimeout("));
+    }
+}

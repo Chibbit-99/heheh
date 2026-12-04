@@ -285,6 +285,14 @@ wrap_load_handler! {
                 return;
             }
             let url = CefString::from(&frame.url()).to_string();
+            if is_new_tab(&url) {
+                let restore = window.borrow().pending_address_focus.is_some_and(|(t, since)| {
+                    t == self.tab && since.elapsed() < std::time::Duration::from_millis(600)
+                });
+                if restore {
+                    enqueue(self.window, Command::RestoreAddressFocus(self.tab));
+                }
+            }
             if is_internal(&url) {
                 let profile = window.borrow().profile.clone();
                 if let Ok(profile) = profile.lock() {

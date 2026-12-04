@@ -138,6 +138,9 @@ pub struct Download {
     pub changed_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<u64>,
+    /// Opens the file once it finishes, as asked from sc://downloads.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub open_when_done: bool,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]

@@ -29,6 +29,7 @@ fn turn(role: &str, content: impl Into<String>) -> Turn {
         role: role.to_owned(),
         content: content.into(),
         page_title: None,
+        extra: Default::default(),
     }
 }
 fn reply(title: &str, summary: &str) -> String {
@@ -196,26 +197,38 @@ fn preserves_report_revisions_and_continuations() {
             .collect::<Vec<_>>(),
         ["Buses", "Buses, in brief", "Buses"]
     );
+    assert_eq!(report_versions(&turns, "Buses, in brief").len(), 3);
     assert_eq!(report_versions(&turns, "Trains").len(), 1);
     let head = "Notes.\n\n```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"par";
     let rest = "agraph\",\"text\":\"Two\"}]}\n```";
     let mut earlier = turn("assistant", head);
     earlier.page_title = Some("Source".to_owned());
-    let (settled, repair) = settle_reply(vec![
-        earlier,
-        turn("user", CONTINUE_PROMPT),
-        turn("assistant", rest),
-    ]);
+    earlier.extra.insert("sources".into(), json!([1]));
+    earlier.extra.insert("shared".into(), json!("earlier"));
+    let mut continuation = turn("assistant", rest);
+    continuation.extra.insert("shared".into(), json!("later"));
+    let (settled, repair) =
+        settle_reply(vec![earlier, turn("user", CONTINUE_PROMPT), continuation]);
     assert!(!repair);
     assert_eq!(settled.len(), 1);
     assert_eq!(settled[0].page_title.as_deref(), Some("Source"));
+    assert_eq!(settled[0].extra["sources"], json!([1]));
+    assert_eq!(settled[0].extra["shared"], json!("later"));
+    let serialized = serde_json::to_value(&settled[0]).unwrap();
+    assert_eq!(serialized["sources"], json!([1]));
+    assert_eq!(
+        serde_json::from_value::<Turn>(serialized).unwrap(),
+        settled[0]
+    );
     assert_eq!(
         split_reply(&settled[0].content, true)
             .report
             .unwrap()
-            .blocks
-            .len(),
-        2
+            .blocks,
+        [
+            ReportBlock::Paragraph { text: "One".into() },
+            ReportBlock::Paragraph { text: "Two".into() }
+        ]
     );
     assert_eq!(
         stitch_reply(
@@ -308,6 +321,16 @@ fn compares_drafts_and_displays_presets() {
     );
     assert_eq!(change_counts(&diff.changes).added, 2);
     assert_eq!(change_counts(&diff.changes).removed, 1);
+    assert_eq!(
+        diff.blocks
+            .iter()
+            .map(|block| match block {
+                ReportBlock::Paragraph { text } => text.as_str(),
+                _ => panic!("expected paragraph"),
+            })
+            .collect::<Vec<_>>(),
+        ["a", "b", "B", "c", "d"]
+    );
     let study = preset_by_id("study").unwrap();
     assert_eq!(
         shown_preset_message(&preset_prompt(study, "Study notes: Slide 1", false)).as_deref(),
@@ -316,6 +339,10 @@ fn compares_drafts_and_displays_presets() {
     assert_eq!(
         shown_message(&preset_prompt(study, "Buses", false)),
         "Study notes: Buses"
+    );
+    assert_eq!(
+        shown_preset_message(&preset_prompt(study, "Buses", false)).as_deref(),
+        Some("Study notes: Buses")
     );
     let template = template_from(&make(&["Private body text"]), "Template", 42);
     assert!(template.shape.contains("Open with a paragraph."));
@@ -471,7 +498,10 @@ fn projects_keep_newest_reports_and_files_from_chat() {
     assert_eq!(found.len(), 2);
     assert_eq!(found[0].preview, "Second go");
     assert_eq!(found[0].project.as_deref(), Some("p1"));
+    assert_eq!(found[0].chat_id.as_deref(), Some("c1"));
+    assert_eq!(found[0].chat_title.as_deref(), Some("Trip"));
     assert_eq!(found[1].kind, ArtifactKind::File);
+    assert_eq!(found[1].title, "index.html");
     assert_eq!(found[1].preview, "<h1>Hi there</h1>");
 }
 
@@ -641,4 +671,401 @@ fn report_export_validates_renderer_input_and_metadata() {
         panic!("Expected slides and notes")
     };
     assert_eq!(report.sources.unwrap().len(), 1);
+}
+
+#[test]
+fn original_browser_question_suite_handles_bare_incomplete_and_malformed_blocks() {
+    let bare = parse_questions(&json!("Tabs or spaces?")).unwrap();
+    assert_eq!(bare[0].question, "Tabs or spaces?");
+    assert_eq!(bare[0].header, "Tabs or");
+    assert!(bare[0].options.is_empty());
+    assert!(!bare[0].multi_select);
+    let many = (0..9).map(|i| json!(format!("Q{i}?"))).collect::<Vec<_>>();
+    assert_eq!(parse_questions(&json!(many)).unwrap().len(), 4);
+    let reply = "I can plan either.\n\n```scterra-question\n{\"questions\":[{\"question\":\"Which trip?\",\"options\":[\"Weekend\",\"Week\"]}]}\n```";
+    let parsed = split_question(reply);
+    assert_eq!(parsed.text, "I can plan either.");
+    assert_eq!(
+        parsed.questions.unwrap()[0]
+            .options
+            .iter()
+            .map(|option| option.label.as_str())
+            .collect::<Vec<_>>(),
+        ["Weekend", "Week"]
+    );
+    let pending = split_question(&reply[..reply.len() - 4]);
+    assert_eq!(pending.text, "I can plan either.");
+    assert!(pending.questions.is_none() && pending.writing);
+    let broken = "Hm.\n```scterra-question\n{nope\n```";
+    let parts = split_question(broken);
+    assert_eq!(parts.text, broken);
+    assert!(parts.questions.is_none() && !parts.writing);
+    let parts = split_question("Plain answer.");
+    assert_eq!(parts.text, "Plain answer.");
+    assert!(parts.questions.is_none() && !parts.writing);
+    let qs = parse_questions(&json!([
+        {"question":"Trip?", "header":"Trip", "options":["Weekend"]},
+        {"question":"Budget?", "header":"Budget", "options":["Low"]}
+    ]))
+    .unwrap();
+    assert_eq!(
+        question_answer_message(&qs, Some(&[vec!["Weekend".into()], vec![]])),
+        "**Trip:** Weekend\n**Budget:** your call"
+    );
+    assert_eq!(
+        question_answer_message(
+            &qs[..1],
+            Some(&[vec!["Weekend".into(), "Somewhere warm".into()]])
+        ),
+        "Weekend, Somewhere warm"
+    );
+    assert!(question_answer_message(&qs, None).contains("Go with what you think is best"));
+}
+
+#[test]
+fn original_project_prompt_fixture_quotes_file_names_and_counts_knowledge() {
+    use scterra::reports::projects::{Project, ProjectFile};
+    let mut project = Project {
+        id: "p1".into(),
+        name: "Kitchen".into(),
+        description: String::new(),
+        instructions: "Answer in metric.".into(),
+        files: vec![ProjectFile {
+            name: "plan \"v2\".md".into(),
+            content: "Bench 2.4 m".into(),
+            added_at: 1,
+        }],
+        created_at: 0,
+        updated_at: 0,
+    };
+    let prompt = project.prompt();
+    assert!(prompt.contains("project \"Kitchen\""));
+    assert!(prompt.contains("<instructions>\nAnswer in metric.\n</instructions>"));
+    assert!(prompt.contains("<file name=\"plan 'v2'.md\">\nBench 2.4 m\n</file>"));
+    project.name = "Empty".into();
+    project.instructions = "  ".into();
+    project.files.clear();
+    assert!(!project.prompt().contains("<instructions>"));
+    project.files = vec![
+        ProjectFile {
+            name: "a".into(),
+            content: "abc".into(),
+            added_at: 1,
+        },
+        ProjectFile {
+            name: "b".into(),
+            content: "de".into(),
+            added_at: 1,
+        },
+    ];
+    assert_eq!(project.knowledge_chars(), 5);
+}
+
+#[test]
+fn release055_recovers_original_report_shapes_and_live_drafts() {
+    let curly = split_reply(
+        &fenced("{“title”:“Plan”,“blocks”:[{“type”:“paragraph”,“text”:“Go”}]}"),
+        true,
+    )
+    .report
+    .unwrap();
+    assert_eq!(curly.blocks, [ReportBlock::Paragraph { text: "Go".into() }]);
+    let inner =
+        json!({"title":"Plan","blocks":[{"type":"paragraph","text":"Say \"hi\""}]}).to_string();
+    let wrapped = split_reply(&fenced(&serde_json::to_string(&inner).unwrap()), true)
+        .report
+        .unwrap();
+    assert_eq!(
+        wrapped.blocks,
+        [ReportBlock::Paragraph {
+            text: "Say \"hi\"".into()
+        }]
+    );
+    let arbitrary_first_key = "Here.\n```json\n{\"type\":\"report\",\"id\":7,\"title\":\"Plan\",\"blocks\":[{\"type\":\"divider\"}]}\n```";
+    assert_eq!(
+        split_reply(arbitrary_first_key, true).report.unwrap().title,
+        "Plan"
+    );
+    assert!(
+        split_reply(
+            "```json\n{\"name\":\"pkg\",\"scripts\":{\"test\":\"vitest\"}}\n```",
+            true
+        )
+        .report
+        .is_none()
+    );
+    let broken = r#"{"title":"T","blocks":[{"type":"paragraph","text":"He said "yes", 5 times"},{"type":"divider"}]}"#;
+    let parsed = split_reply(&fenced(broken), true).report.unwrap();
+    assert_eq!(
+        parsed.blocks,
+        [
+            ReportBlock::Paragraph {
+                text: "He said \"yes\", 5 times".into()
+            },
+            ReportBlock::Divider
+        ]
+    );
+    let whole = r#"{"title":"Plan","summary":"S","blocks":[{"type":"paragraph","text":"First."},{"type":"list","items":["a","b"]}]}"#;
+    let cut = whole.find("\"list\"").unwrap() + 20;
+    let parts = split_reply(
+        &format!("Intro\n\n```scterra-report\n{}", &whole[..cut]),
+        false,
+    );
+    assert_eq!(parts.before, "Intro");
+    assert!(parts.writing && parts.report.is_none());
+    let draft = parts.draft.unwrap();
+    assert_eq!(draft.title, "Plan");
+    assert_eq!(
+        draft.blocks,
+        [
+            ReportBlock::Paragraph {
+                text: "First.".into()
+            },
+            ReportBlock::List {
+                items: vec!["a".into()],
+                ordered: false
+            }
+        ]
+    );
+    assert!(split_reply(&fenced(whole), true).draft.is_none());
+    let early = split_reply("```scterra-report\n{\"title\":\"Plan\",\"blo", false);
+    assert!(early.writing && early.report.is_none() && early.draft.is_none());
+}
+
+#[test]
+fn release055_continuation_repair_and_identical_diffs() {
+    let head = "Notes.\n\n```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"par";
+    let rest = "agraph\",\"text\":\"Two\"}]}\n```";
+    assert_eq!(
+        stitch_reply(head, &format!("```scterra-report\n{rest}")),
+        format!("{head}{rest}")
+    );
+    assert_eq!(stitch_reply("One. ", "Two."), "One. Two.");
+    let broken = fenced("nothing here");
+    let twice = fenced("still nothing");
+    let (settled, repair) = settle_reply(vec![
+        turn("user", "Notes"),
+        turn("assistant", &broken),
+        turn("user", REPAIR_PROMPT),
+        turn("assistant", &twice),
+    ]);
+    assert!(!repair);
+    assert_eq!(settled.len(), 2);
+    assert_eq!(settled[1].content, twice);
+    let (settled, _) = settle_reply(vec![
+        turn("user", "Notes"),
+        turn("assistant", head),
+        turn("user", CONTINUE_PROMPT),
+        turn("assistant", ""),
+    ]);
+    assert_eq!(settled.len(), 2);
+    assert_eq!(settled[1].content, head);
+    assert!(!settle_reply(vec![turn("user", "Hi"), turn("assistant", "Hello")]).1);
+    let report = to_report(
+        &json!({"title":"T","blocks":[{"type":"paragraph","text":"a"}]}).to_string(),
+        false,
+    )
+    .unwrap();
+    let counts = change_counts(&diff_reports(&report, &report).changes);
+    assert_eq!((counts.added, counts.removed), (0, 0));
+}
+
+#[test]
+fn release055_original_slides_fixture() {
+    let notes = to_report(&json!({"title":"T","summary":"S","theme":"clean","blocks":[
+        {"type":"heading","level":2,"text":"One"},
+        {"type":"paragraph","text":"Body"},
+        {"type":"quiz","items":[{"question":"Plain?","answer":"Yes"},{"question":"Why, \"really\"?","answer":"Line one\nLine two"}]}
+    ]}).to_string(), false).unwrap();
+    assert!(
+        matches!(&report_slides(&notes)[..], [Slide::Title {title, ..}, Slide::Text {title: section, ..}] if title == "T" && section == "One")
+    );
+    assert_eq!(
+        quiz_csv(&notes),
+        "Plain?,Yes\r\n\"Why, \"\"really\"\"?\",\"Line one\nLine two\"\r\n"
+    );
+}
+
+#[test]
+fn original_report_normalization_fixtures() {
+    let report = to_report(
+        &json!({"blocks":[
+            {"type":"h3","content":"Head"}, {"type":"text","content":"Body"},
+            {"type":"numbered_list","items":[{"text":"One"}]}, {"type":"note","text":"Careful"},
+            {"type":"table","columns":["A","B"],"rows":[{"A":1,"B":"x"}]}
+        ]})
+        .to_string(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Head","level":3}, {"type":"paragraph","text":"Body"},
+            {"type":"list","items":["One"],"ordered":true}, {"type":"callout","text":"Careful"},
+            {"type":"table","headers":["A","B"],"rows":[["1","x"]]}
+        ])
+    );
+    let report = to_report(r#"{"blocks":[{"type":"html","text":"<script>"},{"type":"paragraph","text":"A **bold** and `code` word","style":"color:red"}],"css":"x"}"#, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([{"type":"paragraph","text":"A bold and code word"}])
+    );
+    let report = to_report(r#"{"theme":"neon","blocks":[{"type":"divider"}]}"#, false).unwrap();
+    assert_eq!(report.title, "Report");
+    assert_eq!(report.theme, "clean");
+    assert!(to_report(r#"{"blocks":[{"type":"nope"}]}"#, false).is_none());
+    assert!(to_report("nope", false).is_none());
+    let report = to_report(r#"{"blocks":[{"type":"list","items":["a",2,""]},{"type":"table","headers":["h"],"rows":[["c",1],"x"]}]}"#, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"list","items":["a","2"],"ordered":false},
+            {"type":"table","headers":["h"],"rows":[["c","1"]]}
+        ])
+    );
+}
+
+#[test]
+fn original_nested_report_shapes_and_rich_blocks() {
+    let report = to_report(&json!({"title":"T","blocks":[
+        {"type":"section","title":"Key concepts","blocks":[{"heading":"Access","text":"Reaching places."}]},
+        {"headers":["Term","Meaning"],"rows":[["Headway","Time between buses"]]}
+    ]}).to_string(), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Key concepts","level":2},
+            {"type":"heading","text":"Access","level":3},
+            {"type":"paragraph","text":"Reaching places."},
+            {"type":"table","headers":["Term","Meaning"],"rows":[["Headway","Time between buses"]]}
+        ])
+    );
+    let report = to_report(
+        &json!({"kind":"SWOT analysis","title":"T","theme":"modern","blocks":[
+            {"type":"stats","items":[{"value":"42%","label":"share"},["3","stores"]]},
+            {"type":"milestones","items":[{"date":"2024","event":"Launch"}]},
+            {"type":"pros_cons","pros":["Fast"],"cons":[{"text":"Pricey"}]},
+            {"type":"swot","items":[{"title":"Strengths","text":"Brand"}]},
+            {"type":"steps","items":["Just text"]}, {"type":"stats","items":[]}
+        ]})
+        .to_string(),
+        false,
+    )
+    .unwrap();
+    assert_eq!(report.kind.as_deref(), Some("SWOT analysis"));
+    assert_eq!(report.theme, "modern");
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"stats","items":[{"value":"42%","label":"share"},{"value":"3","label":"stores"}]},
+            {"type":"timeline","items":[{"when":"2024","text":"Launch"}]},
+            {"type":"proscons","pros":["Fast"],"cons":["Pricey"]},
+            {"type":"cards","items":[{"title":"Strengths","text":"Brand"}]},
+            {"type":"steps","items":[{"title":"","text":"Just text"}]}
+        ])
+    );
+}
+
+#[test]
+fn original_report_alternate_shapes_keep_content_in_reading_order() {
+    let slides = json!({"title":"Study Notes: Limited Public Transport","summary":"Notes.","theme":"notebook","slides":[
+        {"title":"Slide 1: Define the issue","content":[{"type":"callout","text":"Big idea"},{"type":"paragraph","text":"Definition"}]},
+        {"title":"Slide 2: In the chosen location","points":["Bus every 40 minutes","No trains"],"stats":[{"value":"38%","label":"have no stop nearby"}]}
+    ]});
+    let report = split_reply(
+        &format!("Here is your study notes report.\n\n```json\n{slides}\n```"),
+        true,
+    )
+    .report
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Slide 1: Define the issue","level":2},
+            {"type":"callout","text":"Big idea"}, {"type":"paragraph","text":"Definition"},
+            {"type":"heading","text":"Slide 2: In the chosen location","level":2},
+            {"type":"list","items":["Bus every 40 minutes","No trains"],"ordered":false},
+            {"type":"stats","items":[{"value":"38%","label":"have no stop nearby"}]}
+        ])
+    );
+    let keyed = json!({"report":{"title":"T","key_ideas":["One","Two"],"whenItBegan":"It grew.\n- In 1990\n- Again in 2010"}});
+    let report = split_reply(&format!("```json\n{keyed}\n```"), true)
+        .report
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Key ideas","level":2}, {"type":"list","items":["One","Two"],"ordered":false},
+            {"type":"heading","text":"When it began","level":2}, {"type":"paragraph","text":"It grew."},
+            {"type":"list","items":["In 1990","Again in 2010"],"ordered":false}
+        ])
+    );
+    let report = to_report(&json!({"title":"T","concepts":[{"title":"Access","text":"a"},{"title":"Equity","text":"b"}]}).to_string(), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Concepts","level":2}, {"type":"cards","items":[{"title":"Access","text":"a"},{"title":"Equity","text":"b"}]}
+        ])
+    );
+    let report = to_report(
+        r#"{"blocks":[{"type":"html","text":"<b>"},{"type":"section","text":"Intro"}]}"#,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([{"type":"heading","text":"Intro","level":2}])
+    );
+}
+
+#[test]
+fn original_report_export_and_multireport_edit_fixtures() {
+    let report = to_report(&json!({"title":"Plan","summary":"Short.","theme":"clean","blocks":[
+        {"type":"heading","level":3,"text":"Steps"}, {"type":"list","ordered":true,"items":["One","Two"]},
+        {"type":"table","headers":["A|B"],"rows":[["line\nbreak"]]}, {"type":"callout","text":"Careful"},
+        {"type":"spacer"}, {"type":"divider"}
+    ]}).to_string(), false).unwrap();
+    assert_eq!(
+        report_markdown(&report),
+        "# Plan\n\nShort.\n\n### Steps\n\n1. One\n2. Two\n\n| A\\|B |\n| --- |\n| line break |\n\n> Careful\n\n---\n"
+    );
+    let report = to_report(&json!({"title":"<script>alert(1)</script>","summary":"A & B","blocks":[{"type":"paragraph","text":"<img src=x onerror=alert(1)>"}]}).to_string(), false).unwrap();
+    let html = report_html(&report, "");
+    assert!(!html.contains("<script>"));
+    assert!(!html.contains("<img"));
+    assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
+    assert!(html.contains("A &amp; B"));
+    assert!(html.contains("default-src 'none'"));
+    let one = to_report(
+        r#"{"title":"One","blocks":[{"type":"paragraph","text":"a"}]}"#,
+        false,
+    )
+    .unwrap();
+    let two = to_report(
+        r#"{"title":"Two","blocks":[{"type":"paragraph","text":"b"}]}"#,
+        false,
+    )
+    .unwrap();
+    let edited = to_report(
+        r#"{"title":"Two","blocks":[{"type":"paragraph","text":"changed"}]}"#,
+        false,
+    )
+    .unwrap();
+    let input = format!(
+        "Intro\n\n{}\n\nMiddle\n\n{}\n\nEnd",
+        fenced(&serde_json::to_string(&one).unwrap()),
+        fenced(&serde_json::to_string(&two).unwrap())
+    );
+    let next = replace_report(&input, &two, &edited).unwrap();
+    let first = split_reply(&next, true);
+    assert_eq!(first.before, "Intro");
+    assert_eq!(first.report, Some(one.clone()));
+    let second = split_reply(&first.after, true);
+    assert_eq!(
+        (second.before.as_str(), second.after.as_str()),
+        ("Middle", "End")
+    );
+    assert_eq!(second.report, Some(edited));
+    assert!(replace_report("No report here", &one, &two).is_none());
 }
