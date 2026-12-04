@@ -877,19 +877,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
-    let (
-        chrome,
-        native,
-        profile,
-        labels,
-        active,
-        url,
-        workspace,
-        title,
-        loading,
-        private,
-        split,
-    ) = {
+    let (chrome, native, profile, labels, active, url, workspace, title, loading, private, split) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
             return;
@@ -922,7 +910,9 @@ fn refresh(window: &BrowserWindow, location: bool) {
             tab.saved.title.clone(),
             tab.loading,
             state.private,
-            state.split.map(|pair| (pair, state.split_ratio, state.split_linked)),
+            state
+                .split
+                .map(|pair| (pair, state.split_ratio, state.split_linked)),
         )
     };
     let Some((vertical, collapsed, bookmarked, workspaces, widths)) =

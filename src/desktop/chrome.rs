@@ -371,7 +371,8 @@ impl Chrome {
             let left = split_weight(ratio);
             for (index, (view, weight)) in views.iter().zip([left, 1000 - left]).enumerate() {
                 let index = i32::try_from(index).unwrap_or_default();
-                self.pages.reorder_child_view(Some(&mut View::from(view)), index);
+                self.pages
+                    .reorder_child_view(Some(&mut View::from(view)), index);
                 flex(&layout, View::from(view), weight);
             }
         } else {

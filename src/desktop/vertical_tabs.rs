@@ -378,7 +378,8 @@ pub(super) const ROTATE_CW: &str =
     r#"<path d="M21 12a9 9 0 1 1-9-9c2.52 0 4.93 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/>"#;
 pub(super) const EXTERNAL_LINK: &str = r#"<path d="M15 3h6v6"/><path d="M10 14 21 3"/><path d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6"/>"#;
 const LINK_2: &str = r#"<path d="M9 17H7A5 5 0 0 1 7 7h2"/><path d="M15 7h2a5 5 0 1 1 0 10h-2"/><line x1="8" x2="16" y1="12" y2="12"/>"#;
-const ARROW_LEFT_RIGHT: &str = r#"<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>"#;
+const ARROW_LEFT_RIGHT: &str =
+    r#"<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>"#;
 const MAXIMIZE_2: &str = r#"<polyline points="15 3 21 3 21 9"/><polyline points="9 21 3 21 3 15"/><line x1="21" x2="14" y1="3" y2="10"/><line x1="3" x2="10" y1="21" y2="14"/>"#;
 const SEARCH: &str = r#"<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>"#;
 const COLLAPSE: &str =
@@ -648,7 +649,12 @@ fn strip_markup(
 
 /// Split view's two card bars, left then right, as the original's `SplitCard`, with the divider
 /// between them. `left` is the left card's share of the room in thousandths.
-pub(super) fn split_bar_markup(tabs: [&TabLabel; 2], left: i32, linked: bool, dark: bool) -> String {
+pub(super) fn split_bar_markup(
+    tabs: [&TabLabel; 2],
+    left: i32,
+    linked: bool,
+    dark: bool,
+) -> String {
     let theme = if dark { "dark" } else { "light" };
     let mut result = format!(r#"<div class="split-bar" data-theme="{theme}">"#);
     for (index, (tab, share)) in tabs.into_iter().zip([left, 1000 - left]).enumerate() {
@@ -941,7 +947,9 @@ mod tests {
         let right = tab(4, "Right", false, false);
         let html = split_bar_markup([&left, &right], 350, true, false);
         assert_eq!(html.matches(r#"class="split-card""#).count(), 2);
-        assert!(html.contains(r#"style="flex-grow: 350" aria-label="Split view: Left &lt;page&gt;" data-active"#));
+        assert!(html.contains(
+            r#"style="flex-grow: 350" aria-label="Split view: Left &lt;page&gt;" data-active"#
+        ));
         assert!(html.contains(r#"style="flex-grow: 650" aria-label="Split view: Right">"#));
         // Only the left card can send its links to the right.
         assert_eq!(html.matches("/split/link").count(), 1);
