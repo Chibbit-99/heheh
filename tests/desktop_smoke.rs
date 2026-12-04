@@ -1038,6 +1038,17 @@ print(",".join(out))
 #[test]
 #[ignore = "launches real X11 CEF windows with disposable Reader Mode and file preview fixtures"]
 fn reader_mode_and_file_preview_disposable_fixtures() {
+    // Surface Reader milestones in CI annotations as well as the full smoke log.
+    fn wait_for<T>(message: &str, check: impl FnMut() -> Option<T>) -> T {
+        println!("::notice::Reader smoke waiting for: {message}");
+        crate::wait_for(message, check)
+    }
+
+    fn expect_title(window: &str, title: &str) {
+        println!("::notice::Reader smoke waiting for title: {title}");
+        crate::expect_title(window, title);
+    }
+
     let fixture_dir = tempfile::tempdir().expect("disposable fixture directory");
     let local_doc = fixture_dir.path().join("disposable-note.html");
     std::fs::write(
@@ -1311,7 +1322,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let observed_private = wait_for("private Reader switched theme to Dark", || {
         inspect_reader_window(&private_window).filter(|state| state == &private_rendered)
     });
-    eprintln!("Reader active controls in private window: {observed_private:?}");
+    println!("::notice::Reader active controls in private window: {observed_private:?}");
     assert_eq!(
         read_profile(profile.path())
             .expect("normal profile while private window is open")
@@ -1358,7 +1369,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
             .reader_style,
         ReaderStyle::default()
     );
-    eprintln!("Reader active controls in second normal profile: {observed_other:?}");
+    println!("::notice::Reader active controls in second normal profile: {observed_other:?}");
     xdotool(&["windowfocus", &other_window, "key", "ctrl+q"]);
     let other_exit = wait_for("second profile shutdown", || {
         other_browser.0.try_wait().expect("wait for second browser")
@@ -1384,7 +1395,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     let reopened_controls = wait_for("reopened Reader painted saved active controls", || {
         inspect_reader_window(&window).filter(|state| state == &saved_rendered)
     });
-    eprintln!("Reader active controls after reopen: {reopened_controls:?}");
+    println!("::notice::Reader active controls after reopen: {reopened_controls:?}");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("reader browser shutdown", || {
         browser.0.try_wait().expect("wait for browser")
@@ -1416,7 +1427,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
             .reader_style,
         saved_style
     );
-    eprintln!("Reader active controls after restart: {restarted_controls:?}");
+    println!("::notice::Reader active controls after restart: {restarted_controls:?}");
 
     // Tab #10 is the Reset link, which only exists when saved appearance differs from default.
     activate_reader_choice(10);
@@ -1426,7 +1437,7 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
             .flatten()
             .filter(|state| state == &default_rendered)
     });
-    eprintln!("Reader active controls after reset: {reset_controls:?}");
+    println!("::notice::Reader active controls after reset: {reset_controls:?}");
     xdotool(&["windowfocus", &restored_window, "key", "ctrl+q"]);
     let exit = wait_for("restored reader browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")
