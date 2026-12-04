@@ -10,7 +10,7 @@ use std::{
 
 use cef::*;
 use scterra::{
-    navigation::{clean_address, is_internal, is_web},
+    navigation::{clean_address, is_web},
     profile::{Data, now_ms},
     sidebar_sites::{MAX_SIDEBAR_SITES, MAX_SIDEBAR_TITLE_LENGTH, SidebarSite, SidebarSiteState},
 };

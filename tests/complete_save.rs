@@ -24,10 +24,10 @@ fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_bas
     let output = directory.path().join("Saved #1.html");
     let html = br##"<!doctype html><html><head><base href="https://site.test/assets/">
 <link rel="stylesheet" href="style.css"><style>.inline { background: url(pic.png); }</style></head><body>
-<img src="pic.png" srcset="pic.png 1x, pic.png 2x"><div style="background:url(pic.png)">Rendered content</div>
+<img src="pic.png" srcset="pic.png 1x, pic.png 2x"><img srcset="data:image/png;base64,AAAA 1x, pic.png 2x"><div style="background:url(pic.png)">Rendered content</div>
 <iframe src="cid:frame@example"></iframe><a href="/not-captured">Remote link</a><a href="#local">Local</a>
 <script>const untouched = 'https://site.test/assets/pic.png';</script></body></html>"##;
-    let css = br#"@import "extra.css"; .pic{background:url("pic.png")} .text:after{content:"url(pic.png)"} /* url(pic.png) */ .set{background:image-set("pic.png" 1x, url(pic.png) 2x)}"#;
+    let css = br#"@import "extra.css"; .pic{background:url("pic.png")} .text:after{content:"url(pic.png)"} /* url(pic.png) */ .fragment{background:url(pic.png#part)} .escaped{background:url(p\69 c.png)} .set{background:image-set("pic.png" 1x, url(pic.png) 2x)}"#;
     let data = archive(&[
         (
             "https://site.test/page",
@@ -63,6 +63,7 @@ fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_bas
     assert!(html.contains(&format!("{folder}/resource-3.png")));
     assert!(html.contains(&format!("{folder}/resource-4.html")));
     assert!(html.contains("Rendered content"));
+    assert!(html.contains("data:image/png;base64,AAAA 1x,"));
     assert!(!html.contains("<base"));
     assert!(html.contains("href=\"https://site.test/not-captured\""));
     assert!(html.contains("href=\"#local\""));
@@ -72,6 +73,11 @@ fn complete_bundle_rewrites_html_css_imports_inline_styles_srcset_frames_and_bas
     assert!(css.contains("url(\"resource-3.png\")"), "{css}");
     assert!(css.contains("content:\"url(pic.png)\""));
     assert!(css.contains("/* url(pic.png) */"));
+    assert!(css.contains("url(\"resource-3.png#part\")"), "{css}");
+    assert!(
+        css.contains(".escaped{background:url(\"resource-3.png\")}"),
+        "{css}"
+    );
     assert!(
         css.contains("image-set(\"resource-3.png\" 1x, url(\"resource-3.png\") 2x)"),
         "{css}"
@@ -187,4 +193,31 @@ fn deep_documents_and_excess_parts_fail_without_replacing_existing_files() {
     assert!(write_complete(&output, &duplicate_id).is_err());
     assert_eq!(fs::read_to_string(output).unwrap(), "Original");
     assert_eq!(fs::read_dir(directory.path()).unwrap().count(), 1);
+}
+
+#[test]
+fn failed_root_replacement_cleans_staged_resources_and_keeps_existing_directory() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("page.html");
+    fs::create_dir(&output).unwrap();
+    fs::write(output.join("keep"), "User content").unwrap();
+    let snapshot = archive(&[
+        (
+            "https://site.test/",
+            "text/html",
+            None,
+            br#"<img src="/image.png">"#,
+        ),
+        ("https://site.test/image.png", "image/png", None, b"image"),
+    ]);
+    assert!(write_complete(&output, &snapshot).is_err());
+    assert_eq!(
+        fs::read_to_string(output.join("keep")).unwrap(),
+        "User content"
+    );
+    assert_eq!(
+        fs::read_dir(directory.path()).unwrap().count(),
+        1,
+        "no staged resources or temporary root files are left behind"
+    );
 }
