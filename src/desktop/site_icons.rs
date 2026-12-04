@@ -165,15 +165,15 @@ fn data_url(bytes: &[u8]) -> Option<String> {
 
 /// Keeps the icon for the site and shows it on any bookmarks page open now, in place.
 fn store(profile: &SharedProfile, host: &str, icon: &str) {
-    let Ok(mut profile) = profile.lock() else {
+    let Ok(mut locked) = profile.lock() else {
         return;
     };
-    if profile.is_private() {
+    if locked.is_private() {
         return;
     }
-    profile.data.library.bookmarks.set_icon(host, icon);
-    flush(&mut profile);
-    drop(profile);
+    locked.data.library.bookmarks.set_icon(host, icon);
+    flush(&mut locked);
+    drop(locked);
     let (Ok(host), Ok(icon)) = (serde_json::to_string(host), serde_json::to_string(icon)) else {
         return;
     };
