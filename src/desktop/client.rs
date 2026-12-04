@@ -256,7 +256,7 @@ wrap_request_handler! {
 
         fn resource_request_handler(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             _navigation: i32,
@@ -264,7 +264,7 @@ wrap_request_handler! {
             initiator: Option<&CefString>,
             _disable_handling: Option<&mut i32>,
         ) -> Option<ResourceRequestHandler> {
-            resource_privacy(&self.profile, frame.as_deref(), request.as_deref(), initiator)
+            resource_privacy(&self.profile, browser.as_deref(), frame.as_deref(), request.as_deref(), initiator)
         }
 
         fn on_open_urlfrom_tab(
@@ -422,6 +422,7 @@ wrap_download_handler! {
 
 pub(super) fn resource_privacy(
     profile: &SharedProfile,
+    browser: Option<&Browser>,
     frame: Option<&Frame>,
     request: Option<&Request>,
     initiator: Option<&CefString>,
@@ -431,10 +432,23 @@ pub(super) fn resource_privacy(
     if !is_web(&address) {
         return None;
     }
-    let page = initiator
-        .map(CefString::to_string)
+    // Image rules belong to the top-level site, even for images requested by
+    // a third-party iframe. The frame/initiator are fallbacks when CEF does not
+    // provide a usable top-level frame.
+    let page = browser
+        .and_then(|browser| browser.main_frame())
+        .map(|frame| CefString::from(&frame.url()).to_string())
         .filter(|address| is_web(address))
-        .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
+        .or_else(|| {
+            frame
+                .map(|frame| CefString::from(&frame.url()).to_string())
+                .filter(|address| is_web(address))
+        })
+        .or_else(|| {
+            initiator
+                .map(CefString::to_string)
+                .filter(|address| is_web(address))
+        });
     let profile = profile.lock().ok()?;
     let settings = &profile.data.settings;
     let block = request.resource_type() == ResourceType::IMAGE

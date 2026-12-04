@@ -703,8 +703,8 @@ wrap_request_handler! {
             0
         }
 
-        fn resource_request_handler(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _navigation: i32, _download: i32, initiator: Option<&CefString>, _disable_handling: Option<&mut i32>) -> Option<ResourceRequestHandler> {
-            client::resource_privacy(&self.profile, frame.as_deref(), request.as_deref(), initiator)
+        fn resource_request_handler(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _navigation: i32, _download: i32, initiator: Option<&CefString>, _disable_handling: Option<&mut i32>) -> Option<ResourceRequestHandler> {
+            client::resource_privacy(&self.profile, browser.as_deref(), frame.as_deref(), request.as_deref(), initiator)
         }
 
         fn on_open_urlfrom_tab(&self, _browser: Option<&mut Browser>, _frame: Option<&mut Frame>, url: Option<&CefString>, disposition: WindowOpenDisposition, gesture: i32) -> i32 {

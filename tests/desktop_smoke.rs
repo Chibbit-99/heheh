@@ -122,6 +122,14 @@ fn local_page(port: u16, path: &str) -> (&'static str, String) {
             "Image fixture loading",
             r#"<img src="/picture.gif" onload="document.title='Image loaded'" onerror="document.title='Image blocked'">"#.into(),
         ),
+        "/image-embed" => (
+            "Embedded image loading",
+            format!(r#"<script>addEventListener('message', (event) => {{ if (event.data === 'image:loaded') document.title = 'Embedded image loaded'; if (event.data === 'image:blocked') document.title = 'Embedded image blocked' }})</script><iframe src="http://localhost:{port}/image-child"></iframe>"#),
+        ),
+        "/image-child" => (
+            "Embedded image child",
+            r#"<img src="/picture.gif" onload="parent.postMessage('image:loaded','*')" onerror="parent.postMessage('image:blocked','*')">"#.into(),
+        ),
         "/appearance" => (
             "Site appearance fixture",
             r#"<p id="appearance-target">Test</p><script>setInterval(() => {
@@ -1162,6 +1170,9 @@ fn site_image_rules_are_saved_and_enforced_by_the_browser() {
     });
     enter(&fixture);
     expect_title(&window, "Image blocked");
+    let embedded = format!("http://127.0.0.1:{port}/image-embed");
+    enter(&embedded);
+    expect_title(&window, "Embedded image blocked");
 
     enter("sc://site-images/");
     expect_title(&window, "Site images");
@@ -1177,6 +1188,8 @@ fn site_image_rules_are_saved_and_enforced_by_the_browser() {
     });
     enter(&fixture);
     expect_title(&window, "Image loaded");
+    enter(&embedded);
+    expect_title(&window, "Embedded image loaded");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("browser shutdown", || browser.0.try_wait().unwrap());
     assert!(exit.success());
