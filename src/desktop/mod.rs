@@ -7,6 +7,7 @@ mod downloads;
 mod file_actions;
 mod find_actions;
 mod pages;
+mod permission_actions;
 mod print_dialog;
 mod qr_actions;
 mod reader_actions;
@@ -104,6 +105,8 @@ enum Command {
     Maximize,
     Quit,
     Fullscreen,
+    RefreshPermissions,
+    PermissionAnswer(u64, bool),
     StartFind,
     FindInTab(TabId, String),
     TabTextResult(find_actions::TextReply),
@@ -161,6 +164,7 @@ struct WindowState {
     split: Option<[TabId; 2]>,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
+    permissions: permission_actions::Permissions,
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
@@ -404,6 +408,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         tabs,
         closed: VecDeque::new(),
         initial_size: session.size,
+        permissions: Default::default(),
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
@@ -836,6 +841,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
+    permission_actions::refresh(window);
     let (id, chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
@@ -1096,6 +1102,7 @@ fn close_tab(window: &BrowserWindow, id: TabId) {
 }
 
 fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
+    permission_actions::forget(window, id);
     let (removed, replacement_workspace, chrome) = {
         let mut state = window.borrow_mut();
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
@@ -1601,6 +1608,10 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
         clear_data::apply(window, id, route);
         return;
     }
+    if section == "permissions" {
+        permission_actions::revoke(window, id, route);
+        return;
+    }
     if section == "site-appearance" {
         site_appearance::change(window, id, route);
         return;
@@ -2096,6 +2107,8 @@ fn dispatch(id: WindowId, command: Command) {
                 }
             }
         }
+        Command::RefreshPermissions => permission_actions::refresh(&window),
+        Command::PermissionAnswer(id, allowed) => permission_actions::answer(&window, id, allowed),
         Command::StartFind => find_actions::show(&window, false),
         Command::FindInTab(tab, query) => find_actions::open_in_tab(&window, tab, query),
         Command::TabTextResult(reply) => find_actions::text_reply(&window, reply),
@@ -2258,6 +2271,7 @@ const MENU: &[(&str, Command)] = &[
     ("QR code for this page", Command::ShareQr),
     ("View page source", Command::ViewSource),
     ("Developer tools", Command::DevTools),
+    ("Site permissions", Command::Page("sc://permissions/")),
     ("Quit", Command::Quit),
 ];
 

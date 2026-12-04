@@ -341,6 +341,7 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
                 ),
             )
         }
+        "permissions" => ("Site permissions", super::permission_actions::render(data)),
         "site-appearance" => (
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),

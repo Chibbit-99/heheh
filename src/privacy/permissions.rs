@@ -225,6 +225,10 @@ impl PermissionQueue {
         Some(prompt)
     }
 
+    pub fn cancel(&mut self, id: u64) {
+        self.pending.retain(|prompt| prompt.id != id);
+    }
+
     pub fn forget_tab(&mut self, tab: u64) {
         self.pending.retain(|prompt| prompt.tab != Some(tab));
     }

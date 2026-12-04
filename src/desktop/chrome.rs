@@ -31,6 +31,8 @@ pub struct Chrome {
     pub address: Textfield,
     pub find: Textfield,
     find_bar: Panel,
+    permission_bar: Panel,
+    permission_id: Cell<Option<u64>>,
     find_count: LabelButton,
     match_case: LabelButton,
     previous_match: LabelButton,
@@ -173,12 +175,21 @@ impl Chrome {
         }
         find_bar.set_visible(0);
 
+        let (permission_bar, _) = panel(true, 6, 6);
+        permission_bar.set_visible(0);
         add(&body, View::from(&side));
         add(&body, View::from(&pages));
         add(&body, View::from(&sidebar_sites.panel));
         add(&body, View::from(&sidebar_sites.rail));
         flex(&body_layout, View::from(&pages), 1);
-        for child in [&top, &toolbar, &bookmarks, &find_bar, &body] {
+        for child in [
+            &top,
+            &toolbar,
+            &permission_bar,
+            &bookmarks,
+            &find_bar,
+            &body,
+        ] {
             add(&root, View::from(child));
         }
         flex(&layout, View::from(&body), 1);
@@ -191,6 +202,8 @@ impl Chrome {
             address,
             find,
             find_bar,
+            permission_bar,
+            permission_id: Cell::new(None),
             find_count,
             match_case,
             previous_match,
@@ -445,6 +458,47 @@ impl Chrome {
         } else {
             "☆"
         })));
+    }
+
+    pub(super) fn permission_prompt(
+        &self,
+        window: WindowId,
+        prompt: Option<&scterra::privacy::permissions::PermissionPrompt>,
+    ) {
+        let id = prompt.map(|prompt| prompt.id);
+        if self.permission_id.replace(id) == id {
+            return;
+        }
+        self.permission_bar.remove_all_child_views();
+        if let Some(prompt) = prompt {
+            let wanted = prompt
+                .permissions
+                .iter()
+                .map(|permission| permission.as_str())
+                .collect::<Vec<_>>()
+                .join(", ");
+            let label = button(
+                window,
+                &format!("{} wants {wanted}", prompt.origin),
+                "Site permission request",
+                Command::None,
+            );
+            label.set_focusable(0);
+            add(&self.permission_bar, View::from(&label));
+            for (allowed, label) in [(true, "Allow"), (false, "Block")] {
+                add(
+                    &self.permission_bar,
+                    View::from(&button(
+                        window,
+                        label,
+                        label,
+                        Command::PermissionAnswer(prompt.id, allowed),
+                    )),
+                );
+            }
+        }
+        self.permission_bar.set_visible(i32::from(prompt.is_some()));
+        self.root.layout();
     }
 
     pub fn show_find(&self, visible: bool) {

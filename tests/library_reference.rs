@@ -203,3 +203,34 @@ fn bookmark_edits_change_name_and_address_without_creating_duplicates() {
         "New"
     );
 }
+
+#[test]
+fn permissions_keep_false_distinct_from_missing_and_revoke_only_one_pair() {
+    use scterra::library::Permissions;
+    let mut permissions = Permissions::default();
+    assert_eq!(permissions.get("https://a.dev", "camera"), None);
+    permissions.set("https://b.dev", "camera", true);
+    permissions.set("https://a.dev", "microphone", true);
+    permissions.set("https://a.dev", "camera", false);
+    assert_eq!(permissions.get("https://a.dev", "camera"), Some(false));
+    permissions.set("https://a.dev", "camera", true);
+    assert_eq!(permissions.list().len(), 3);
+    assert_eq!(permissions.get("https://a.dev", "camera"), Some(true));
+    assert_eq!(
+        permissions
+            .list()
+            .iter()
+            .map(|decision| (decision.origin.as_str(), decision.permission.as_str()))
+            .collect::<Vec<_>>(),
+        [
+            ("https://a.dev", "camera"),
+            ("https://a.dev", "microphone"),
+            ("https://b.dev", "camera")
+        ]
+    );
+    permissions.revoke("https://a.dev", "camera");
+    permissions.revoke("https://missing.dev", "camera");
+    assert_eq!(permissions.get("https://a.dev", "camera"), None);
+    assert_eq!(permissions.get("https://a.dev", "microphone"), Some(true));
+    assert_eq!(permissions.get("https://b.dev", "camera"), Some(true));
+}

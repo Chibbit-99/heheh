@@ -19,6 +19,9 @@ wrap_client! {
         fn download_handler(&self) -> Option<DownloadHandler> {
             Some(DownloadEvents::new(self.profile.clone()))
         }
+        fn permission_handler(&self) -> Option<PermissionHandler> {
+            Some(super::permission_actions::PermissionEvents::new(self.window, self.tab))
+        }
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
         }
@@ -275,6 +278,9 @@ wrap_load_handler! {
                     if loading != 0 {
                         tab.last_recorded = None;
                     }
+                }
+                if loading != 0 {
+                    super::permission_actions::forget(&window, self.tab);
                 }
                 refresh(&window, false);
             }

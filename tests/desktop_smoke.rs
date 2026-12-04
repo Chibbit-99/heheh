@@ -158,6 +158,21 @@ fn enter(address: &str) {
 
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
+        "/permissions" => ("Checking native permissions", r#"<script>
+            (async () => {
+                try {
+                    const stream = await navigator.mediaDevices.getUserMedia({video:true});
+                    stream.getTracks().forEach(track => track.stop());
+                    try {
+                        const audio = await navigator.mediaDevices.getUserMedia({audio:true});
+                        audio.getTracks().forEach(track => track.stop());
+                        document.title = 'Unexpected microphone access';
+                    } catch (error) {
+                        document.title = error.name === 'NotAllowedError' ? 'Native permissions verified' : 'Unexpected microphone error';
+                    }
+                } catch (error) { document.title = 'Camera permission failed'; }
+            })();
+        </script>"#.into()),
         "/find-one" => ("First find fixture", "<p>amber amber AMBER</p><p>buried phrase</p>".into()),
         "/find-two" => ("Second find fixture", "<p>Different haystack</p>".into()),
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
@@ -1044,5 +1059,62 @@ fn find_bar_matches_counts_case_focus_and_cross_tab_page_text() {
             .try_wait()
             .unwrap())
         .success()
+    );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn native_media_callbacks_use_persisted_profile_decisions() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let origin = format!("http://127.0.0.1:{port}");
+    let address = format!("{origin}/permissions");
+    let (sidebar, _) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    let mut profile = scterra::profile::Profile::open(directory.path().into()).unwrap();
+    profile
+        .data
+        .library
+        .permissions
+        .set(&origin, "camera", true);
+    profile
+        .data
+        .library
+        .permissions
+        .set(&origin, "microphone", false);
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    // Repeat across a real native restart. No fake permission-UI flag: CEF must
+    // resolve both requests using our repository, not Chromium's test bypass.
+    for _ in 0..2 {
+        let mut browser = Browser(
+            browser_command(directory.path(), Some(&address))
+                .arg("--use-fake-device-for-media-stream")
+                .spawn()
+                .unwrap(),
+        );
+        let window = wait_for("native media decisions from persisted store", || {
+            window_with_title("Native permissions verified")
+        });
+        expect_title(&window, "Native permissions verified");
+        xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+        assert!(wait_for("media fixture shutdown", || browser.0.try_wait().unwrap()).success());
+    }
+    let data = read_profile(directory.path()).unwrap();
+    assert_eq!(data.library.permissions.get(&origin, "camera"), Some(true));
+    assert_eq!(
+        data.library.permissions.get(&origin, "microphone"),
+        Some(false)
     );
 }
