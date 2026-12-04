@@ -1,0 +1,48 @@
+# Temporary verification workflow for arena.ai agent #4. Removed before merging.
+name: Agent 4 scratch
+
+on:
+  push:
+    branches:
+      - arena/af470422-scbrowser-in-rust
+
+permissions:
+  contents: write
+
+concurrency:
+  group: agent4-scratch
+  cancel-in-progress: true
+
+jobs:
+  verify:
+    runs-on: ubuntu-22.04
+    timeout-minutes: 70
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - name: Install system packages
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb imagemagick poppler-utils fonts-dejavu-core fonts-noto-color-emoji
+      - name: Resolve CEF
+        id: cef
+        run: |
+          version="$(awk -F '"' '/^\[\[package\]\]$/ { s = 0 } /^name = "cef-dll-sys"$/ { s = 1 } s && /^version = / { v = $2 } END { print v }' Cargo.lock)"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'CEF_PATH=%s/scbrowser-cef\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/scbrowser-cef/*/cef_linux_*
+          key: scbrowser-cef-v1-ubuntu-22.04-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: agent4
+      - name: Run tasks
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+        run: bash .github/agent4/run.sh

@@ -9,7 +9,7 @@ use std::{
 use cef::*;
 
 use super::sidebar_sites::SidebarSites;
-use super::vertical_tabs::SidebarView;
+use super::vertical_tabs::{SidebarModel, SidebarView, ViewKind, WorkspaceEditor};
 
 use super::{Command, TabId, WindowId, dispatch, enqueue, has_autofill, keyword_fill};
 use scterra::{
@@ -21,6 +21,10 @@ use scterra::{
 const TOOLBAR: u32 = 0xfff9f9f9;
 const SURFACE: u32 = 0xfff9f9f9;
 const SIDEBAR_WIDTH: i32 = 240;
+/// The original's `--sc-tabstrip-height`.
+const STRIP_HEIGHT: i32 = 40;
+/// The strip with the workspace form under it.
+const STRIP_EDITING_HEIGHT: i32 = 92;
 const FONT: &str = "sans-serif, 13px";
 
 pub struct Chrome {
@@ -39,7 +43,11 @@ pub struct Chrome {
     side: Panel,
     sidebar: RefCell<Option<SidebarView>>,
     sidebar_width: Arc<AtomicI32>,
+    /// The width saved in the settings, or the one being dragged to.
+    saved_sidebar_width: Cell<i32>,
     top: Panel,
+    strip: RefCell<Option<SidebarView>>,
+    strip_height: Arc<AtomicI32>,
     bookmarks: Panel,
     suggestions: Panel,
     suggestion_overlay: RefCell<Option<OverlayController>>,
@@ -70,7 +78,9 @@ pub struct Suggestion {
 impl Chrome {
     pub fn new(id: WindowId) -> Self {
         let (root, layout) = panel(false, 0, 0);
-        let (top, _) = panel(true, 3, 4);
+        let strip_height = Arc::new(AtomicI32::new(STRIP_HEIGHT));
+        let top = panel_create(Some(&mut StripSize::new(strip_height.clone()))).expect("CEF tab strip");
+        top.set_to_fill_layout();
         top.set_background_color(SURFACE);
         let toolbar = panel_create(Some(&mut PanelSize::new(Size {
             width: 0,
@@ -134,7 +144,7 @@ impl Chrome {
         side.set_to_fill_layout();
         side.set_background_color(SURFACE);
         let (pages, _) = panel(true, 1, 0);
-        let sidebar_sites = SidebarSites::new(id);
+        let sidebar_sites = SidebarSites::new();
 
         let find_bar = panel_create(Some(&mut PanelSize::new(Size {
             width: 0,
@@ -199,7 +209,10 @@ impl Chrome {
             side,
             sidebar: RefCell::new(None),
             sidebar_width,
+            saved_sidebar_width: Cell::new(SIDEBAR_WIDTH),
             top,
+            strip: RefCell::new(None),
+            strip_height,
             bookmarks,
             suggestions,
             suggestion_overlay: RefCell::new(None),
@@ -259,7 +272,6 @@ impl Chrome {
 
     pub fn tabs(
         &self,
-        id: WindowId,
         entries: &[TabLabel],
         vertical: bool,
         collapsed: bool,
@@ -268,117 +280,100 @@ impl Chrome {
     ) {
         self.side.set_visible(i32::from(vertical));
         self.top.set_visible(i32::from(!vertical));
+        let dark = self.dark.get().unwrap_or(false);
         if vertical {
             let sidebar = self.sidebar.borrow();
             let collapsed = collapsed
                 && !sidebar
                     .as_ref()
                     .is_some_and(|sidebar| sidebar.editing.get().is_some());
-            self.sidebar_width.store(
-                if collapsed { 48 } else { SIDEBAR_WIDTH },
-                Ordering::Relaxed,
-            );
+            let width = self.saved_sidebar_width.get();
+            self.sidebar_width
+                .store(if collapsed { 48 } else { width }, Ordering::Relaxed);
             self.side.invalidate_layout();
             if let Some(sidebar) = sidebar.as_ref() {
-                sidebar.update(
-                    entries,
+                sidebar.update(&SidebarModel {
+                    tabs: entries,
                     collapsed,
-                    self.dark.get().unwrap_or(false),
+                    dark,
                     workspaces,
                     active,
-                );
+                    width,
+                });
             }
-            self.root.layout();
-            return;
-        }
-        self.top.remove_all_child_views();
-        add(
-            &self.top,
-            View::from(&button(
-                id,
-                "+ New tab",
-                "New tab (Ctrl+T)",
-                Command::NewTab,
-            )),
-        );
-        let (strip, layout) = panel(true, 2, 0);
-        add(&self.top, View::from(&strip));
-        if let Some(top_layout) = self
-            .top
-            .get_layout()
-            .and_then(|layout| layout.as_box_layout())
-        {
-            flex(&top_layout, View::from(&strip), 1);
-        }
-        let limit: usize = 10;
-        let start = entries
-            .iter()
-            .position(|tab| tab.active)
-            .map_or(0, |index| index.saturating_sub(limit - 1));
-        for tab in entries.iter().skip(start).take(limit) {
-            let state = if tab.loading {
-                "◌ "
-            } else if tab.pinned {
-                "◆ "
-            } else if tab.split {
-                "◫ "
+        } else if let Some(strip) = self.strip.borrow().as_ref() {
+            let height = if strip.editing.get().is_some() {
+                STRIP_EDITING_HEIGHT
             } else {
-                ""
+                STRIP_HEIGHT
             };
-            let title = truncate(&tab.title, 12);
-            let (row, row_layout) = panel(true, 2, 0);
-            let main = button(
-                id,
-                &format!("{state}{title}"),
-                &format!("{} — {}", tab.title, tab.url),
-                Command::Activate(tab.id),
-            );
-            add(&row, View::from(&main));
-            flex(&row_layout, View::from(&main), 1);
-            if !tab.pinned {
-                add(
-                    &row,
-                    View::from(&button(
-                        id,
-                        "×",
-                        &format!("Close {}", tab.title),
-                        Command::CloseTab(Some(tab.id)),
-                    )),
-                );
+            if self.strip_height.swap(height, Ordering::Relaxed) != height {
+                self.top.invalidate_layout();
             }
-            add(&strip, View::from(&row));
-            flex(&layout, View::from(&row), 1);
-            if tab.active {
-                row.set_background_color(self.selected_background());
-            }
+            strip.update(&SidebarModel {
+                tabs: entries,
+                collapsed: false,
+                dark,
+                workspaces,
+                active,
+                width: 0,
+            });
         }
         self.root.layout();
     }
 
-    pub(super) fn workspace_editor(&self) -> Option<super::vertical_tabs::WorkspaceEditor> {
-        self.sidebar.borrow().as_ref()?.editing.get()
+    /// The widths kept in the settings, which a drag in progress isn't overruled by.
+    pub(super) fn saved_widths(&self, sidebar: i32, site: i32) {
+        self.saved_sidebar_width.set(sidebar.clamp(180, 480));
+        self.sidebar_sites.saved_width(site);
+    }
+
+    /// Draws the sidebar at the width its edge is being dragged to.
+    pub(super) fn resize_sidebar(&self, width: i32) {
+        self.saved_sidebar_width.set(width);
+        if self.side.is_visible() == 0 {
+            return;
+        }
+        self.sidebar_width.store(width, Ordering::Relaxed);
+        self.side.invalidate_layout();
+        self.root.layout();
+    }
+
+    /// The sidebar and the tab strip, whichever is in use, share the workspace form.
+    fn tab_views(&self) -> [std::cell::Ref<'_, Option<SidebarView>>; 2] {
+        [self.sidebar.borrow(), self.strip.borrow()]
+    }
+
+    pub(super) fn workspace_editor(&self) -> Option<WorkspaceEditor> {
+        self.tab_views()
+            .iter()
+            .find_map(|view| view.as_ref()?.editing.get())
     }
 
     pub(super) fn show_workspace_name_error(&self) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.invalid_workspace_name.set(true);
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.invalid_workspace_name.set(true);
+            }
         }
     }
 
-    pub(super) fn set_workspace_editor(
-        &self,
-        target: Option<super::vertical_tabs::WorkspaceEditor>,
-    ) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.editing.set(target);
-            sidebar.invalid_workspace_name.set(false);
+    pub(super) fn set_workspace_editor(&self, target: Option<WorkspaceEditor>) {
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.editing.set(target);
+                view.invalid_workspace_name.set(false);
+            }
         }
     }
 
     pub fn paint_sidebar(&self) {
-        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.paint();
+        for view in self.tab_views().iter() {
+            if let Some(view) = view.as_ref() {
+                view.paint();
+            }
         }
+        self.sidebar_sites.paint();
     }
 
     pub fn bookmarks(
@@ -488,11 +483,17 @@ impl Chrome {
     }
 
     pub fn attach(&self, window: &Window, id: WindowId, context: &mut RequestContext) {
-        if let Some(sidebar) = SidebarView::create(id, context) {
+        if let Some(sidebar) = SidebarView::create(id, context, ViewKind::Sidebar) {
             let view = sidebar.view.clone();
             self.sidebar.replace(Some(sidebar));
             add(&self.side, View::from(&view));
         }
+        if let Some(strip) = SidebarView::create(id, context, ViewKind::Strip) {
+            let view = strip.view.clone();
+            self.strip.replace(Some(strip));
+            add(&self.top, View::from(&view));
+        }
+        self.sidebar_sites.attach(id, context);
         let overlay = window.add_overlay_view(
             Some(&mut View::from(&self.suggestions)),
             DockingMode::CUSTOM,
@@ -691,6 +692,16 @@ wrap_panel_delegate! {
     impl ViewDelegate {
         fn preferred_size(&self, _view: Option<&mut View>) -> Size {
             Size { width: self.width.load(Ordering::Relaxed), height: 200 }
+        }
+    }
+    impl PanelDelegate {}
+}
+
+wrap_panel_delegate! {
+    struct StripSize { height: Arc<AtomicI32> }
+    impl ViewDelegate {
+        fn preferred_size(&self, _view: Option<&mut View>) -> Size {
+            Size { width: 0, height: self.height.load(Ordering::Relaxed) }
         }
     }
     impl PanelDelegate {}

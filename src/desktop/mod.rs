@@ -79,6 +79,10 @@ enum Command {
     NextTab(i32),
     NumberTab(usize),
     MoveTab(i32),
+    /// A dragged tab dropped at a place among its workspace's tabs.
+    MoveTabTo(TabId, usize),
+    /// The tab sidebar's edge dragged to a width, and whether it was let go.
+    SidebarWidth(i32, bool),
     Go(String),
     /// The home page, or the new tab page when there is none, as the original's goHome.
     Home,
@@ -832,7 +836,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
-    let (id, chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
+    let (chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
             return;
@@ -855,7 +859,6 @@ fn refresh(window: &BrowserWindow, location: bool) {
             })
             .collect::<Vec<_>>();
         (
-            state.id,
             chrome,
             state.window.clone(),
             state.profile.clone(),
@@ -868,7 +871,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
             state.private,
         )
     };
-    let Some((vertical, collapsed, bookmarked, workspaces)) = profile.lock().ok().map(|profile| {
+    let Some((vertical, collapsed, bookmarked, workspaces, widths)) = profile.lock().ok().map(|profile| {
         (
             profile.data.settings.vertical_tabs,
             profile.data.settings.sidebar_collapsed,
@@ -878,10 +881,15 @@ fn refresh(window: &BrowserWindow, location: bool) {
                 .iter()
                 .any(|bookmark| bookmark.url == url),
             profile.data.workspaces.clone(),
+            (
+                profile.data.settings.sidebar_width,
+                profile.data.settings.sidebar_site_width,
+            ),
         )
     }) else {
         return;
     };
+    chrome.saved_widths(widths.0, widths.1);
     let browser = active.and_then(|view| view.browser());
     let shown = display_address(&url);
     let location = location.then_some(shown.as_ref());
@@ -896,7 +904,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
         loading,
         bookmarked,
     );
-    chrome.tabs(id, &labels, vertical, collapsed, &workspaces, workspace);
+    chrome.tabs(&labels, vertical, collapsed, &workspaces, workspace);
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         chrome.fit_site_panel(native.size().width);
         let name = if private {
@@ -1179,6 +1187,65 @@ fn move_tab(window: &BrowserWindow, step: i32) {
     }
     refresh(window, false);
     persist_sessions();
+}
+
+/// Puts a dragged tab at `index` among its workspace's other tabs, as the original's `tabs.move`,
+/// and keeps pinned tabs first, as its `settlePinned`.
+fn move_tab_to(window: &BrowserWindow, id: TabId, index: usize) {
+    {
+        let mut state = window.borrow_mut();
+        let Some(from) = state.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let tab = state.tabs.remove(from);
+        let others: Vec<usize> = state
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| other.saved.workspace == tab.saved.workspace)
+            .map(|(place, _)| place)
+            .collect();
+        let at = match others.get(index) {
+            Some(&before) => before,
+            None => others.last().map_or(state.tabs.len(), |&last| last + 1),
+        };
+        state.tabs.insert(at, tab);
+        let (mut pinned, rest): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut state.tabs)
+            .into_iter()
+            .partition(|tab| tab.saved.pinned);
+        pinned.extend(rest);
+        state.tabs = pinned;
+    }
+    refresh(window, false);
+    persist_sessions();
+}
+
+/// The original's `MIN_SIDEBAR` and `MAX_SIDEBAR`.
+const SIDEBAR_WIDTHS: std::ops::RangeInclusive<i32> = 180..=480;
+
+/// Draws the tab sidebar at the width its edge is dragged to, and saves it once let go, as the
+/// original's `ResizeHandle` with `sidebarWidth`.
+fn resize_sidebar(window: &BrowserWindow, width: i32, done: bool) {
+    let width = width.clamp(*SIDEBAR_WIDTHS.start(), *SIDEBAR_WIDTHS.end());
+    if let Some(chrome) = active_chrome(window) {
+        chrome.resize_sidebar(width);
+        if let Some(native) = window.borrow().window.clone() {
+            chrome.fit_site_panel(native.size().width);
+        }
+    }
+    if !done {
+        return;
+    }
+    let profile = window.borrow().profile.clone();
+    if let Ok(mut profile) = profile.lock() {
+        if profile.data.settings.sidebar_width == width {
+            return;
+        }
+        profile.data.settings.sidebar_width = width;
+        profile.changed();
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
 }
 
 fn toggle_pin(window: &BrowserWindow) {
@@ -1945,6 +2012,8 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::MoveTab(step) => move_tab(&window, step),
+        Command::MoveTabTo(tab, index) => move_tab_to(&window, tab, index),
+        Command::SidebarWidth(width, done) => resize_sidebar(&window, width, done),
         Command::Home => {
             let home = window
                 .borrow()

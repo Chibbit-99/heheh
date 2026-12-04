@@ -1,0 +1,14 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+sh STRIP=1 python3 .github/agent4/seed-chrome.py
+launch
+sleep 4
+shot strip
+wheel 600 20 5 6
+shot strip-wheel
+rclick 40 20
+sleep 1
+shot strip-editor
+key Escape
+sleep 1
+shot strip-after
+quit

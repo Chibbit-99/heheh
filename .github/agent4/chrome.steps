@@ -1,0 +1,30 @@
+sh python3 -m http.server 8765 --directory .github/agent4/site >/dev/null 2>&1 &
+sh python3 .github/agent4/seed-chrome.py
+launch
+sleep 4
+shot chrome-sidebar
+move 120 140
+shot chrome-sidebar-hover
+click 1258 66
+sleep 3
+shot chrome-site-open
+drag 839 300 739 300
+shot chrome-site-wider
+sh cp "$PROFILE/profile.json" "$out/chrome-after-site-drag.json"
+rclick 1258 106
+sleep 1
+shot chrome-rail-menu
+key Escape
+drag 237 400 297 400
+shot chrome-sidebar-wider
+sh cp "$PROFILE/profile.json" "$out/chrome-after-sidebar-drag.json"
+drag 100 152 100 222
+shot chrome-tab-dragged
+sh cp "$PROFILE/profile.json" "$out/chrome-after-tab-drag.json"
+mclick 100 186
+sleep 1
+shot chrome-middle-closed
+click 281 838
+sleep 1
+shot chrome-rail
+quit
