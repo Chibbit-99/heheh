@@ -25,6 +25,8 @@ pub struct Settings {
     pub sidebar_sites: Vec<SidebarSite>,
     pub bookmarks_bar: bool,
     pub restore_session: bool,
+    pub crash_reports: bool,
+    pub usage_stats: bool,
     pub strip_tracking: bool,
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
@@ -42,6 +44,8 @@ impl Default for Settings {
             sidebar_sites: Vec::new(),
             bookmarks_bar: true,
             restore_session: true,
+            crash_reports: false,
+            usage_stats: false,
             strip_tracking: true,
             privacy: crate::privacy::PrivacySettings {
                 https_only: true,
@@ -157,6 +161,7 @@ pub struct Data {
     pub windows: Vec<Session>,
     pub workspaces: Vec<Workspace>,
     pub tab_utilities: crate::tab_tools::state::TabUtilities,
+    pub reporter: crate::reports::diagnostics::Reporter,
 }
 
 impl Default for Data {
@@ -170,6 +175,7 @@ impl Default for Data {
             windows: Vec::new(),
             workspaces: vec![Workspace::default()],
             tab_utilities: Default::default(),
+            reporter: Default::default(),
         }
     }
 }
@@ -212,6 +218,8 @@ impl Profile {
             data: Data {
                 settings: Settings {
                     theme: Theme::Dark,
+                    crash_reports: false,
+                    usage_stats: false,
                     ..seed.settings.clone()
                 },
                 bookmarks: seed.bookmarks.clone(),

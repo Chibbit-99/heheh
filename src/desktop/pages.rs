@@ -318,6 +318,29 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             )
         }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
+        "reports" => {
+            let entries = data
+                .reporter
+                .list()
+                .iter()
+                .map(|entry| {
+                    format!(
+                        "<li><strong>{:?}</strong> · {}<p>{}</p><pre>{}</pre></li>",
+                        entry.kind,
+                        entry.at,
+                        escape(&entry.reason),
+                        escape(entry.stack.as_deref().unwrap_or(""))
+                    )
+                })
+                .collect::<String>();
+            (
+                "Local crash log",
+                format!(
+                    "<p>Stored on this device. Nothing is sent unless the matching sharing setting is enabled.</p><ul>{entries}</ul>{}",
+                    "<a href=\"sc://reports/change?clear=1\" accesskey=\"c\">Clear crash log</a>"
+                ),
+            )
+        }
         "site-appearance" => (
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
