@@ -82,11 +82,36 @@ pub struct Download {
     pub status: DownloadStatus,
     #[serde(default)]
     pub changed_ms: u64,
+    /// Stable first-observed start time. Older profiles fall back to changed_ms.
+    #[serde(default)]
+    pub started_ms: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub speed: Option<u64>,
     /// Opens the file once it finishes, as asked from sc://downloads.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub open_when_done: bool,
+}
+
+impl Download {
+    pub fn started_at(&self) -> u64 {
+        if self.started_ms == 0 {
+            self.changed_ms
+        } else {
+            self.started_ms
+        }
+    }
+
+    /// Apply a CEF progress event without moving the start time or losing the
+    /// user's open-on-completion choice. Returns whether to open the file now.
+    pub fn update(&mut self, mut next: Self) -> bool {
+        let open_now = self.status != next.status
+            && self.open_when_done
+            && next.status == DownloadStatus::Complete;
+        next.started_ms = self.started_at();
+        next.open_when_done = self.open_when_done && next.status.active();
+        *self = next;
+        open_now
+    }
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -413,6 +438,14 @@ impl Profile {
 }
 
 impl Data {
+    /// Forget finished records in the selected start-time range, not files.
+    pub fn clear_finished_downloads_since(&mut self, since: u64) -> usize {
+        let before = self.downloads.len();
+        self.downloads
+            .retain(|item| item.status.active() || item.started_at() < since);
+        before - self.downloads.len()
+    }
+
     fn hydrate_bookmarks(&mut self) {
         self.library.bookmarks.import_many(
             self.bookmarks
@@ -451,6 +484,11 @@ impl Data {
         self.history.retain(|visit| is_web(&visit.url));
         self.history.truncate(MAX_HISTORY);
         for download in &mut self.downloads {
+            // Preserve the best available start estimate when migrating profiles
+            // written before the stable timestamp existed.
+            download.started_ms = download.started_at();
+            download.speed = None;
+            download.open_when_done = false;
             if download.status.active() {
                 download.status = DownloadStatus::Interrupted;
             }

@@ -73,7 +73,8 @@ pub fn update(
         .and_then(|file| file.to_str())
         .unwrap_or("Download")
         .to_owned();
-    let mut record = Download {
+    let now = scterra::profile::now_ms();
+    let record = Download {
         id,
         url: CefString::from(&item.url()).to_string(),
         name,
@@ -81,7 +82,8 @@ pub fn update(
         received: u64::try_from(item.received_bytes()).unwrap_or_default(),
         total: u64::try_from(item.total_bytes()).ok(),
         status,
-        changed_ms: scterra::profile::now_ms(),
+        changed_ms: now,
+        started_ms: now,
         speed: status
             .active()
             .then(|| u64::try_from(item.current_speed()).ok())
@@ -97,9 +99,7 @@ pub fn update(
             .find(|record| record.id == id)
         {
             let changed = previous.status != status;
-            record.open_when_done = previous.open_when_done && status.active();
-            open_now = changed && previous.open_when_done && status == DownloadStatus::Complete;
-            *previous = record;
+            open_now = previous.update(record);
             changed
         } else {
             profile.data.downloads.push(record);

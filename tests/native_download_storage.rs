@@ -1,0 +1,107 @@
+//! The profile record/update path used by CEF, not just the portable repository.
+use scterra::profile::{Data, Download, DownloadStatus, Profile};
+
+fn download(id: u32, started: u64, status: DownloadStatus) -> Download {
+    Download {
+        id,
+        url: "https://example.test/file".into(),
+        name: "file.txt".into(),
+        path: "/tmp/file.txt".into(),
+        received: 1,
+        total: Some(10),
+        status,
+        changed_ms: started,
+        started_ms: started,
+        speed: Some(2),
+        open_when_done: false,
+    }
+}
+
+#[test]
+fn progress_pause_resume_and_completion_keep_the_original_start_time() {
+    let mut record = download(1, 100, DownloadStatus::Running);
+    record.open_when_done = true;
+    for (time, status) in [
+        (200, DownloadStatus::Running),
+        (300, DownloadStatus::Paused),
+        (400, DownloadStatus::Running),
+        (500, DownloadStatus::Complete),
+    ] {
+        assert_eq!(
+            record.update(download(1, time, status)),
+            status == DownloadStatus::Complete
+        );
+        assert_eq!(record.started_at(), 100);
+        assert_eq!(record.changed_ms, time);
+        assert_eq!(record.open_when_done, status.active());
+    }
+    assert!(!record.update(download(1, 600, DownloadStatus::Complete)));
+    assert_eq!(record.started_at(), 100);
+}
+
+#[test]
+fn clear_range_uses_start_not_completion_and_preserves_active_transfers() {
+    let mut old = download(1, 99, DownloadStatus::Running);
+    old.update(download(1, 200, DownloadStatus::Complete));
+    let mut data = Data {
+        downloads: vec![
+            old,
+            download(2, 100, DownloadStatus::Complete),
+            download(3, 101, DownloadStatus::Cancelled),
+            download(4, 102, DownloadStatus::Interrupted),
+            download(5, 103, DownloadStatus::Paused),
+            download(6, 104, DownloadStatus::Running),
+        ],
+        ..Default::default()
+    };
+    assert_eq!(data.clear_finished_downloads_since(100), 3);
+    assert_eq!(
+        data.downloads
+            .iter()
+            .map(|item| item.id)
+            .collect::<Vec<_>>(),
+        [1, 5, 6]
+    );
+    assert_eq!(data.clear_finished_downloads_since(0), 1);
+    assert_eq!(data.downloads.len(), 2);
+}
+
+#[test]
+fn restart_preserves_start_time_but_discards_transient_controls_and_speed() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    let mut record = download(1, 10, DownloadStatus::Running);
+    record.open_when_done = true;
+    record.update(download(1, 50, DownloadStatus::Running));
+    profile.data.downloads.push(record);
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let profile = Profile::open(directory.path().into()).unwrap();
+    let record = &profile.data.downloads[0];
+    assert_eq!(record.started_at(), 10);
+    assert_eq!(record.changed_ms, 50);
+    assert_eq!(record.status, DownloadStatus::Interrupted);
+    assert_eq!(record.speed, None);
+    assert!(!record.open_when_done);
+}
+
+#[test]
+fn legacy_records_use_the_last_known_time_until_updated_then_keep_it() {
+    let mut legacy: Download = serde_json::from_value(serde_json::json!({
+        "id": 1, "url": "https://example.test/file", "name": "file.txt",
+        "path": "/tmp/file.txt", "received": 1, "total": 10,
+        "status": "Running", "changed_ms": 42
+    }))
+    .unwrap();
+    assert_eq!(legacy.started_at(), 42);
+    legacy.update(download(1, 100, DownloadStatus::Complete));
+    assert_eq!(legacy.started_ms, 42);
+    assert_eq!(legacy.changed_ms, 100);
+    let mut data = Data {
+        downloads: vec![legacy],
+        ..Default::default()
+    };
+    assert_eq!(data.clear_finished_downloads_since(43), 0);
+    assert_eq!(data.clear_finished_downloads_since(42), 1);
+}

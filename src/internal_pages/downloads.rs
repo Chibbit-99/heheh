@@ -336,6 +336,7 @@ mod tests {
             total: Some(36),
             status,
             changed_ms: 0,
+            started_ms: 0,
             speed: None,
             open_when_done: false,
         }

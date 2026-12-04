@@ -160,3 +160,58 @@ fn searches_message_text_not_ids_page_titles_or_citation_metadata() {
     assert!(chats.search("s").is_empty());
     assert!(chats.search("   ").is_empty());
 }
+
+#[test]
+fn clearing_chat_history_survives_restart_without_removing_bookmarks() {
+    let directory = tempfile::tempdir().unwrap();
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    profile.toggle_bookmark("https://example.test/", "Keep this bookmark");
+    profile
+        .data
+        .library
+        .chats
+        .save("a", vec![turn(Role::User, "First conversation")], 1);
+    profile
+        .data
+        .library
+        .chats
+        .save("b", vec![turn(Role::User, "Second conversation")], 2);
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let mut profile = Profile::open(directory.path().into()).unwrap();
+    assert_eq!(profile.data.library.chats.list().len(), 2);
+    profile.data.library.chats.clear();
+    profile.changed();
+    profile.flush().unwrap();
+    drop(profile);
+    let profile = Profile::open(directory.path().into()).unwrap();
+    assert!(profile.data.library.chats.list().is_empty());
+    assert_eq!(profile.data.bookmarks[0].title, "Keep this bookmark");
+}
+
+#[test]
+fn search_prefilter_limit_applies_to_candidates_not_the_listing_limit() {
+    let mut chats = Chats::default();
+    chats.save("old", vec![turn(Role::User, "needle unique")], 0);
+    for n in 1..=205 {
+        chats.save(
+            &n.to_string(),
+            vec![turn(Role::User, "An unrelated discussion")],
+            n,
+        );
+    }
+    assert!(!chats.list().iter().any(|chat| chat.id == "old"));
+    assert_eq!(chats.search("needle unique"), ["old"]);
+    for n in 1..=205 {
+        chats.save(
+            &n.to_string(),
+            vec![turn(Role::User, "needle without the second term")],
+            n,
+        );
+    }
+    assert!(
+        chats.search("needle unique").is_empty(),
+        "at most 200 newest candidates are searched"
+    );
+}
