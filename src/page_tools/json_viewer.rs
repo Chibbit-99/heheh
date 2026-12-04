@@ -332,7 +332,10 @@ mod tests {
             let mut accumulator = 0u16;
             let mut bytes = Vec::new();
             for ch in encoded.bytes().take_while(|&ch| ch != b'=') {
-                let digit = BASE64.iter().position(|&candidate| candidate == ch).unwrap() as u16;
+                let digit = BASE64
+                    .iter()
+                    .position(|&candidate| candidate == ch)
+                    .unwrap() as u16;
                 accumulator = (accumulator << 6) | digit;
                 bits += 6;
                 if bits >= 8 {
@@ -396,8 +399,8 @@ mod tests {
     #[test]
     fn large_raw_text_does_not_duplicate_copy_payload_or_drop_leading_lf() {
         let raw = format!("\n\"{}\"", "x".repeat(MAX_FORMATTED_BYTES));
-        let doc = parse_document(&url("https://example.test/data"), "application/json", &raw)
-            .unwrap();
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", &raw).unwrap();
         let html = doc.render();
         assert!(html.contains("<pre><span id=\"json-raw-text\">\n&quot;"));
         assert!(!html.contains(r#"<template id="json-original">"#));
@@ -406,8 +409,8 @@ mod tests {
     #[test]
     fn expanding_the_tree_never_requires_nodes_beyond_the_existing_budget() {
         let raw = format!("[{}null]", "null,".repeat(MAX_TREE_NODES));
-        let doc = parse_document(&url("https://example.test/data"), "application/json", &raw)
-            .unwrap();
+        let doc =
+            parse_document(&url("https://example.test/data"), "application/json", &raw).unwrap();
         let html = doc.render();
         assert_eq!(
             html.matches(r#"<div class="row">"#).count(),
