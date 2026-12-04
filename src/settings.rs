@@ -185,6 +185,49 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
             | "profilesButton"
             | "autoUpdate"
             | "updateOnQuit" => value.is_boolean(),
+            "searchEngine" => one_of(
+                value,
+                &[
+                    "google",
+                    "duckduckgo",
+                    "bing",
+                    "brave",
+                    "startpage",
+                    "ecosia",
+                ],
+            ),
+            "suggestionSources" => value.as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| one_of(item, &["tabs", "bookmarks", "history", "assistant"]))
+            }),
+            "hiddenToolbarItems" => value.as_array().is_some_and(|items| {
+                items
+                    .iter()
+                    .all(|item| one_of(item, &["assistant", "reader", "bookmark", "protection"]))
+            }),
+            "toolbarOrder" => value.as_array().is_some_and(|items| {
+                let mut seen = std::collections::HashSet::new();
+                items.iter().all(|item| {
+                    item.as_str().is_some_and(|slot| {
+                        [
+                            "back",
+                            "forward",
+                            "reload",
+                            "home",
+                            "vpn",
+                            "omnibox",
+                            "split",
+                            "downloads",
+                            "passwords",
+                            "extensions",
+                        ]
+                        .contains(&slot)
+                            && seen.insert(slot)
+                    })
+                })
+            }),
+            "accent" => one_of(value, &["teal", "ember", "ocean", "forest", "iris", "rose"]),
             "theme" => one_of(value, &["system", "light", "dark"]),
             "tabLayout" | "bookmarksLayout" => one_of(value, &["horizontal", "vertical"]),
             "bookmarksBar" => one_of(value, &["always", "new-tab", "bookmarks-page"]),

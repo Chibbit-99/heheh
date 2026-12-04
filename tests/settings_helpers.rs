@@ -97,7 +97,9 @@ fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
         "sidebarWidth":160, "studyRound":12, "studyRounds":1,
         "siteDark":{"example.com":"own"}, "awakeSites":["example.com"],
         "tabGroupColours":{"Work":"blue"}, "collapsedTabGroups":["Work"],
-        "spellLanguage":"en-AU", "siteWorkspaces":{"example.com":"work-1"}
+        "spellLanguage":"en-AU", "siteWorkspaces":{"example.com":"work-1"},
+        "searchEngine":"ecosia", "suggestionSources":["tabs","tabs","history"],
+        "hiddenToolbarItems":["assistant","reader"], "toolbarOrder":["back","omnibox","vpn"], "accent":"rose"
     });
     assert_eq!(sanitize_ported_settings_patch(&valid), valid);
     assert_eq!(
@@ -107,7 +109,9 @@ fn ported_settings_patch_enforces_boundaries_without_mutating_other_fields() {
             "sidebarWidth":159, "studyRound":13, "studyRounds":0,
             "siteDark":{"example.com":"dark"}, "awakeSites":["not a host"],
             "tabGroupColours":{"":"blue"}, "collapsedTabGroups":["🚀".repeat(31)],
-            "spellLanguage":"e", "siteWorkspaces":{"example.com":"bad id"}
+            "spellLanguage":"e", "siteWorkspaces":{"example.com":"bad id"},
+            "searchEngine":"wikipedia", "suggestionSources":["tabs","web"],
+            "hiddenToolbarItems":["vpn"], "toolbarOrder":["vpn","vpn"], "accent":"purple"
         })),
         json!({})
     );
