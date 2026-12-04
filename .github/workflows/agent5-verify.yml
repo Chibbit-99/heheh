@@ -1,0 +1,169 @@
+name: Agent 5 Verify
+
+on:
+  push:
+    branches:
+      - arena/480f5746-scbrowser-in-rust
+
+permissions:
+  contents: read
+
+concurrency:
+  group: agent5-verify-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  quality:
+    name: Format and clippy
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          components: rustfmt, clippy
+      - uses: Swatinem/rust-cache@v2
+      - name: Check rustfmt and clippy
+        shell: bash
+        run: |
+          set +e
+          cargo fmt --all --check > "$RUNNER_TEMP/fmt.out" 2>&1
+          fmt_rc=$?
+          if [ "$fmt_rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import os, pathlib
+          txt = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "fmt.out").read_text(errors="replace")
+          for i in range(0, min(len(txt), 10500), 3500):
+              chunk = txt[i:i+3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=rustfmt::{chunk}")
+          PY
+          fi
+          cargo clippy --locked --all-targets --message-format=json -- -D warnings > "$RUNNER_TEMP/clippy.json" 2> "$RUNNER_TEMP/clippy.err"
+          clip_rc=$?
+          if [ "$clip_rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import json, os, pathlib
+          p = pathlib.Path(os.environ["RUNNER_TEMP"]) / "clippy.json"
+          errs = []
+          for line in p.read_text(errors="replace").splitlines():
+              try:
+                  msg = json.loads(line).get("message", {})
+              except Exception:
+                  continue
+              if msg.get("level") == "error":
+                  errs.append(msg.get("rendered") or msg.get("message", "error"))
+          if not errs:
+              errs = [(pathlib.Path(os.environ["RUNNER_TEMP"]) / "clippy.err").read_text(errors="replace")[-3500:]]
+          for e in errs[:8]:
+              chunk = e[:3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=clippy::{chunk}")
+          PY
+          fi
+          [ "$fmt_rc" -eq 0 ] && [ "$clip_rc" -eq 0 ]
+
+  no-desktop:
+    name: Non-desktop tests
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - uses: Swatinem/rust-cache@v2
+      - name: Run locked non-desktop tests
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --no-default-features > "$RUNNER_TEMP/test.out" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/test.out"
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import os, pathlib
+          txt = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "test.out").read_text(errors="replace")[-10500:]
+          for i in range(0, len(txt), 3500):
+              chunk = txt[i:i+3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=no-desktop::{chunk}")
+          PY
+          fi
+          exit "$rc"
+
+  desktop:
+    name: Ubuntu CEF tests and browser smoke
+    runs-on: ubuntu-22.04
+    timeout-minutes: 40
+    env:
+      CARGO_TERM_COLOR: never
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          persist-credentials: false
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install CEF runtime and X11 test dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install --no-install-recommends -y \
+            libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb
+      - name: Resolve the locked CEF runtime version
+        id: cef
+        run: |
+          version="$(awk -F '"' '
+            /^\[\[package\]\]$/ { selected = 0 }
+            /^name = "cef-dll-sys"$/ { selected = 1; matches++ }
+            selected && /^version = / { version = $2 }
+            END {
+              if (matches != 1 || version !~ /^[0-9A-Za-z.+_-]+$/) exit 1
+              print version
+            }
+          ' Cargo.lock)"
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
+          printf 'CEF_PATH=%s/scbrowser-cef\n' "$RUNNER_TEMP" >> "$GITHUB_ENV"
+      - name: Cache the extracted CEF runtime
+        uses: actions/cache@v5
+        with:
+          path: ${{ runner.temp }}/scbrowser-cef/*/cef_linux_*
+          key: scbrowser-cef-v1-ubuntu-22.04-${{ runner.arch }}-${{ steps.cef.outputs.version }}
+      - name: Cache Cargo build artifacts
+        uses: Swatinem/rust-cache@v2
+      - name: Run desktop-enabled tests
+        shell: bash
+        run: |
+          set +e
+          cargo test --locked --features desktop > "$RUNNER_TEMP/dtest.out" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/dtest.out"
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import os, pathlib
+          txt = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "dtest.out").read_text(errors="replace")[-10500:]
+          for i in range(0, len(txt), 3500):
+              chunk = txt[i:i+3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=desktop-test::{chunk}")
+          PY
+          fi
+          exit "$rc"
+      - name: Launch CEF and exercise the browser under private Xvfb
+        shell: bash
+        run: |
+          set +e
+          xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
+            cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture > "$RUNNER_TEMP/smoke.out" 2>&1
+          rc=$?
+          cat "$RUNNER_TEMP/smoke.out"
+          if [ "$rc" -ne 0 ]; then
+            python3 - <<'PY'
+          import os, pathlib
+          txt = (pathlib.Path(os.environ["RUNNER_TEMP"]) / "smoke.out").read_text(errors="replace")[-10500:]
+          for i in range(0, len(txt), 3500):
+              chunk = txt[i:i+3500].replace("%", "%25").replace("\r", "%0D").replace("\n", "%0A")
+              print(f"::error title=desktop-smoke::{chunk}")
+          PY
+          fi
+          exit "$rc"
