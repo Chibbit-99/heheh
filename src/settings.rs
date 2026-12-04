@@ -97,6 +97,57 @@ pub fn sidebar_background(color: &str) -> Option<String> {
     (color != "default").then(|| format!("color-mix(in oklab, {color} 18%, var(--color-bg))"))
 }
 
+fn is_js_space(c: char) -> bool {
+    c == '\u{feff}' || (c.is_whitespace() && c != '\u{0085}')
+}
+
+fn valid_keyword_settings(value: &serde_json::Value) -> bool {
+    use crate::navigation::{MAX_SEARCH_KEYWORDS, is_keyword_word};
+    let Some(items) = value.as_array() else {
+        return false;
+    };
+    if items.len() > MAX_SEARCH_KEYWORDS {
+        return false;
+    }
+    let mut seen = std::collections::HashSet::new();
+    items.iter().all(|item| {
+        let Some(entry) = item.as_object() else {
+            return false;
+        };
+        let (Some(word), Some(name), Some(template)) = (
+            entry.get("keyword").and_then(serde_json::Value::as_str),
+            entry.get("name").and_then(serde_json::Value::as_str),
+            entry.get("template").and_then(serde_json::Value::as_str),
+        ) else {
+            return false;
+        };
+        // The original accepts case-insensitive schemes and validates a template
+        // as text, not as a parsed URL.
+        let prefix_len = if template
+            .get(..8)
+            .is_some_and(|p| p.eq_ignore_ascii_case("https://"))
+        {
+            Some(8)
+        } else if template
+            .get(..7)
+            .is_some_and(|p| p.eq_ignore_ascii_case("http://"))
+        {
+            Some(7)
+        } else {
+            None
+        };
+        is_keyword_word(word)
+            && seen.insert(word.to_ascii_lowercase())
+            && !name.trim_matches(is_js_space).is_empty()
+            && name.encode_utf16().count() <= 60
+            && template.encode_utf16().count() <= 2048
+            && template.contains("%s")
+            && prefix_len.is_some_and(|len| {
+                !template[len..].is_empty() && !template[len..].chars().any(is_js_space)
+            })
+    })
+}
+
 /// Retain validated browser fields from a JSON settings patch. This is a
 /// deliberately incomplete subset of the original settings schema; it is not
 /// a migration or a replacement for the browser's persisted Settings type.
@@ -196,6 +247,7 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
                     "ecosia",
                 ],
             ),
+            "searchKeywords" => valid_keyword_settings(value),
             "suggestionSources" => value.as_array().is_some_and(|items| {
                 items
                     .iter()

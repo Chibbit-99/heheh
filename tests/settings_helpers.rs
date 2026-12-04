@@ -152,3 +152,27 @@ fn routine_settings_follow_original_shape_and_allow_js_integer_numbers() {
         );
     }
 }
+
+#[test]
+fn keyword_settings_use_original_text_rules_and_case_insensitive_uniqueness() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({"searchKeywords":[
+        {"keyword":"Wiki", "name":"Wiki", "template":"HTTPS://%s", "extra":true},
+        {"keyword":"a", "name":"\u{85}", "template":"http://\u{85}%s"}
+    ]});
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    for keywords in [
+        json!([{"keyword":"Wiki", "name":"Wiki", "template":"https://%s"}, {"keyword":"wiki", "name":"Other", "template":"https://%s"}]),
+        json!([{"keyword":"abc.com", "name":"Wiki", "template":"https://%s"}]),
+        json!([{"keyword":"a", "name":"\u{feff}", "template":"https://%s"}]),
+        json!([{"keyword":"a", "name":"A", "template":"https://\u{feff}%s"}]),
+        json!([{"keyword":"a", "name":"A", "template":"https://example.com/"}]),
+    ] {
+        assert_eq!(
+            sanitize_ported_settings_patch(&json!({"searchKeywords":keywords})),
+            json!({})
+        );
+    }
+}
