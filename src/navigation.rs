@@ -234,6 +234,102 @@ pub fn error_page(failed: &str, reason: &str, fallback: Option<&str>) -> String 
     url.into()
 }
 
+/// Maps Chromium error codes from `internal/error.ts` to plain-English explanations
+/// and returns `(explanation_or_raw_reason, matched_error_code)`.
+pub fn describe_load_error(reason: &str) -> (&str, Option<&str>) {
+    let trimmed = reason.trim();
+    let candidate = trimmed.strip_prefix("net::").unwrap_or(trimmed);
+    if !candidate.starts_with("ERR_")
+        || candidate.len() <= 4
+        || !candidate[4..]
+            .bytes()
+            .all(|byte| byte.is_ascii_uppercase() || byte == b'_')
+    {
+        return (reason, None);
+    }
+    let words = match candidate {
+        "ERR_NAME_NOT_RESOLVED" => {
+            Some("The site's address couldn't be found. Check it for a typo, or try again later.")
+        }
+        "ERR_INTERNET_DISCONNECTED" => Some("You're not connected to the internet."),
+        "ERR_NETWORK_CHANGED" => Some("Your network changed while the page was loading."),
+        "ERR_CONNECTION_REFUSED" => Some("The site refused to connect. It may be down for now."),
+        "ERR_CONNECTION_RESET" => Some("The connection to the site was cut off."),
+        "ERR_CONNECTION_CLOSED" => Some("The site closed the connection without sending the page."),
+        "ERR_EMPTY_RESPONSE" => Some("The site sent nothing back."),
+        "ERR_CONNECTION_TIMED_OUT" | "ERR_TIMED_OUT" => Some("The site took too long to answer."),
+        "ERR_ADDRESS_UNREACHABLE" => Some("The site can't be reached from this network."),
+        "ERR_PROXY_CONNECTION_FAILED" => {
+            Some("The proxy or VPN isn't answering. Check it, or turn it off and try again.")
+        }
+        "ERR_TUNNEL_CONNECTION_FAILED" => Some("The proxy or VPN couldn't reach the site."),
+        "ERR_SSL_PROTOCOL_ERROR" => Some("The site's secure connection failed."),
+        "ERR_TOO_MANY_REDIRECTS" => Some("The site keeps sending the browser round in a loop."),
+        "ERR_UNSAFE_PORT" => Some("This address uses a port that browsers block for safety."),
+        "ERR_FILE_NOT_FOUND" => Some("That file isn't there any more."),
+        "ERR_ACCESS_DENIED" => Some("scTerra isn't allowed to open that file."),
+        code if code.starts_with("ERR_CERT_") => {
+            Some("The site's security certificate can't be trusted, so scTerra didn't open it.")
+        }
+        _ => None,
+    };
+    match words {
+        Some(words) => (words, Some(candidate)),
+        None => (reason, None),
+    }
+}
+
+/// Resolves command-line startup arguments following `urlsFromArgv` in `index.ts`:
+/// accepts `http:`, `https:`, and `file:` URLs as-is, and converts existing local
+/// `.html`, `.htm`, `.xhtml`, `.svg`, and `.pdf` paths to `file://` URLs.
+pub fn urls_from_args<I, S>(args: I, base_dir: &std::path::Path) -> Vec<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    use std::path::{Component, Path, PathBuf};
+
+    let mut urls = Vec::new();
+    for entry in args {
+        let arg = entry.as_ref();
+        if arg.starts_with('-') {
+            continue;
+        }
+        if Url::parse(arg).is_ok_and(|url| matches!(url.scheme(), "http" | "https" | "file")) {
+            urls.push(arg.to_owned());
+            continue;
+        }
+        let lower = arg.to_ascii_lowercase();
+        if ![".html", ".htm", ".xhtml", ".svg", ".pdf"]
+            .iter()
+            .any(|ext| lower.ends_with(ext))
+        {
+            continue;
+        }
+        let joined = if Path::new(arg).is_absolute() {
+            PathBuf::from(arg)
+        } else {
+            base_dir.join(arg)
+        };
+        let mut resolved = PathBuf::new();
+        for component in joined.components() {
+            match component {
+                Component::CurDir => {}
+                Component::ParentDir => {
+                    let _ = resolved.pop();
+                }
+                other => resolved.push(other.as_os_str()),
+            }
+        }
+        if resolved.exists()
+            && let Ok(file_url) = Url::from_file_path(&resolved)
+        {
+            urls.push(file_url.into());
+        }
+    }
+    urls
+}
+
 pub fn is_reader(address: &str) -> bool {
     address.starts_with(READER_PAGE)
 }
