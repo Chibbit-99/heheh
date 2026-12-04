@@ -1034,8 +1034,12 @@ print(",".join(out))
     if diagnostics {
         println!(
             "::error::Reader pixels: stdout={} stderr={}",
-            String::from_utf8_lossy(&output.stdout).trim().replace('\n', " | "),
-            String::from_utf8_lossy(&output.stderr).trim().replace('\n', " | ")
+            String::from_utf8_lossy(&output.stdout)
+                .trim()
+                .replace('\n', " | "),
+            String::from_utf8_lossy(&output.stderr)
+                .trim()
+                .replace('\n', " | ")
         );
     }
     if !output.status.success() {
