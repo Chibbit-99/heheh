@@ -766,8 +766,10 @@ mod tests {
 
     #[test]
     fn rows_have_the_original_parts() {
-        let mut settings = Settings::default();
-        settings.theme = Theme::Dark;
+        let settings = Settings {
+            theme: Theme::Dark,
+            ..Settings::default()
+        };
         let html = render(&view(&settings));
         for id in SETTINGS_GROUPS.iter().map(|group| group.0) {
             assert!(
