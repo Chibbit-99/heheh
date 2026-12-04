@@ -60,7 +60,20 @@ jobs:
 
       - name: Run desktop-enabled tests
         shell: bash
-        run: cargo test --locked --features desktop 2>&1 | tee "$RUNNER_TEMP/desktop-tests.log"
+        run: |
+          # Some native unit tests now retain actual CEF-facing code paths.
+          # Build first so a cache miss has extracted the runtime, then make
+          # libcef discoverable to the test executables themselves, not just
+          # to the browser subprocess launched by desktop_smoke.
+          cargo test --locked --features desktop --no-run 2>&1 | tee "$RUNNER_TEMP/desktop-tests.log"
+          library="$(find "$CEF_PATH" -type f -name libcef.so -print -quit)"
+          if [ -z "$library" ]; then
+            echo "CEF build completed without an extracted libcef.so" | tee -a "$RUNNER_TEMP/desktop-tests.log"
+            exit 1
+          fi
+          export LD_LIBRARY_PATH="$(dirname "$library"):${LD_LIBRARY_PATH:-}"
+          printf 'LD_LIBRARY_PATH=%s\n' "$LD_LIBRARY_PATH" >> "$GITHUB_ENV"
+          cargo test --locked --features desktop 2>&1 | tee -a "$RUNNER_TEMP/desktop-tests.log"
 
       # The test launches the Linux browser against loopback fixtures and a throwaway profile.
       # Keep the Chromium namespace sandbox enabled.
