@@ -32,8 +32,10 @@ fn compact_whitespace(text: &str) -> String {
         .join(" ")
 }
 
-// Rust strings cannot contain JS's lone surrogate. Preserve the sliced UTF-16
-// length at this UTF-8 boundary by representing a split pair as U+FFFD.
+// Intentional Rust boundary behavior: JavaScript's slice can leave a lone
+// surrogate, which a Rust String cannot represent. At this UTF-8 boundary a
+// split pair becomes U+FFFD, preserving the sliced UTF-16 length and matching
+// JavaScript's conversion to a UTF-8/USVString value.
 fn utf16_prefix_lossy(text: &str, units: usize) -> String {
     let prefix = prefix_units(text, units);
     let used = prefix.encode_utf16().count();

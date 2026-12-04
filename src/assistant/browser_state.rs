@@ -7,6 +7,7 @@ use crate::assistant::{
     },
 };
 use crate::citations::{CitationSource, ContextSource};
+use serde::{Deserialize, Serialize};
 
 pub struct Turn {
     pub saved: SavedTurn,
@@ -246,5 +247,145 @@ impl BrowserAssistant {
         self.turns
             .last()
             .map(|turn| (turn.saved.sources.as_slice(), turn.saved.source))
+    }
+}
+
+/// JSON payload emitted by the assistant panel's `assistant-action` event.
+#[derive(Debug, Deserialize)]
+#[serde(
+    tag = "action",
+    content = "value",
+    rename_all = "kebab-case",
+    deny_unknown_fields
+)]
+pub enum PanelAction {
+    Web(bool),
+    Page(bool),
+    Send(String),
+    Stop,
+    New,
+    Close,
+}
+
+/// Work that the native host performs after applying a panel action.
+pub enum PanelEffect {
+    None,
+    Close,
+    Start {
+        stream_id: String,
+        request: AssistantRequest,
+    },
+    Cancel {
+        stream_id: String,
+    },
+}
+
+/// Browser-derived values are supplied by the host, never by the panel.
+/// Stream IDs must be unique per request so late events cannot target a new one.
+pub struct PanelSendContext<'a> {
+    pub stream_id: String,
+    pub chat_id: String,
+    pub tab_id: Option<u64>,
+    pub split_ids: &'a [u64],
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct PanelSnapshot<'a> {
+    pub ready: bool,
+    pub hosted_available: bool,
+    pub model: Option<&'a str>,
+    pub web_search: bool,
+    pub include_page: bool,
+    pub streaming: bool,
+    pub page_readable: bool,
+    pub turns: Vec<PanelTurn<'a>>,
+}
+
+#[derive(Serialize)]
+pub struct PanelTurn<'a> {
+    pub role: Role,
+    pub content: &'a str,
+    pub error: Option<&'a str>,
+    pub sources: &'a [CitationSource],
+}
+
+/// The panel bridge owns state but leaves request execution and UI dispatch to its host.
+/// The host parses action JSON, handles the returned effect, and sends serialized
+/// snapshots as data to the panel. After service events it calls `on_event` and
+/// publishes a fresh snapshot. The `Start` request can be prepared on CEF's UI
+/// thread and streamed on an async executor; `Cancel` drops that stream's future.
+#[derive(Default)]
+pub struct PanelBridge {
+    pub state: BrowserAssistant,
+}
+
+impl PanelBridge {
+    pub fn snapshot(&self, page_readable: bool) -> PanelSnapshot<'_> {
+        PanelSnapshot {
+            ready: self.state.status.ready,
+            hosted_available: self.state.status.hosted_available,
+            model: self.state.status.model.as_deref(),
+            web_search: self.state.web_search,
+            include_page: self.state.include_page,
+            streaming: self.state.stream_id.is_some(),
+            page_readable,
+            turns: self
+                .state
+                .turns
+                .iter()
+                .map(|turn| PanelTurn {
+                    role: turn.saved.message.role,
+                    content: &turn.saved.message.content,
+                    error: turn.error.as_deref(),
+                    sources: &turn.saved.sources,
+                })
+                .collect(),
+        }
+    }
+
+    pub fn handle(&mut self, action: PanelAction, context: PanelSendContext<'_>) -> PanelEffect {
+        match action {
+            PanelAction::Web(on) => self.state.web_search = on,
+            PanelAction::Page(on) => self.state.include_page = on,
+            PanelAction::Close => {
+                self.state.close();
+                return PanelEffect::Close;
+            }
+            PanelAction::New => {
+                if let Some(stream_id) = self.state.reset() {
+                    return PanelEffect::Cancel { stream_id };
+                }
+            }
+            PanelAction::Stop => {
+                if let Some(stream_id) = self.state.stream_id.clone() {
+                    // Closing the stream here makes late results harmless even if cancellation races.
+                    self.state.on_event(AssistantEvent {
+                        stream_id: stream_id.clone(),
+                        event: AssistantUpdate::Done {
+                            stop_reason: Some("cancelled".into()),
+                        },
+                    });
+                    return PanelEffect::Cancel { stream_id };
+                }
+            }
+            PanelAction::Send(text) => {
+                let stream_id = context.stream_id;
+                if let Some(request) = self.state.send(
+                    &text,
+                    stream_id.clone(),
+                    context.chat_id,
+                    context.tab_id,
+                    context.split_ids,
+                ) {
+                    return PanelEffect::Start { stream_id, request };
+                }
+            }
+        }
+        PanelEffect::None
+    }
+
+    pub fn on_event(&mut self, event: AssistantEvent) {
+        self.state.on_event(event);
     }
 }

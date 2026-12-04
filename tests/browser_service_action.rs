@@ -1,17 +1,13 @@
-pub use scterra::{assistant, citations, memory, reports, settings};
-#[allow(dead_code)]
-#[path = "../src/assistant/browser_service.rs"]
-mod browser_service;
-
 use axum::{
     Json, Router,
     extract::{Form, State},
     http::{StatusCode, header},
     routing::{get, post},
 };
-use browser_service::{ActionSettings, run_web_search_action};
 use scterra::assistant::{
     ChatMessage, Protocol, Provider, ProviderConfig, ProviderSecret, Role,
+    browser_service::{ActionSettings, run_web_search_action},
+    browser_state::{PanelAction, PanelBridge, PanelEffect, PanelSendContext},
     shared::{AssistantRequest, AssistantUpdate},
     web_search::WebSearch,
 };
@@ -96,11 +92,22 @@ async fn web_action_searches_filters_cites_and_streams_model_reply() {
         ProviderSecret::default(),
     )
     .unwrap();
-    let request = AssistantRequest {
-        messages: vec![ChatMessage::text(Role::User, "synthetic question")],
-        web_search: true,
-        ..Default::default()
+    let mut panel = PanelBridge::default();
+    panel.state.status.ready = true;
+    let context = || PanelSendContext {
+        stream_id: "s1".into(),
+        chat_id: "chat1".into(),
+        tab_id: None,
+        split_ids: &[],
     };
+    let toggle: PanelAction = serde_json::from_str(r#"{"action":"web","value":true}"#).unwrap();
+    assert!(matches!(panel.handle(toggle, context()), PanelEffect::None));
+    let send: PanelAction =
+        serde_json::from_str(r#"{"action":"send","value":"synthetic question"}"#).unwrap();
+    let PanelEffect::Start { request, stream_id } = panel.handle(send, context()) else {
+        panic!("expected start")
+    };
+    assert_eq!(stream_id, "s1");
     let settings = || ActionSettings {
         stream_id: "s1".into(),
         model: "fixture-model".into(),
@@ -117,7 +124,10 @@ async fn web_action_searches_filters_cites_and_streams_model_reply() {
         vec![],
         &[format!("localhost:{port}")],
         settings(),
-        |event| events.push(event),
+        |event| {
+            panel.on_event(event.clone());
+            events.push(event);
+        },
     )
     .await;
     assert_eq!(
@@ -134,6 +144,11 @@ async fn web_action_searches_filters_cites_and_streams_model_reply() {
     assert!(
         matches!(&events.last().unwrap().event, AssistantUpdate::Done { stop_reason: Some(reason) } if reason == "stop")
     );
+    let shown = serde_json::to_value(panel.snapshot(true)).unwrap();
+    assert_eq!(shown["webSearch"], true);
+    assert_eq!(shown["streaming"], false);
+    assert_eq!(shown["turns"][1]["content"], "A synthetic answer.");
+    assert_eq!(shown["turns"][1]["sources"].as_array().unwrap().len(), 2);
     {
         let requests = fixture.model.lock().unwrap();
         let user = requests[0]["messages"].as_array().unwrap().last().unwrap()["content"]
