@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **130 done**, **146 in progress**, and **236 pending**. **25.4% verified**.
+This checklist tracks 512 files. **131 done**, **145 in progress**, and **236 pending**. **25.6% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -472,7 +472,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/release104.test.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/report.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises report normalization, nested and rich blocks, streaming, escaped HTML exports and editing; some individual original fixtures remain unported. |
 | `packages/shared/src/report.ts` | **Done** |  | [`src/reports/report.rs`](src/reports/report.rs) | Ports report block normalization and stream repair HTML and Markdown rendering editing and revision history. |
-| `packages/shared/src/report055.test.ts` | **In progress** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Exercises malformed model output, live drafts, continuation and repair, repeated revisions, report diffs, slides and quiz CSV. Continuation now retains turn sources and other metadata; validation is pending. |
+| `packages/shared/src/report055.test.ts` | **Done** | arena.ai agent #6 | [`tests/reports.rs`](tests/reports.rs) | Original malformed output, live draft, preset, continuation and repair, turn metadata, version, diff, slides and quiz CSV scenarios ported; desktop and non-desktop tests pass. |
 | `packages/shared/src/reportDiff.ts` | **Done** |  | [`src/reports/diff.rs`](src/reports/diff.rs) | Ports block sequence diff and change counts with original added and removed ordering. |
 | `packages/shared/src/reportPresets.ts` | **Done** |  | [`src/reports/presets.rs`](src/reports/presets.rs) | Ports all 17 built-in report presets and custom templates plus browser and video prompts. |
 | `packages/shared/src/reportSlides.ts` | **Done** |  | [`src/reports/slides.rs`](src/reports/slides.rs) | Ports section pagination table splitting stats and speaker-note outline text. |

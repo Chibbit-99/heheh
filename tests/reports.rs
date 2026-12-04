@@ -929,3 +929,106 @@ fn original_nested_report_shapes_and_rich_blocks() {
         ])
     );
 }
+
+#[test]
+fn original_report_alternate_shapes_keep_content_in_reading_order() {
+    let slides = json!({"title":"Study Notes: Limited Public Transport","summary":"Notes.","theme":"notebook","slides":[
+        {"title":"Slide 1: Define the issue","content":[{"type":"callout","text":"Big idea"},{"type":"paragraph","text":"Definition"}]},
+        {"title":"Slide 2: In the chosen location","points":["Bus every 40 minutes","No trains"],"stats":[{"value":"38%","label":"have no stop nearby"}]}
+    ]});
+    let report = split_reply(
+        &format!("Here is your study notes report.\n\n```json\n{slides}\n```"),
+        true,
+    )
+    .report
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Slide 1: Define the issue","level":2},
+            {"type":"callout","text":"Big idea"}, {"type":"paragraph","text":"Definition"},
+            {"type":"heading","text":"Slide 2: In the chosen location","level":2},
+            {"type":"list","items":["Bus every 40 minutes","No trains"],"ordered":false},
+            {"type":"stats","items":[{"value":"38%","label":"have no stop nearby"}]}
+        ])
+    );
+    let keyed = json!({"report":{"title":"T","key_ideas":["One","Two"],"whenItBegan":"It grew.\n- In 1990\n- Again in 2010"}});
+    let report = split_reply(&format!("```json\n{keyed}\n```"), true)
+        .report
+        .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Key ideas","level":2}, {"type":"list","items":["One","Two"],"ordered":false},
+            {"type":"heading","text":"When it began","level":2}, {"type":"paragraph","text":"It grew."},
+            {"type":"list","items":["In 1990","Again in 2010"],"ordered":false}
+        ])
+    );
+    let report = to_report(&json!({"title":"T","concepts":[{"title":"Access","text":"a"},{"title":"Equity","text":"b"}]}).to_string(), false).unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([
+            {"type":"heading","text":"Concepts","level":2}, {"type":"cards","items":[{"title":"Access","text":"a"},{"title":"Equity","text":"b"}]}
+        ])
+    );
+    let report = to_report(
+        r#"{"blocks":[{"type":"html","text":"<b>"},{"type":"section","text":"Intro"}]}"#,
+        false,
+    )
+    .unwrap();
+    assert_eq!(
+        serde_json::to_value(report.blocks).unwrap(),
+        json!([{"type":"heading","text":"Intro","level":2}])
+    );
+}
+
+#[test]
+fn original_report_export_and_multireport_edit_fixtures() {
+    let report = to_report(&json!({"title":"Plan","summary":"Short.","theme":"clean","blocks":[
+        {"type":"heading","level":3,"text":"Steps"}, {"type":"list","ordered":true,"items":["One","Two"]},
+        {"type":"table","headers":["A|B"],"rows":[["line\nbreak"]]}, {"type":"callout","text":"Careful"},
+        {"type":"spacer"}, {"type":"divider"}
+    ]}).to_string(), false).unwrap();
+    assert_eq!(
+        report_markdown(&report),
+        "# Plan\n\nShort.\n\n### Steps\n\n1. One\n2. Two\n\n| A\\|B |\n| --- |\n| line break |\n\n> Careful\n\n---\n"
+    );
+    let report = to_report(&json!({"title":"<script>alert(1)</script>","summary":"A & B","blocks":[{"type":"paragraph","text":"<img src=x onerror=alert(1)>"}]}).to_string(), false).unwrap();
+    let html = report_html(&report, "");
+    assert!(!html.contains("<script>"));
+    assert!(!html.contains("<img"));
+    assert!(html.contains("&lt;img src=x onerror=alert(1)&gt;"));
+    assert!(html.contains("A &amp; B"));
+    assert!(html.contains("default-src 'none'"));
+    let one = to_report(
+        r#"{"title":"One","blocks":[{"type":"paragraph","text":"a"}]}"#,
+        false,
+    )
+    .unwrap();
+    let two = to_report(
+        r#"{"title":"Two","blocks":[{"type":"paragraph","text":"b"}]}"#,
+        false,
+    )
+    .unwrap();
+    let edited = to_report(
+        r#"{"title":"Two","blocks":[{"type":"paragraph","text":"changed"}]}"#,
+        false,
+    )
+    .unwrap();
+    let input = format!(
+        "Intro\n\n{}\n\nMiddle\n\n{}\n\nEnd",
+        fenced(&serde_json::to_string(&one).unwrap()),
+        fenced(&serde_json::to_string(&two).unwrap())
+    );
+    let next = replace_report(&input, &two, &edited).unwrap();
+    let first = split_reply(&next, true);
+    assert_eq!(first.before, "Intro");
+    assert_eq!(first.report, Some(one.clone()));
+    let second = split_reply(&first.after, true);
+    assert_eq!(
+        (second.before.as_str(), second.after.as_str()),
+        ("Middle", "End")
+    );
+    assert_eq!(second.report, Some(edited));
+    assert!(replace_report("No report here", &one, &two).is_none());
+}
