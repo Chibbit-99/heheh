@@ -1,6 +1,6 @@
 //! Direct counterparts of the original storage/library.test.ts repository cases.
-//! Chat cases live in chat_storage.rs; corrupt legacy KV rows remain a separate
-//! migration/persistence gap, not a claimed passing equivalent.
+//! Chat cases live in chat_storage.rs; corrupt legacy KV persistence cases
+//! live in legacy_database.rs and run through the real profile import path.
 use scterra::{library::*, profile::Visit};
 
 #[test]
@@ -248,4 +248,30 @@ fn measured_bookmark_overflow_uses_real_widths_and_keeps_every_item_reachable() 
         "no fixed eight-item cap"
     );
     assert_eq!(visible_bar_items(&[usize::MAX, 20], 400, 4, 30), 0);
+}
+
+#[test]
+fn permission_repository_preserves_exact_keys_but_requests_still_validate_origins() {
+    use scterra::privacy::permissions::{
+        PermissionQueue, PermissionResult, QuietMode, SitePermission,
+    };
+    let mut permissions = scterra::library::Permissions::default();
+    for origin in ["file://", "https://EXAMPLE.test/", "not an origin"] {
+        permissions.set(origin, "camera", true);
+        assert_eq!(permissions.get(origin, "camera"), Some(true));
+        let mut queue = PermissionQueue::default();
+        assert_eq!(
+            queue.request(
+                &permissions,
+                origin,
+                Some(1),
+                vec![SitePermission::Camera],
+                QuietMode::Never,
+                true
+            ),
+            PermissionResult::Deny
+        );
+        permissions.revoke(origin, "camera");
+        assert_eq!(permissions.get(origin, "camera"), None);
+    }
 }

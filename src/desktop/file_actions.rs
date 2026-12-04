@@ -96,6 +96,7 @@ wrap_run_file_dialog_callback! {
             let (Some(window), Some(path)) = (state(self.window), selected_path(paths)) else { return };
             if !path.is_absolute() { return; }
             let extension = path.extension().and_then(|extension| extension.to_str()).unwrap_or("").to_ascii_lowercase();
+            if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SAVE chosen format={extension}"); }
             if !matches!(extension.as_str(), "htm" | "html" | "mht" | "mhtml") { return; }
             let view = window.borrow().tabs.iter()
                 .find(|tab| tab.id == self.tab && tab.saved.url == self.address)
@@ -186,6 +187,9 @@ fn capture_snapshot(browser: Browser, address: String, path: PathBuf) {
         Some(&mut params),
     );
     operation.borrow_mut().message = message;
+    if std::env::var_os("SCB_E2E_FIND").is_some() {
+        eprintln!("SCB_SAVE capture message={message}");
+    }
     if message == 0 {
         finish_snapshot(id);
         return;
@@ -216,6 +220,7 @@ wrap_dev_tools_message_observer! {
             let Some(operation) = self.operation.upgrade() else { return };
             let operation = operation.borrow();
             if operation.message != id { return; }
+            if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SAVE result success={success} bytes={}", data.map_or(0, |data| data.len())); }
             finish_snapshot(operation.browser.identifier());
             if success == 0 || operation.browser.is_valid() == 0
                 || operation.browser.main_frame().is_none_or(|frame| CefString::from(&frame.url()).to_string() != operation.address)
@@ -235,6 +240,7 @@ wrap_dev_tools_message_observer! {
                     output.persist(path)?;
                     Ok(())
                 })();
+                if std::env::var_os("SCB_E2E_FIND").is_some() { eprintln!("SCB_SAVE write success={}", result.is_ok()); }
                 if let Err(error) = result { eprintln!("Could not save web archive: {error}"); }
             });
         }

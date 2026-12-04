@@ -564,6 +564,7 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'P' as i32, false, true, false, Command::Print),
     (b'O' as i32, false, true, false, Command::OpenFile),
     (b'S' as i32, false, true, false, Command::SaveHtml),
+    (b'S' as i32, true, true, false, Command::SaveMhtml),
     (b'U' as i32, false, true, false, Command::ViewSource),
 ];
 

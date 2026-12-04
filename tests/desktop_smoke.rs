@@ -89,6 +89,33 @@ fn read_profile(directory: &Path) -> Option<Data> {
 }
 
 fn browser_command(directory: &Path, address: Option<&str>) -> Command {
+    // The public command-line parser intentionally accepts only web/file URLs.
+    // Browser-owned page fixtures enter through a saved, explicit tab instead
+    // of weakening that production boundary to accommodate these tests.
+    let address = if let Some(address) =
+        address.filter(|address| scterra::navigation::is_internal(address))
+    {
+        let mut data = read_profile(directory).unwrap_or_default();
+        let mut session = data
+            .windows
+            .first()
+            .map(scterra::profile::Session::window_only)
+            .unwrap_or_default();
+        session.tabs.push(scterra::profile::SavedTab {
+            url: address.into(),
+            ..Default::default()
+        });
+        data.windows = vec![session];
+        data.settings.restore_session = true;
+        std::fs::write(
+            directory.join("profile.json"),
+            serde_json::to_vec(&data).unwrap(),
+        )
+        .unwrap();
+        None
+    } else {
+        address
+    };
     let mut command = Command::new(env!("CARGO_BIN_EXE_scterra"));
     command
         .env("SCTERRA_DATA_DIR", directory)
@@ -125,7 +152,10 @@ fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<Stri
     let (send, receive) = mpsc::channel();
     thread::spawn(move || {
         for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
-            if line.starts_with("SCB_FIND ") || line.starts_with("SCB_TAB_TEXT ") {
+            if line.starts_with("SCB_FIND ")
+                || line.starts_with("SCB_TAB_TEXT ")
+                || line.starts_with("SCB_SAVE ")
+            {
                 let _ = send.send(line);
             } else {
                 eprintln!("{line}");
@@ -1203,13 +1233,14 @@ fn native_mhtml_save_contains_the_rendered_page_and_its_subresources() {
         window_with_title("Archive snapshot fixture")
     });
     find_trace(&events, "SCB_FIND loaded");
-    xdotool(&["windowfocus", &window, "key", "ctrl+s"]);
+    xdotool(&["windowfocus", &window, "key", "ctrl+shift+s"]);
     let dialog = wait_for("native Save page chooser", || {
         window_with_title("Save page")
     });
     xdotool(&["windowfocus", &dialog, "key", "ctrl+l"]);
     xdotool(&["type", "--clearmodifiers", output.to_str().unwrap()]);
     xdotool(&["key", "Return", "alt+s"]);
+    find_trace(&events, "SCB_SAVE chosen format=mhtml");
     let archive = wait_for("atomic native MHTML save", || {
         let text = std::fs::read_to_string(&output)
             .ok()?
