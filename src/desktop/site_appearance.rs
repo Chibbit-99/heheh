@@ -151,7 +151,7 @@ pub(super) fn change(window: &BrowserWindow, id: TabId, route: &Url) {
     }
 }
 
-fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
+pub(super) fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
     for window in profile_windows(profile) {
         let views: Vec<_> = window
             .borrow()

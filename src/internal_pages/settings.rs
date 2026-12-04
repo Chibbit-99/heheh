@@ -17,6 +17,9 @@ use crate::{
     navigation::SEARCH_ENGINES,
     profile::Settings,
     settings::{MAX_STARTUP_PAGES, is_web_address},
+    site_font::{SiteFont, site_font_of, with_site_font},
+    site_tweaks::MAX_SITE_CSS,
+    tab_tools::shortcuts::{FIXED_SHORTCUTS, SHORTCUT_GROUPS, SHORTCUTS, combo_label},
     web_ui::{
         Size, Variant, button_class, confirm_button_as, escape, icon, icon_button_class,
         input_class, select_class, switch,
@@ -368,7 +371,16 @@ pub struct SettingsView<'a> {
     pub home_draft: Option<&'a str>,
     /// Why a startup page wasn't added, with what was typed.
     pub startup_problem: Option<(&'a str, &'a str)>,
+    /// Page tweaks: the site whose CSS is being written.
+    pub css_site: Option<&'a str>,
+    /// Page tweaks: what was typed for a site when it isn't one.
+    pub css_draft: Option<&'a str>,
+    /// The keys this build answers to, as the original's combos such as `Ctrl+Shift+T`.
+    pub bound_keys: &'a [String],
 }
+
+/// Page tweaks' error for a site typed that isn't one, as the original's `AddSite`.
+pub const NOT_A_SITE: &str = "Enter a site, like example.com";
 
 const ROW: &str = "flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2 first:rounded-t-[inherit] last:rounded-b-[inherit] [&>*:last-child:not(:first-child)]:shrink-0";
 const LIST: &str =
@@ -562,6 +574,133 @@ fn startup_pages(view: &SettingsView) -> String {
     searchable(&found_by, &out)
 }
 
+const CSS_FIELD: &str = "w-full resize-y rounded-md border border-border bg-field p-2 font-mono text-xs outline-none placeholder:text-text-faint focus-visible:outline-2 focus-visible:outline-focus-ring";
+
+/// The original's `PageTweaks`: parts hidden and the person's own CSS, by site, with its
+/// `CssEditor` open on the site being written for and `AddSite` under them otherwise.
+fn page_tweaks(view: &SettingsView) -> String {
+    let appearance = &view.settings.site_appearance;
+    let sites = appearance.sites();
+    let editing = view.css_site;
+    let mut out = String::new();
+    if sites.is_empty() && editing.is_none() {
+        out.push_str(r#"<div class="px-3 py-2.5 text-xs text-text-faint">Nothing yet. Right-click a page and pick Hide part of this page to remove something you never want to see, like a sticky banner or a sidebar.</div>"#);
+    }
+    for site in &sites {
+        if editing == Some(*site) {
+            out.push_str(&css_editor(site, appearance.css(site)));
+            continue;
+        }
+        let hidden = appearance.hidden_count(site);
+        let css = appearance.css(site);
+        let mut hint = Vec::new();
+        if hidden > 0 {
+            hint.push(format!(
+                "{hidden} hidden {}",
+                if hidden == 1 { "part" } else { "parts" }
+            ));
+        }
+        if !css.is_empty() {
+            hint.push("Own CSS".to_owned());
+        }
+        let ghost = button_class(Variant::Ghost, Size::Md, "");
+        let mut actions = format!(
+            r#"<a href="{}" class="{ghost}">{}</a>"#,
+            escape(&css_editor_url(site)),
+            if css.is_empty() {
+                "Add CSS"
+            } else {
+                "Edit CSS"
+            }
+        );
+        if hidden > 0 {
+            let _ = write!(
+                actions,
+                r#"<button type="button" data-href="{}" class="{ghost}">Show all</button>"#,
+                escape(&change_url(&[("css-show", site)]))
+            );
+        }
+        let _ = write!(
+            out,
+            r#"<div class="flex min-h-12 flex-wrap items-center justify-between gap-x-6 gap-y-2 px-3 py-2"><div class="min-w-0 flex-1 basis-48 [overflow-wrap:anywhere]"><div>{}</div><div class="text-xs text-text-faint">{}</div></div><div class="flex shrink-0 gap-1">{actions}</div></div>"#,
+            escape(site),
+            escape(&hint.join(" · "))
+        );
+    }
+    match editing {
+        Some(site) if !sites.contains(site) => out.push_str(&css_editor(site, "")),
+        Some(_) => {}
+        None => {
+            let draft = view.css_draft.unwrap_or_default();
+            let problem = if view.css_draft.is_some() {
+                format!(r#"<span role="alert" class="text-xs text-danger">{NOT_A_SITE}</span>"#)
+            } else {
+                String::new()
+            };
+            let _ = write!(
+                out,
+                r#"<form action="{CHANGE}" method="get" class="flex items-center gap-2 px-3 py-2"><input name="css-add" required aria-label="Add CSS for a site" placeholder="Add your own CSS for a site, like example.com" value="{draft}" spellcheck="false" autocomplete="off" class="{input}"{invalid}><button type="submit" class="{add}"{disabled}>Add</button>{problem}</form>"#,
+                draft = escape(draft),
+                input = input_class("min-w-0 flex-1"),
+                invalid = if problem.is_empty() {
+                    ""
+                } else {
+                    r#" aria-invalid="true""#
+                },
+                add = button_class(Variant::Secondary, Size::Md, ""),
+                disabled = if draft.trim().is_empty() {
+                    " disabled"
+                } else {
+                    ""
+                },
+            );
+        }
+    }
+    let mut found_by = String::from("hidden parts own css");
+    for site in &sites {
+        found_by.push(' ');
+        found_by.push_str(site);
+    }
+    searchable(&found_by, &out)
+}
+
+/// Where Add CSS and Edit CSS go: this page with the site's editor open.
+pub fn css_editor_url(site: &str) -> String {
+    let mut url = url::Url::parse(PAGE).expect("settings address");
+    url.query_pairs_mut().append_pair("css-site", site);
+    url.set_fragment(Some("appearance"));
+    url.into()
+}
+
+/// The original's `CssEditor`. A font picked for the site is kept in its CSS, out of sight here.
+fn css_editor(site: &str, css: &str) -> String {
+    let shown = with_site_font(css, SiteFont::Default);
+    format!(
+        r#"<form action="{CHANGE}" method="get" class="flex flex-col gap-2 px-3 py-2.5"><div>{site}</div><input type="hidden" name="css-site" value="{site}"><textarea name="css" aria-label="CSS for {site}" rows="6" spellcheck="false" autofocus placeholder=".newsletter-popup {{ display: none !important; }}" maxlength="{MAX_SITE_CSS}" class="{CSS_FIELD}">{css}</textarea><div class="flex gap-2"><button type="submit" class="{save}">Save</button><a href="{cancel}" class="{ghost}">Cancel</a></div></form>"#,
+        site = escape(site),
+        css = escape(&shown),
+        save = button_class(Variant::Primary, Size::Md, ""),
+        cancel = escape(&format!("{PAGE}#appearance")),
+        ghost = button_class(Variant::Ghost, Size::Md, ""),
+    )
+}
+
+/// Page tweaks' Save: the CSS written for a site, keeping the font picked for it.
+pub fn save_site_css(settings: &mut Settings, site: &str, css: &str) -> bool {
+    let font = site_font_of(settings.site_appearance.css(site));
+    let css: String = if css.trim().is_empty() {
+        String::new()
+    } else {
+        css.replace("\r\n", "\n")
+            .chars()
+            .take(MAX_SITE_CSS)
+            .collect()
+    };
+    settings
+        .site_appearance
+        .save_css(site, with_site_font(&css, font))
+}
+
 /// The original's `LinkRow`: another page, with Open.
 fn link_row(around: &str, label: &str, hint: &str, address: &str, keywords: &str) -> String {
     row(
@@ -739,17 +878,20 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
         }
         "appearance" => {
             let around = format!("{title} Page tweaks hide element css style");
+            // Fonts and hiding by selector stay on the Site appearance page until the padlock's
+            // site controls and Hide part of this page are ported.
             settings_section(view, group, "Colours", "", "", "")
                 + &section(
                     "Page tweaks",
-                    "Your own CSS for sites.",
-                    &link_row(
-                        &around,
-                        "Site appearance",
-                        "Restyle a site with CSS of your own.",
-                        "sc://site-appearance/",
-                        "custom stylesheet",
-                    ),
+                    "Parts of sites you've hidden, and your own CSS for them.",
+                    &(page_tweaks(view)
+                        + &link_row(
+                            &around,
+                            "Site appearance",
+                            "A site's font, and hiding parts of it by selector.",
+                            "sc://site-appearance/",
+                            "custom stylesheet font",
+                        )),
                 )
         }
         "tabs" => {
@@ -796,6 +938,7 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
                 ),
             )
         }
+        "keyboard" => keyboard_page(view, title),
         "about" => {
             let around = format!("{title} scTerra");
             section(
@@ -820,6 +963,82 @@ fn group_body(view: &SettingsView, group: (&str, &str)) -> Option<String> {
         }
         _ => return None,
     })
+}
+
+/// The original's `KeyCap`: one key, as a key cap.
+fn key_cap(combo: &str) -> String {
+    format!(
+        r#"<span class="inline-flex h-7 items-center gap-1 rounded-md border border-border bg-bg px-2 font-sans text-xs font-medium text-text shadow-[0_1px_0_var(--sc-border)]"><kbd class="font-sans">{}</kbd></span>"#,
+        escape(&combo_label(combo, false))
+    )
+}
+
+/// The original's `KeyboardPage`: every browser shortcut by group, then the keys that can't
+/// change. Only the keys this build answers to show; choosing your own waits on the shortcut
+/// settings, so there is no Add or Reset yet.
+fn keyboard_page(view: &SettingsView, title: &str) -> String {
+    let keywords = "keyboard shortcuts keys hotkeys";
+    let mut page = String::new();
+    for (index, group) in SHORTCUT_GROUPS.iter().enumerate() {
+        let around = format!("{title} {group} {keywords}");
+        let rows: String = SHORTCUTS
+            .iter()
+            .filter(|shortcut| shortcut.group == *group)
+            .map(|shortcut| {
+                let keys: Vec<&str> = shortcut
+                    .keys
+                    .iter()
+                    .copied()
+                    .filter(|key| view.bound_keys.iter().any(|bound| bound == key))
+                    .collect();
+                let labels = keys
+                    .iter()
+                    .map(|key| combo_label(key, false))
+                    .collect::<Vec<_>>()
+                    .join(" ");
+                let control = if keys.is_empty() {
+                    r#"<span class="text-xs text-text-faint">None</span>"#.to_owned()
+                } else {
+                    format!(
+                        r#"<div class="flex flex-wrap items-center justify-end gap-1.5">{}</div>"#,
+                        keys.iter().map(|key| key_cap(key)).collect::<String>()
+                    )
+                };
+                row(
+                    &around,
+                    shortcut.label,
+                    "",
+                    &format!("shortcut key {labels}"),
+                    None,
+                    &control,
+                )
+            })
+            .collect();
+        let description = if index == 0 {
+            "Choosing your own keys comes with the shortcut settings."
+        } else {
+            ""
+        };
+        page.push_str(&section(group, description, &rows));
+    }
+    let around = format!("{title} Fixed keys keyboard shortcuts");
+    let fixed: String = FIXED_SHORTCUTS
+        .iter()
+        .map(|(label, keys)| {
+            row(
+                &around,
+                label,
+                "",
+                "",
+                None,
+                &format!(
+                    r#"<span class="text-xs text-text-muted">{}</span>"#,
+                    escape(keys)
+                ),
+            )
+        })
+        .collect();
+    page + &section("Fixed keys", "These can’t be changed.", &fixed)
 }
 
 /// The original's `Group`: one page of Settings, titled in search results, with a way back to the
@@ -913,6 +1132,9 @@ mod tests {
             engine: "Chromium 158",
             home_draft: None,
             startup_problem: None,
+            css_site: None,
+            css_draft: None,
+            bound_keys: &[],
         }
     }
 
@@ -996,6 +1218,24 @@ mod tests {
         assert!(html.contains("Google Chrome"));
         assert!(html.contains("scTerra 1.0.4"));
         assert!(html.contains("These settings aren’t in this build of scTerra yet."));
+    }
+
+    #[test]
+    fn keyboard_page_shows_only_the_keys_this_build_answers_to() {
+        let settings = Settings::default();
+        let bound = ["Ctrl+Shift+T".to_owned(), "Alt+Left".to_owned()];
+        let html = render(&SettingsView {
+            bound_keys: &bound,
+            ..view(&settings)
+        });
+        assert!(html.contains(r#"data-settings-group="keyboard""#));
+        assert!(html.contains(r#"<section aria-label="Tabs and windows""#));
+        assert!(html.contains(r#"<kbd class="font-sans">Ctrl Shift T</kbd>"#));
+        assert!(html.contains(r#"<kbd class="font-sans">Alt ←</kbd>"#));
+        // Ctrl [ is the original's too, but this build doesn't answer to it.
+        assert!(!html.contains(r#"<kbd class="font-sans">Ctrl [</kbd>"#));
+        assert!(html.contains("Choosing your own keys comes with the shortcut settings."));
+        assert!(html.contains("Ctrl Alt 1 to 9"));
     }
 
     #[test]
@@ -1106,5 +1346,76 @@ mod tests {
         private.imports = None;
         assert!(!render(&private).contains("Import from another browser"));
         assert!(render(&view(&settings)).contains("Import from another browser"));
+    }
+
+    #[test]
+    fn page_tweaks_list_sites_and_open_the_css_editor() {
+        let mut settings = Settings::default();
+        let empty = render(&view(&settings));
+        assert!(empty.contains("Nothing yet. Right-click a page and pick Hide part of this page"));
+        assert!(empty.contains(r#"aria-label="Add CSS for a site" placeholder="Add your own CSS for a site, like example.com""#));
+
+        assert!(
+            settings
+                .site_appearance
+                .hide_selector("example.com", ".banner")
+        );
+        assert!(save_site_css(
+            &mut settings,
+            "news.example.org",
+            "p { color: red; }\r\n"
+        ));
+        let listed = render(&view(&settings));
+        assert!(!listed.contains("Nothing yet."));
+        assert!(listed.contains(
+            "<div>example.com</div><div class=\"text-xs text-text-faint\">1 hidden part</div>"
+        ));
+        assert!(listed.contains(
+            "<div>news.example.org</div><div class=\"text-xs text-text-faint\">Own CSS</div>"
+        ));
+        assert!(listed.contains(&format!(
+            r#"href="{}" class="#,
+            escape(&css_editor_url("example.com"))
+        )));
+        assert!(listed.contains(">Add CSS</a>") && listed.contains(">Edit CSS</a>"));
+        assert_eq!(listed.matches(">Show all</button>").count(), 1);
+        assert!(listed.contains("css-show=example.com"));
+
+        let mut editing = view(&settings);
+        editing.css_site = Some("news.example.org");
+        let editor = render(&editing);
+        assert!(editor.contains(r#"aria-label="CSS for news.example.org""#));
+        assert!(editor.contains(">p { color: red; }\n</textarea>"));
+        assert!(editor.contains(">Save</button>") && editor.contains(">Cancel</a>"));
+        // While the editor is open there's nothing to add.
+        assert!(!editor.contains(r#"name="css-add""#));
+
+        let mut refused = view(&settings);
+        refused.css_draft = Some("not a site");
+        let refused = render(&refused);
+        assert!(refused.contains(r#"value="not a site""#));
+        assert!(refused.contains(NOT_A_SITE));
+    }
+
+    #[test]
+    fn saving_css_keeps_the_sites_font() {
+        let mut settings = Settings::default();
+        let with_font = with_site_font("a { color: blue; }", SiteFont::Serif);
+        assert!(settings.site_appearance.save_css("example.com", with_font));
+        assert!(save_site_css(
+            &mut settings,
+            "example.com",
+            "b { color: green; }"
+        ));
+        let css = settings.site_appearance.css("example.com");
+        assert_eq!(site_font_of(css), SiteFont::Serif);
+        assert!(css.contains("b { color: green; }"));
+        assert!(!css.contains("a { color: blue; }"));
+        // Emptying it clears the site's own CSS.
+        assert!(save_site_css(&mut settings, "example.com", "  "));
+        assert_eq!(
+            settings.site_appearance.css("example.com"),
+            with_site_font("", SiteFont::Serif)
+        );
     }
 }

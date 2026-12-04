@@ -34,6 +34,10 @@ pub struct Settings {
     pub startup_pages: Vec<String>,
     /// Where Home and Alt Home go; empty for the new tab page.
     pub home_page: String,
+    /// The tab sidebar's width, as the original's `sidebarWidth`, dragged by its edge.
+    pub sidebar_width: i32,
+    /// The open sidebar site's width, as the original's `sidebarSiteWidth`.
+    pub sidebar_site_width: i32,
 }
 
 impl Default for Settings {
@@ -57,6 +61,8 @@ impl Default for Settings {
             open_startup_pages: false,
             startup_pages: Vec::new(),
             home_page: String::new(),
+            sidebar_width: 240,
+            sidebar_site_width: 400,
         }
     }
 }

@@ -35,6 +35,7 @@ use scterra::{
     },
     omnibox::{self, Action, Autofill, OpenTab, Options},
     profile::{Profile, SavedTab, Session},
+    tab_tools::tabs::{SPLIT_STANDARD, clamp_split_ratio},
 };
 use url::Url;
 
@@ -79,6 +80,10 @@ enum Command {
     NextTab(i32),
     NumberTab(usize),
     MoveTab(i32),
+    /// A dragged tab dropped at a place among its workspace's tabs.
+    MoveTabTo(TabId, usize),
+    /// The tab sidebar's edge dragged to a width, and whether it was let go.
+    SidebarWidth(i32, bool),
     Go(String),
     /// The home page, or the new tab page when there is none, as the original's goHome.
     Home,
@@ -120,6 +125,16 @@ enum Command {
     Pin,
     Mute,
     Split,
+    /// Split view's Swap sides.
+    SplitSwap,
+    /// Split view's Show only this tab.
+    SplitKeep(TabId),
+    /// Split view's Open links on the right, on or off.
+    SplitLink,
+    /// The divider dragged to a share of the room, and whether it was let go.
+    SplitRatio(f64, bool),
+    /// A link from the left of a linked split, opened on the right.
+    OpenLinked(TabId, String),
     Menu,
     DevTools,
     Print,
@@ -160,6 +175,13 @@ struct WindowState {
     next_tab: TabId,
     active: TabId,
     split: Option<[TabId; 2]>,
+    /// The left page's share of split view.
+    split_ratio: f64,
+    /// Whether the left page's links open on the right.
+    split_linked: bool,
+    /// The first pages wait for the sites rail's document, so the rail can be clicked by the time
+    /// they show. A delayed task shows them anyway should it never load.
+    tabs_waiting: bool,
     workspace_tabs: BTreeMap<u64, TabId>,
     initial_size: Option<[i32; 2]>,
     system_dark: bool,
@@ -399,6 +421,9 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         next_tab: tabs.len() as TabId + 1,
         active,
         split,
+        split_ratio: SPLIT_STANDARD,
+        split_linked: false,
+        tabs_waiting: false,
         workspace_tabs: BTreeMap::new(),
         tabs,
         closed: VecDeque::new(),
@@ -529,6 +554,38 @@ const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'U' as i32, false, true, false, Command::ViewSource),
 ];
 
+/// [`SHORTCUTS`] as the original's combos, such as `Ctrl+Shift+T`, for Settings' keyboard page.
+fn bound_keys() -> Vec<String> {
+    SHORTCUTS
+        .iter()
+        .filter_map(|(key, shift, ctrl, alt, _)| {
+            let name = match *key {
+                9 => "Tab".to_owned(),
+                33 => "PageUp".to_owned(),
+                34 => "PageDown".to_owned(),
+                36 => "Home".to_owned(),
+                37 => "Left".to_owned(),
+                39 => "Right".to_owned(),
+                46 => "Delete".to_owned(),
+                112..=123 => format!("F{}", key - 111),
+                187 => "=".to_owned(),
+                188 => ",".to_owned(),
+                189 => "-".to_owned(),
+                48..=57 | 65..=90 => char::from(u8::try_from(*key).ok()?).to_string(),
+                _ => return None,
+            };
+            let mut combo = String::new();
+            for (held, modifier) in [(*ctrl, "Ctrl+"), (*alt, "Alt+"), (*shift, "Shift+")] {
+                if held {
+                    combo.push_str(modifier);
+                }
+            }
+            combo.push_str(&name);
+            Some(combo)
+        })
+        .collect()
+}
+
 wrap_window_delegate! {
     struct WindowEvents { id: WindowId }
 
@@ -601,9 +658,16 @@ wrap_window_delegate! {
                 window.set_accelerator(index as i32 + 1, *key, i32::from(*shift), i32::from(*ctrl), i32::from(*alt), 1);
             }
             refresh_theme(&state);
-            show_tabs(&state);
-            refresh_bookmarks(&state);
+            // The sites rail's document is made with its buttons in it, before the page, so it can
+            // be clicked as soon as the window shows.
             sidebar_sites::refresh(&state);
+            if active_chrome(&state).is_some_and(|chrome| chrome.sidebar_sites.has_rail()) {
+                state.borrow_mut().tabs_waiting = true;
+                post_delayed_task(ThreadId::UI, Some(&mut ShowWaitingTabs::new(self.id)), 3_000);
+            } else {
+                show_tabs(&state);
+            }
+            refresh_bookmarks(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
@@ -728,6 +792,25 @@ wrap_task! {
     }
 }
 
+wrap_task! {
+    struct ShowWaitingTabs { id: WindowId }
+    impl Task {
+        fn execute(&self) {
+            if let Some(window) = state(self.id) {
+                show_waiting_tabs(&window);
+            }
+        }
+    }
+}
+
+/// Shows the first pages once the sites rail can be clicked, if they are still waiting for it.
+fn show_waiting_tabs(window: &BrowserWindow) {
+    let waiting = std::mem::take(&mut window.borrow_mut().tabs_waiting);
+    if waiting {
+        show_tabs(window);
+    }
+}
+
 fn enqueue(id: WindowId, action: Command) {
     post_task(ThreadId::UI, Some(&mut Dispatch::new(id, action)));
 }
@@ -742,23 +825,46 @@ fn show_tabs(window: &BrowserWindow) {
     for id in &ids {
         attach(window, *id);
     }
-    let (chrome, views) = {
+    let views = {
         let window = window.borrow();
-        let Some(chrome) = window.chrome.clone() else {
+        if window.chrome.is_none() {
             return;
-        };
-        let views = window
+        }
+        window
             .tabs
             .iter()
             .filter_map(|tab| Some((tab.id, tab.view.clone()?)))
-            .collect::<Vec<_>>();
-        (chrome, views)
+            .collect::<Vec<_>>()
     };
     for (id, view) in views {
         view.set_visible(i32::from(ids.contains(&id)));
     }
-    chrome.root.layout();
+    arrange_pages(window);
     refresh(window, true);
+}
+
+/// Split view's two pages side by side, left then right, or the one page.
+fn arrange_pages(window: &BrowserWindow) {
+    let (chrome, split) = {
+        let mut state = window.borrow_mut();
+        if state.split.is_none() {
+            state.split_linked = false;
+        }
+        let view = |id: TabId| {
+            state
+                .tabs
+                .iter()
+                .find(|tab| tab.id == id)
+                .and_then(|tab| tab.view.clone())
+        };
+        let split = state
+            .split
+            .and_then(|[left, right]| Some(([view(left)?, view(right)?], state.split_ratio)));
+        (state.chrome.clone(), split)
+    };
+    if let Some(chrome) = chrome {
+        chrome.split_pages(split);
+    }
 }
 
 fn attach(window: &BrowserWindow, id: TabId) {
@@ -832,7 +938,7 @@ wrap_browser_view_delegate! {
 }
 
 fn refresh(window: &BrowserWindow, location: bool) {
-    let (id, chrome, native, profile, labels, active, url, workspace, title, loading, private) = {
+    let (chrome, native, profile, labels, active, url, workspace, title, loading, private, split) = {
         let state = window.borrow();
         let Some(chrome) = state.chrome.clone() else {
             return;
@@ -855,7 +961,6 @@ fn refresh(window: &BrowserWindow, location: bool) {
             })
             .collect::<Vec<_>>();
         (
-            state.id,
             chrome,
             state.window.clone(),
             state.profile.clone(),
@@ -866,22 +971,32 @@ fn refresh(window: &BrowserWindow, location: bool) {
             tab.saved.title.clone(),
             tab.loading,
             state.private,
+            state
+                .split
+                .map(|pair| (pair, state.split_ratio, state.split_linked)),
         )
     };
-    let Some((vertical, collapsed, bookmarked, workspaces)) = profile.lock().ok().map(|profile| {
-        (
-            profile.data.settings.vertical_tabs,
-            profile.data.settings.sidebar_collapsed,
-            profile
-                .data
-                .bookmarks
-                .iter()
-                .any(|bookmark| bookmark.url == url),
-            profile.data.workspaces.clone(),
-        )
-    }) else {
+    let Some((vertical, collapsed, bookmarked, workspaces, widths)) =
+        profile.lock().ok().map(|profile| {
+            (
+                profile.data.settings.vertical_tabs,
+                profile.data.settings.sidebar_collapsed,
+                profile
+                    .data
+                    .bookmarks
+                    .iter()
+                    .any(|bookmark| bookmark.url == url),
+                profile.data.workspaces.clone(),
+                (
+                    profile.data.settings.sidebar_width,
+                    profile.data.settings.sidebar_site_width,
+                ),
+            )
+        })
+    else {
         return;
     };
+    chrome.saved_widths(widths.0, widths.1);
     let browser = active.and_then(|view| view.browser());
     let shown = display_address(&url);
     let location = location.then_some(shown.as_ref());
@@ -896,7 +1011,13 @@ fn refresh(window: &BrowserWindow, location: bool) {
         loading,
         bookmarked,
     );
-    chrome.tabs(id, &labels, vertical, collapsed, &workspaces, workspace);
+    chrome.tabs(&labels, vertical, collapsed, &workspaces, workspace);
+    if let Some((pair, ratio, linked)) = split {
+        let card = |id: TabId| labels.iter().find(|label| label.id == id);
+        if let (Some(left), Some(right)) = (card(pair[0]), card(pair[1])) {
+            chrome.split_bar([left, right], ratio, linked);
+        }
+    }
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         chrome.fit_site_panel(native.size().width);
         let name = if private {
@@ -1179,6 +1300,65 @@ fn move_tab(window: &BrowserWindow, step: i32) {
     }
     refresh(window, false);
     persist_sessions();
+}
+
+/// Puts a dragged tab at `index` among its workspace's other tabs, as the original's `tabs.move`,
+/// and keeps pinned tabs first, as its `settlePinned`.
+fn move_tab_to(window: &BrowserWindow, id: TabId, index: usize) {
+    {
+        let mut state = window.borrow_mut();
+        let Some(from) = state.tabs.iter().position(|tab| tab.id == id) else {
+            return;
+        };
+        let tab = state.tabs.remove(from);
+        let others: Vec<usize> = state
+            .tabs
+            .iter()
+            .enumerate()
+            .filter(|(_, other)| other.saved.workspace == tab.saved.workspace)
+            .map(|(place, _)| place)
+            .collect();
+        let at = match others.get(index) {
+            Some(&before) => before,
+            None => others.last().map_or(state.tabs.len(), |&last| last + 1),
+        };
+        state.tabs.insert(at, tab);
+        let (mut pinned, rest): (Vec<Tab>, Vec<Tab>) = std::mem::take(&mut state.tabs)
+            .into_iter()
+            .partition(|tab| tab.saved.pinned);
+        pinned.extend(rest);
+        state.tabs = pinned;
+    }
+    refresh(window, false);
+    persist_sessions();
+}
+
+/// The original's `MIN_SIDEBAR` and `MAX_SIDEBAR`.
+const SIDEBAR_WIDTHS: std::ops::RangeInclusive<i32> = 180..=480;
+
+/// Draws the tab sidebar at the width its edge is dragged to, and saves it once let go, as the
+/// original's `ResizeHandle` with `sidebarWidth`.
+fn resize_sidebar(window: &BrowserWindow, width: i32, done: bool) {
+    let width = width.clamp(*SIDEBAR_WIDTHS.start(), *SIDEBAR_WIDTHS.end());
+    if let Some(chrome) = active_chrome(window) {
+        chrome.resize_sidebar(width);
+        if let Some(native) = window.borrow().window.clone() {
+            chrome.fit_site_panel(native.size().width);
+        }
+    }
+    if !done {
+        return;
+    }
+    let profile = window.borrow().profile.clone();
+    if let Ok(mut profile) = profile.lock() {
+        if profile.data.settings.sidebar_width == width {
+            return;
+        }
+        profile.data.settings.sidebar_width = width;
+        profile.changed();
+        flush(&mut profile);
+    }
+    refresh_profile_chrome(&profile);
 }
 
 fn toggle_pin(window: &BrowserWindow) {
@@ -1731,6 +1911,10 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     let group = pages::parameter(route, "reset-group");
     let startup_add = pages::parameter(route, "startup-add");
     let startup_remove = pages::parameter(route, "startup-remove");
+    // Page tweaks: a site typed to write CSS for, CSS saved for one, or its hidden parts shown.
+    let css_add = pages::parameter(route, "css-add");
+    let css_site = scterra::site_tweaks::typed_site(&pages::parameter(route, "css-site"));
+    let css_show = scterra::site_tweaks::typed_site(&pages::parameter(route, "css-show"));
     // "Use open tabs": the web pages open in this window, in their order.
     let open_tabs = (pages::parameter(route, "startup-open-tabs") == "1").then(|| {
         window
@@ -1746,6 +1930,8 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     };
     let values = &mut locked.data.settings;
     let browsing = format!("{}#browsing", settings::PAGE);
+    let appearance = format!("{}#appearance", settings::PAGE);
+    let tweaked = css_site.clone().or_else(|| css_show.clone());
     // A page not kept goes back with what was typed and why, as the original's warnings.
     let refused = |problem: &str, draft: &str| {
         pages::make_url(settings::PAGE, &[("problem", problem), ("draft", draft)]) + "#browsing"
@@ -1770,6 +1956,26 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
             }
             Err(_) => (false, refused("startup-address", &startup_add)),
         }
+    } else if !css_add.is_empty() {
+        match scterra::site_tweaks::typed_site(&css_add) {
+            Some(site) => (false, settings::css_editor_url(&site)),
+            None => (
+                false,
+                pages::make_url(
+                    settings::PAGE,
+                    &[("problem", "css-site"), ("draft", &css_add)],
+                ) + "#appearance",
+            ),
+        }
+    } else if let Some(site) = css_site.as_deref() {
+        (
+            settings::save_site_css(values, site, &pages::parameter(route, "css")),
+            appearance.clone(),
+        )
+    } else if let Some(site) = css_show.as_deref() {
+        let shown = values.site_appearance.hidden_count(site) > 0;
+        values.site_appearance.show_all(site);
+        (shown, appearance.clone())
     } else if !startup_remove.is_empty() {
         (
             settings::remove_startup_page(values, &startup_remove),
@@ -1791,9 +1997,13 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
         locked.changed();
         flush(&mut locked);
     }
+    let tweaks = locked.data.settings.site_appearance.clone();
     drop(locked);
     if changed {
         refresh_profile_chrome(&profile);
+        if let Some(site) = tweaked {
+            site_appearance::update_tabs(&profile, &site, &tweaks);
+        }
     }
     show_again(window, id, &back);
 }
@@ -1945,6 +2155,8 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::MoveTab(step) => move_tab(&window, step),
+        Command::MoveTabTo(tab, index) => move_tab_to(&window, tab, index),
+        Command::SidebarWidth(width, done) => resize_sidebar(&window, width, done),
         Command::Home => {
             let home = window
                 .borrow()
@@ -2259,6 +2471,42 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Split => split(&window),
+        Command::SplitSwap => {
+            let swapped = {
+                let mut state = window.borrow_mut();
+                state.split = state.split.map(|[left, right]| [right, left]);
+                state.split.is_some()
+            };
+            if swapped {
+                show_tabs(&window);
+                persist_sessions();
+            }
+        }
+        Command::SplitKeep(id) => {
+            let kept = window.borrow().split.is_some_and(|pair| pair.contains(&id));
+            if kept {
+                window.borrow_mut().split = None;
+                activate(&window, id);
+            }
+        }
+        Command::SplitLink => {
+            let changed = {
+                let mut state = window.borrow_mut();
+                state.split_linked = state.split.is_some() && !state.split_linked;
+                state.split.is_some()
+            };
+            if changed {
+                refresh(&window, false);
+            }
+        }
+        Command::SplitRatio(ratio, done) => {
+            window.borrow_mut().split_ratio = clamp_split_ratio(ratio);
+            arrange_pages(&window);
+            if done {
+                refresh(&window, false);
+            }
+        }
+        Command::OpenLinked(id, url) => load_tab(&window, id, &url),
         Command::Menu => show_menu(&window),
         Command::DevTools => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
