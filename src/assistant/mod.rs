@@ -1,4 +1,7 @@
 pub mod anthropic;
+pub mod browser_service;
+pub mod browser_state;
+pub mod browser_store;
 pub mod context;
 pub mod google_translate;
 pub mod openai;
