@@ -674,37 +674,41 @@ async fn concurrent_slot_is_released_when_the_reply_finishes() {
             .boxed()
         }
     }
-    let gate = Arc::new(tokio::sync::Semaphore::new(0));
-    let address = listen(hosted_ai::router(
-        Config {
-            concurrent_per_ip: 1,
-            ..Config::default()
-        },
-        Arc::new(Slow(gate.clone())),
-        |_| {},
-    ))
-    .await;
-    let url = format!("{address}/v1/chat/completions");
-    let client = reqwest::Client::new();
-    let request = json!({"messages":[{"role":"user","content":"hi"}]});
-    let first = client.post(&url).json(&request).send().await.unwrap();
-    assert_eq!(first.status(), 200);
-    assert_eq!(
-        client
-            .post(&url)
-            .json(&request)
-            .send()
-            .await
-            .unwrap()
-            .status(),
-        429
-    );
-    gate.add_permits(1);
-    first.text().await.unwrap();
-    let next = client.post(&url).json(&request).send().await.unwrap();
-    assert_eq!(next.status(), 200);
-    gate.add_permits(1);
-    next.text().await.unwrap();
+    tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        let gate = Arc::new(tokio::sync::Semaphore::new(0));
+        let address = listen(hosted_ai::router(
+            Config {
+                concurrent_per_ip: 1,
+                ..Config::default()
+            },
+            Arc::new(Slow(gate.clone())),
+            |_| {},
+        ))
+        .await;
+        let url = format!("{address}/v1/chat/completions");
+        let client = reqwest::Client::new();
+        let request = json!({"messages":[{"role":"user","content":"hi"}]});
+        let first = client.post(&url).json(&request).send().await.unwrap();
+        assert_eq!(first.status(), 200);
+        assert_eq!(
+            client
+                .post(&url)
+                .json(&request)
+                .send()
+                .await
+                .unwrap()
+                .status(),
+            429
+        );
+        gate.add_permits(1);
+        first.text().await.unwrap();
+        let next = client.post(&url).json(&request).send().await.unwrap();
+        assert_eq!(next.status(), 200);
+        gate.add_permits(1);
+        next.text().await.unwrap();
+    })
+    .await
+    .expect("concurrency test timed out");
 }
 
 #[tokio::test]
@@ -720,6 +724,7 @@ async fn cancelled_tool_heavy_requests_count_towards_the_daily_budget() {
     for tool_heavy_request in [
         json!({"messages":[{"role":"user","content":"hi"}],"tools":[{"type":"function","function":{"name":"read","description":"x".repeat(600),"parameters":{}}}]}),
         json!({"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":null,"tool_calls":[{"id":"call","function":{"name":"read","arguments":json!({"data":"x".repeat(600)}).to_string()}}]},{"role":"tool","tool_call_id":"call","content":"ok"}]}),
+        json!({"messages":[{"role":"user","content":"hi"},{"role":"assistant","content":null,"tool_calls":[{"id":"call","function":{"name":"read","arguments":"x".repeat(600)}}]},{"role":"tool","tool_call_id":"call","content":"ok"}]}),
     ] {
         let address = listen(hosted_ai::router(
             Config {
