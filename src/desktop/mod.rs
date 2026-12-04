@@ -1211,6 +1211,34 @@ fn load_tab(window: &BrowserWindow, id: TabId, url: &str) {
     }
 }
 
+/// [`load_tab`] for a page drawn again after a change. When the tab already shows that page,
+/// loading it would only move to its `#part`, so it is reloaded where it is instead.
+fn show_again(window: &BrowserWindow, id: TabId, url: &str) {
+    let browser = {
+        let state = window.borrow();
+        state
+            .tabs
+            .iter()
+            .find(|tab| tab.id == id)
+            .and_then(|tab| tab.view.clone())
+            .and_then(|view| view.browser())
+    };
+    let showing = browser
+        .as_ref()
+        .and_then(|browser| browser.main_frame())
+        .map(|frame| CefString::from(&frame.url()).to_string());
+    let page = |address: &str| address.split('#').next().unwrap_or_default().to_owned();
+    match (browser, showing) {
+        (Some(browser), Some(showing)) if page(&showing) == page(url) => {
+            if let Some(tab) = window.borrow_mut().tabs.iter_mut().find(|tab| tab.id == id) {
+                tab.allowed_internal = is_internal(&showing).then_some(showing);
+            }
+            browser.reload();
+        }
+        _ => load_tab(window, id, url),
+    }
+}
+
 fn navigate(window: &BrowserWindow, url: &str) {
     if !openable(url) {
         return;
@@ -1765,7 +1793,7 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     if changed {
         refresh_profile_chrome(&profile);
     }
-    load_tab(window, id, &back);
+    show_again(window, id, &back);
 }
 
 fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {

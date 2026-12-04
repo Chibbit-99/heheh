@@ -16,4 +16,9 @@ type example.com
 key Return
 sleep 1.5
 shot settings-startup-added
+click 700 405
+type example.com
+key Return
+sleep 1.5
+shot settings-startup-listed
 quit
