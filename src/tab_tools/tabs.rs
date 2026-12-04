@@ -144,7 +144,7 @@ pub fn split_panes(area: PageRect, ratio: f64) -> [SplitPane; 2] {
 /// Serialized as the original `split:pairs` object. Deserialization also accepts
 /// the sequence emitted by earlier Rust versions, so existing profiles migrate.
 #[derive(Clone, Debug, Default)]
-pub struct SplitRatios(VecDeque<(String, f64)>);
+pub struct SplitRatios(VecDeque<(String, serde_json::Value)>);
 
 impl Serialize for SplitRatios {
     fn serialize<S: serde::Serializer>(&self, serializer: S) -> Result<S::Ok, S::Error> {
@@ -171,8 +171,8 @@ impl<'de> Deserialize<'de> for SplitRatios {
                 self,
                 mut map: M,
             ) -> Result<Self::Value, M::Error> {
-                let mut entries: VecDeque<(String, f64)> = VecDeque::new();
-                while let Some((key, value)) = map.next_entry::<String, f64>()? {
+                let mut entries: VecDeque<(String, serde_json::Value)> = VecDeque::new();
+                while let Some((key, value)) = map.next_entry::<String, serde_json::Value>()? {
                     if let Some((_, old)) =
                         entries.iter_mut().find(|(existing, _)| *existing == key)
                     {
@@ -189,7 +189,7 @@ impl<'de> Deserialize<'de> for SplitRatios {
                 mut seq: A,
             ) -> Result<Self::Value, A::Error> {
                 let mut entries = VecDeque::new();
-                while let Some(entry) = seq.next_element::<(String, f64)>()? {
+                while let Some(entry) = seq.next_element::<(String, serde_json::Value)>()? {
                     entries.push_back(entry);
                 }
                 Ok(SplitRatios(entries))
@@ -204,8 +204,9 @@ impl SplitRatios {
         let find = |key| {
             self.0
                 .iter()
-                .find(|(stored, ratio)| *stored == key && ratio.is_finite())
-                .map(|(_, ratio)| *ratio)
+                .find(|(stored, _)| *stored == key)
+                .and_then(|(_, ratio)| ratio.as_f64())
+                .filter(|ratio| ratio.is_finite())
         };
         find(format!("{left} {right}"))
             .or_else(|| find(format!("{right} {left}")).map(|ratio| 1.0 - ratio))
@@ -220,7 +221,8 @@ impl SplitRatios {
         let swapped = format!("{right} {left}");
         self.0
             .retain(|(stored, _)| *stored != key && *stored != swapped);
-        self.0.push_back((key, clamp_split_ratio(ratio)));
+        self.0
+            .push_back((key, serde_json::Value::from(clamp_split_ratio(ratio))));
         while self.0.len() > SPLIT_PAIRS_KEPT {
             self.0.pop_front();
         }

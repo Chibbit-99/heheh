@@ -120,7 +120,14 @@ fn split_ratios_accept_original_objects_and_migrate_legacy_sequences() {
         serde_json::to_string(&legacy).unwrap(),
         r#"{"a b":0.1,"c d":0.9}"#
     );
-    assert!(serde_json::from_str::<SplitRatios>(r#"{"a b":"bad"}"#).is_err());
+    let mut malformed: SplitRatios =
+        serde_json::from_str(r#"{"a b":"bad","b a":0.3,"untouched pair":null}"#).unwrap();
+    assert!((malformed.get("a", "b").unwrap() - 0.7).abs() < 1e-12);
+    malformed.insert("c", "d", 0.4);
+    assert_eq!(
+        serde_json::to_string(&malformed).unwrap(),
+        r#"{"a b":"bad","b a":0.3,"untouched pair":null,"c d":0.4}"#
+    );
 }
 
 #[test]
