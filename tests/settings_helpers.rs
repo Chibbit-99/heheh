@@ -176,3 +176,32 @@ fn keyword_settings_use_original_text_rules_and_case_insensitive_uniqueness() {
         );
     }
 }
+
+#[test]
+fn nested_browser_settings_use_the_shared_validators() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({
+        "sidebarSites":[{"url":"https://example.com/", "title":"Mail", "extra":true}],
+        "downloadRules":[{"kind":"type", "match":"pdf", "folder":"Documents", "extra":true}],
+        "hiddenElements":{"example.com":[".advert", "#banner"]},
+        "siteCss":{"example.com":"body { color: red; }"},
+        "readerStyle":{"font":"serif", "size":"large", "width":"wide", "theme":"sepia"},
+        "translateTo":"Japanese"
+    });
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    let invalid = json!({
+        "sidebarSites":[{"url":"file:///etc/passwd", "title":"Local"}],
+        "downloadRules":[{"kind":"unknown", "match":"pdf", "folder":"Documents"}],
+        "hiddenElements":{"example.com":["div; color:red"]},
+        "siteCss":{"not a host":"body{}"},
+        "readerStyle":{"font":"serif", "size":"large", "width":"wide", "theme":"sepia", "other":true},
+        "translateTo":"japanese"
+    });
+    assert_eq!(sanitize_ported_settings_patch(&invalid), json!({}));
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({"readerStyle":{"font":"serif"}})),
+        json!({})
+    );
+}

@@ -154,10 +154,13 @@ fn valid_keyword_settings(value: &serde_json::Value) -> bool {
 /// Nested fields are accepted or rejected as a whole, never partially applied.
 pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::Value {
     use crate::{
+        download_rules::is_download_rules,
+        page_tools::reader::ReaderStyle,
         privacy::site_content::{
             SiteContentRules, SiteDark, valid_site_choices, valid_site_content,
         },
-        site_tweaks::is_site_host,
+        sidebar_sites::is_sidebar_sites,
+        site_tweaks::{is_hidden_elements, is_site_css, is_site_host},
         tab_tools::{
             schedule::{MAX_ROUTINES, is_routine_input},
             shortcuts::{ShortcutOverrides, valid_overrides},
@@ -288,6 +291,11 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
             "notificationQuiet" => one_of(value, &["never", "focus", "always"]),
             "trackingProtection" => one_of(value, &["off", "standard", "strict"]),
             "quietNotificationRequests" => one_of(value, &["auto", "always", "never"]),
+            "translateTo" => value.as_str().is_some_and(|language| {
+                crate::assistant::shared::TRANSLATE_LANGUAGES
+                    .iter()
+                    .any(|(name, _)| *name == language)
+            }),
             "translateEngine" => one_of(value, &["google", "ai"]),
             "extensionDisplay" => one_of(value, &["panel", "window"]),
             "extensionSidePanels" => one_of(value, &["beside", "popover"]),
@@ -370,6 +378,13 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
             "routines" => value.as_array().is_some_and(|items| {
                 items.len() <= MAX_ROUTINES && items.iter().all(is_routine_input)
             }),
+            "sidebarSites" => is_sidebar_sites(value),
+            "downloadRules" => is_download_rules(value),
+            "hiddenElements" => is_hidden_elements(value),
+            "siteCss" => is_site_css(value),
+            "readerStyle" => {
+                value.is_object() && serde_json::from_value::<ReaderStyle>(value.clone()).is_ok()
+            }
             "siteAutoplay" => sanitize_site_autoplay(value).is_some(),
             "siteContent" => {
                 value.is_object()
