@@ -677,7 +677,8 @@ fn handle_route(window: &BrowserWindow, session: u64, route: &Url) {
         }
         "site/forget" => {
             let url = active_saved(window).url;
-            let mode = ForgetRule::parse(&pages::parameter(route, "mode")).unwrap_or(ForgetRule::Keep);
+            let mode =
+                ForgetRule::parse(&pages::parameter(route, "mode")).unwrap_or(ForgetRule::Keep);
             if let Some(site) = site_of(&url) {
                 let profile = window.borrow().profile.clone();
                 if let Ok(mut profile) = profile.lock() {
@@ -780,7 +781,12 @@ fn handle_route(window: &BrowserWindow, session: u64, route: &Url) {
                 let origin = parsed.origin().ascii_serialization();
                 let profile = window.borrow().profile.clone();
                 if let Ok(mut profile) = profile.lock() {
-                    let had = profile.data.library.permissions.get(&origin, &perm).is_some();
+                    let had = profile
+                        .data
+                        .library
+                        .permissions
+                        .get(&origin, &perm)
+                        .is_some();
                     profile.data.library.permissions.revoke(&origin, &perm);
                     if had {
                         profile.changed();
@@ -872,10 +878,13 @@ pub(super) fn paint_current(window: &BrowserWindow) {
         else {
             return;
         };
-        let bounds = state
-            .window
-            .as_ref()
-            .map_or(Size { width: 1200, height: 800 }, |w| w.size());
+        let bounds = state.window.as_ref().map_or(
+            Size {
+                width: 1200,
+                height: 800,
+            },
+            |w| w.size(),
+        );
         let flags = state
             .profile
             .lock()
@@ -963,7 +972,11 @@ pub(super) fn paint_current(window: &BrowserWindow) {
 fn host_label(url: &str) -> String {
     Url::parse(url)
         .ok()
-        .and_then(|parsed| parsed.host_str().map(|h| h.strip_prefix("www.").unwrap_or(h).to_owned()))
+        .and_then(|parsed| {
+            parsed
+                .host_str()
+                .map(|h| h.strip_prefix("www.").unwrap_or(h).to_owned())
+        })
         .unwrap_or_default()
 }
 
@@ -1072,7 +1085,11 @@ fn render_tab_search_html(window: &BrowserWindow, bounds: &Size, dark: bool) -> 
     }
 
     if let Some(empty) = view.empty_message {
-        let _ = write!(rows, r#"<div class="ts-empty">{}</div>"#, pages::escape(empty));
+        let _ = write!(
+            rows,
+            r#"<div class="ts-empty">{}</div>"#,
+            pages::escape(empty)
+        );
     }
 
     let query = pages::escape(&data.query);
@@ -1119,7 +1136,9 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
             state.profile.clone(),
         )
     };
-    let zoom_percent = (1.2_f64.powf(saved.zoom) * 100.0).round().clamp(25.0, 500.0) as u16;
+    let zoom_percent = (1.2_f64.powf(saved.zoom) * 100.0)
+        .round()
+        .clamp(25.0, 500.0) as u16;
     let site = site_of(&saved.url).unwrap_or_default();
     let authority = site_authority(&saved.url).unwrap_or_default();
     let origin = Url::parse(&saved.url)
@@ -1135,7 +1154,8 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
         let privacy = &profile.data.settings.privacy;
         let tracking = (privacy.tracking_protection != Protection::Off)
             .then(|| !privacy.off_hosts.contains(&authority));
-        let ai_enabled = !read_string_set(&profile.data.library.values, AI_BLOCKED_KEY).contains(&site);
+        let ai_enabled =
+            !read_string_set(&profile.data.library.values, AI_BLOCKED_KEY).contains(&site);
         let forget_mode = forget_rule_for_site(&profile.data.library.values, &saved.url);
         let site_workspace = read_string_map(&profile.data.library.values, SITE_WORKSPACES_KEY)
             .get(&site)
@@ -1157,7 +1177,12 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
                 SiteContentRowInput {
                     id: content_block_id(*kind).into(),
                     label: (*label).into(),
-                    hint: if blocked { *blocked_hint } else { *allowed_hint }.into(),
+                    hint: if blocked {
+                        *blocked_hint
+                    } else {
+                        *allowed_hint
+                    }
+                    .into(),
                     blocked,
                     locked: false,
                 }
@@ -1391,10 +1416,7 @@ fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) 
     ))
 }
 
-fn read_string_set(
-    values: &BTreeMap<String, serde_json::Value>,
-    key: &str,
-) -> BTreeSet<String> {
+fn read_string_set(values: &BTreeMap<String, serde_json::Value>, key: &str) -> BTreeSet<String> {
     values
         .get(key)
         .and_then(|v| v.as_array())
@@ -1414,12 +1436,7 @@ fn write_string_set(
     } else {
         values.insert(
             key.to_owned(),
-            serde_json::Value::Array(
-                set.iter()
-                    .cloned()
-                    .map(serde_json::Value::String)
-                    .collect(),
-            ),
+            serde_json::Value::Array(set.iter().cloned().map(serde_json::Value::String).collect()),
         );
     }
 }

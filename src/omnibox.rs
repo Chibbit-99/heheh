@@ -169,7 +169,10 @@ impl AutofillController {
 
     pub fn display_value<'a>(&'a self, draft: Option<&'a str>) -> Option<&'a str> {
         if draft.is_some() {
-            self.autofill.as_ref().map(|fill| fill.text.as_str()).or(draft)
+            self.autofill
+                .as_ref()
+                .map(|fill| fill.text.as_str())
+                .or(draft)
         } else {
             None
         }

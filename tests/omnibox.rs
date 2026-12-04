@@ -356,7 +356,12 @@ fn suggestion_list_view_matches_icons_query_highlights_and_keyboard_hints() {
     assert_eq!(SUGGESTION_ROW_HEIGHT, 36);
     assert_eq!(
         HIGHLIGHTED_KINDS,
-        [Kind::Tab, Kind::Bookmark, Kind::History, Kind::SearchSuggestion]
+        [
+            Kind::Tab,
+            Kind::Bookmark,
+            Kind::History,
+            Kind::SearchSuggestion
+        ]
     );
 
     let tabs = [OpenTab {
@@ -405,7 +410,11 @@ fn suggestion_list_view_matches_icons_query_highlights_and_keyboard_hints() {
     assert_eq!(view.rows[0].icon, SuggestionIcon::BuiltIn("search"));
 
     // Keyword row shows "Tab" hint.
-    let keyword_row = view.rows.iter().find(|row| row.kind == Kind::Keyword).unwrap();
+    let keyword_row = view
+        .rows
+        .iter()
+        .find(|row| row.kind == Kind::Keyword)
+        .unwrap();
     assert_eq!(keyword_row.hint, Some("Tab"));
     assert_eq!(keyword_row.icon, SuggestionIcon::BuiltIn("text-search"));
 

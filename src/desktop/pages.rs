@@ -665,7 +665,9 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     if data.settings.theme == Theme::Dark {
         html_attrs.push_str(" data-theme=\"dark\"");
     }
-    for attr in scterra::fun_flags::root_flag_attributes(data.settings.flags.iter().map(String::as_str)) {
+    for attr in
+        scterra::fun_flags::root_flag_attributes(data.settings.flags.iter().map(String::as_str))
+    {
         let _ = write!(html_attrs, " {}=\"\"", escape(&attr));
     }
     (

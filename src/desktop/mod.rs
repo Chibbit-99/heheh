@@ -1871,10 +1871,9 @@ fn dispatch(id: WindowId, command: Command) {
             refresh(&window, false);
         }
         Command::SaveWorkspace(existing_id, name, from, to) => {
-            let (focus, schedule) = active_chrome(&window)
-                .map_or((false, None), |chrome| {
-                    chrome.build_workspace_submission(&name, &from, &to)
-                });
+            let (focus, schedule) = active_chrome(&window).map_or((false, None), |chrome| {
+                chrome.build_workspace_submission(&name, &from, &to)
+            });
             let profile = window.borrow().profile.clone();
             if let Some(ws_id) = existing_id {
                 let updated = profile.lock().is_ok_and(|mut profile| {
@@ -2088,10 +2087,7 @@ fn dispatch(id: WindowId, command: Command) {
         Command::AcceptAutofill => {
             let current = active_chrome(&window)
                 .map(|chrome| CefString::from(&chrome.address.text()).to_string());
-            let accepted = window
-                .borrow_mut()
-                .autofill
-                .accept(current.as_deref());
+            let accepted = window.borrow_mut().autofill.accept(current.as_deref());
             if let Some(text) = accepted {
                 dispatch(id, Command::FillAddress(text));
             }
@@ -2126,9 +2122,7 @@ fn dispatch(id: WindowId, command: Command) {
                 .profile
                 .lock()
                 .is_ok_and(|p| p.data.settings.flags.iter().any(|f| f == "clicky-keys"));
-            if enabled
-                && let Some(chrome) = active_chrome(&window)
-            {
+            if enabled && let Some(chrome) = active_chrome(&window) {
                 chrome.run_sidebar_script(scterra::fun_flags::clack_script());
             }
         }

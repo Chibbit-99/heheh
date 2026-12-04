@@ -598,7 +598,10 @@ fn shared_library_types_labels_internal_pages_and_bookmark_helpers_match_referen
         })
     );
 
-    let names: Vec<&str> = INTERNAL_PAGES.into_iter().map(InternalPage::as_str).collect();
+    let names: Vec<&str> = INTERNAL_PAGES
+        .into_iter()
+        .map(InternalPage::as_str)
+        .collect();
     assert_eq!(
         names,
         [

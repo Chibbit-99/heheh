@@ -468,16 +468,21 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     xdotool(&["type", "--delay", "20", "Learning"]);
     xdotool(&["key", "--delay", "120", "Tab", "space"]);
     thread::sleep(Duration::from_millis(120));
-    xdotool(&["key", "--delay", "120", "Tab", "Tab", "Tab", "Tab", "Return"]);
-    wait_for("workspace renamed with its original ID and Focus Mode", || {
-        read_profile(profile.path())?
-            .workspaces
-            .iter()
-            .any(|workspace| {
-                workspace.id == study && workspace.name == "Learning" && workspace.focus
-            })
-            .then_some(())
-    });
+    xdotool(&[
+        "key", "--delay", "120", "Tab", "Tab", "Tab", "Tab", "Return",
+    ]);
+    wait_for(
+        "workspace renamed with its original ID and Focus Mode",
+        || {
+            read_profile(profile.path())?
+                .workspaces
+                .iter()
+                .any(|workspace| {
+                    workspace.id == study && workspace.name == "Learning" && workspace.focus
+                })
+                .then_some(())
+        },
+    );
 
     xdotool(&["key", "ctrl+n"]);
     let other_window = wait_for("second regular window", || window_with_title("^New tab"));

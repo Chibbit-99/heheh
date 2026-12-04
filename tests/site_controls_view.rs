@@ -78,7 +78,10 @@ fn formats_certificates_tracking_content_summary_permissions_and_cookies() {
     let view = site_controls_view(&input, false);
     assert_eq!(view.dialog_label, "Controls for example.com");
     assert_eq!(view.width, SITE_POPUP_WIDTH);
-    assert_eq!(view.connection_text, "Secure · Let's Encrypt, until 3 Feb 2027");
+    assert_eq!(
+        view.connection_text,
+        "Secure · Let's Encrypt, until 3 Feb 2027"
+    );
     assert!(
         view.connection_tooltip
             .as_deref()
@@ -130,7 +133,10 @@ fn formats_certificates_tracking_content_summary_permissions_and_cookies() {
     insecure.cookies = Some(4);
     let insecure_view = site_controls_view(&insecure, false);
     assert_eq!(insecure_view.connection_text, "Not secure");
-    assert_eq!(insecure_view.tracking_caption, "Off everywhere, in Settings");
+    assert_eq!(
+        insecure_view.tracking_caption,
+        "Off everywhere, in Settings"
+    );
     assert_eq!(insecure_view.tracking_switch_checked, None);
     assert!(insecure_view.workspace_select.is_none());
     assert_eq!(insecure_view.forget_now_badge.as_deref(), Some("4 cookies"));

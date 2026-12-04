@@ -20,7 +20,11 @@ pub fn split_find_words(query: &str) -> Vec<&str> {
 /// Builds a self-contained CSS Custom Highlight API script matching
 /// `markFound.ts` and `AssistantPage.tsx`'s `?find=` URL cleanup.
 pub fn mark_found_script(item_selector: &str, words: &[&str]) -> Option<String> {
-    let clean_words: Vec<&str> = words.iter().copied().filter(|word| !word.is_empty()).collect();
+    let clean_words: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|word| !word.is_empty())
+        .collect();
     if item_selector.trim().is_empty() || clean_words.is_empty() {
         return None;
     }

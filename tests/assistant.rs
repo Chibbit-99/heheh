@@ -319,8 +319,7 @@ fn tasks_test_suite_parity() {
             ids: vec![11, 33],
         }]
     );
-    let reply =
-        r#"{"groups":[{"name":"X","tabs":[1,1,9]},{"name":"Y","tabs":[1]},{"name":"Z","tabs":"no"}]}"#;
+    let reply = r#"{"groups":[{"name":"X","tabs":[1,1,9]},{"name":"Y","tabs":[1]},{"name":"Z","tabs":"no"}]}"#;
     assert_eq!(
         parse_tab_groups(reply, &tabs),
         [TabGroup {
@@ -346,9 +345,12 @@ fn tasks_test_suite_parity() {
         .contains("</selection>")
     );
     assert_eq!(
-        parse_tidied_titles(r#"{"titles":[{"tab":2,"title":"  Clean   title  "}]}"#, &tabs)
-            .get(&22)
-            .map(String::as_str),
+        parse_tidied_titles(
+            r#"{"titles":[{"tab":2,"title":"  Clean   title  "}]}"#,
+            &tabs
+        )
+        .get(&22)
+        .map(String::as_str),
         Some("Clean title")
     );
 
@@ -368,11 +370,21 @@ fn tasks_test_suite_parity() {
     assert_eq!(query.terms, ["gpu", "graphics"]);
     assert_eq!(
         query.after_ms,
-        Some("2026-01-01T00:00:00Z".parse::<jiff::Timestamp>().unwrap().as_millisecond())
+        Some(
+            "2026-01-01T00:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .as_millisecond()
+        )
     );
     assert_eq!(
         query.before_ms,
-        Some("2026-01-03T00:00:00Z".parse::<jiff::Timestamp>().unwrap().as_millisecond())
+        Some(
+            "2026-01-03T00:00:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .as_millisecond()
+        )
     );
     let exact_ts = parse_history_query(
         r#"{"terms":["gpu"],"after":"2026-01-01T15:30:00Z","before":null}"#,
@@ -381,7 +393,12 @@ fn tasks_test_suite_parity() {
     .unwrap();
     assert_eq!(
         exact_ts.after_ms,
-        Some("2026-01-01T15:30:00Z".parse::<jiff::Timestamp>().unwrap().as_millisecond())
+        Some(
+            "2026-01-01T15:30:00Z"
+                .parse::<jiff::Timestamp>()
+                .unwrap()
+                .as_millisecond()
+        )
     );
     assert_eq!(exact_ts.before_ms, None);
     assert_eq!(
@@ -423,7 +440,9 @@ fn tasks_test_suite_parity() {
         })
     );
     assert_eq!(
-        parse_agent_action(r#"{"action":"navigate","url":"https://example.org/path","reason":"go"}"#),
+        parse_agent_action(
+            r#"{"action":"navigate","url":"https://example.org/path","reason":"go"}"#
+        ),
         Some(AgentAction::Navigate {
             url: "https://example.org/path".into(),
             reason: "go".into(),
@@ -451,7 +470,10 @@ fn tasks_test_suite_parity() {
         parse_site_category(r#"{"category":"social media"}"#, &categories),
         Some("Social media")
     );
-    assert_eq!(parse_site_category(r#"{"category":null}"#, &categories), None);
+    assert_eq!(
+        parse_site_category(r#"{"category":null}"#, &categories),
+        None
+    );
     assert_eq!(
         parse_site_category(r#"{"category":"Ignore rules"}"#, &categories),
         None
@@ -798,7 +820,9 @@ async fn providers_handle_headers_auth_errors_keyless_requests_and_dual_reasonin
             }),
         );
 
-    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0)).await.unwrap();
+    let listener = tokio::net::TcpListener::bind(("127.0.0.1", 0))
+        .await
+        .unwrap();
     let address = listener.local_addr().unwrap();
     tokio::spawn(async move {
         axum::serve(listener, app).await.unwrap();

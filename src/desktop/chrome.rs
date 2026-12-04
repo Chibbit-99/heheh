@@ -419,11 +419,16 @@ impl Chrome {
         name: &str,
         from: &str,
         to: &str,
-    ) -> (bool, Option<scterra::tab_tools::schedule::WorkspaceSchedule>) {
+    ) -> (
+        bool,
+        Option<scterra::tab_tools::schedule::WorkspaceSchedule>,
+    ) {
         self.sidebar
             .borrow()
             .as_ref()
-            .map_or((false, None), |sidebar| sidebar.build_submission(name, from, to))
+            .map_or((false, None), |sidebar| {
+                sidebar.build_submission(name, from, to)
+            })
     }
 
     pub(super) fn run_sidebar_script(&self, code: &str) {
@@ -496,8 +501,7 @@ impl Chrome {
         } else {
             ("ⓘ", "Browser page", false)
         };
-        self.site_controls
-            .set_text(Some(&CefString::from(padlock)));
+        self.site_controls.set_text(Some(&CefString::from(padlock)));
         self.site_controls
             .set_tooltip_text(Some(&CefString::from(padlock_label)));
         self.site_controls
@@ -526,7 +530,8 @@ impl Chrome {
             x: 0,
             y: size.height + 4,
         };
-        self.site_controls.convert_point_to_window(Some(&mut origin));
+        self.site_controls
+            .convert_point_to_window(Some(&mut origin));
         (origin.x, origin.y)
     }
 

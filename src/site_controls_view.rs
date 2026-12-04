@@ -217,8 +217,8 @@ pub fn site_controls_view(input: &SiteControlsInput, qr_copied: bool) -> SiteCon
     let blocked_hosts_count = input
         .blocked_open
         .then_some(input.blocked_hosts.len() as i32);
-    let content_dims = (!input.content.is_empty())
-        .then_some((input.content.len() as i32, input.content_open));
+    let content_dims =
+        (!input.content.is_empty()).then_some((input.content.len() as i32, input.content_open));
     let height = site_controls_height(
         input.permissions.len() as i32,
         blocked_hosts_count,
@@ -279,26 +279,23 @@ pub fn site_controls_view(input: &SiteControlsInput, qr_copied: bool) -> SiteCon
         } else {
             "Whichever workspace you’re in"
         };
-        (
-            input.workspace.clone(),
-            hint,
-            input.workspaces.clone(),
-        )
+        (input.workspace.clone(), hint, input.workspaces.clone())
     });
 
     let notable_blocked = |row: &SiteContentRowInput| {
         row.blocked && !row.locked && row.id != "autoplay" && row.id != "dark"
     };
-    let content_summary = (!input.content_open).then(|| {
-        let words: Vec<String> = input
-            .content
-            .iter()
-            .filter(|row| notable_blocked(row))
-            .map(|row| site_block_word(&row.label))
-            .collect();
-        (!words.is_empty()).then(|| format!("{} blocked", words.join(", ")))
-    })
-    .flatten();
+    let content_summary = (!input.content_open)
+        .then(|| {
+            let words: Vec<String> = input
+                .content
+                .iter()
+                .filter(|row| notable_blocked(row))
+                .map(|row| site_block_word(&row.label))
+                .collect();
+            (!words.is_empty()).then(|| format!("{} blocked", words.join(", ")))
+        })
+        .flatten();
 
     let content_rows = if input.content_open {
         input

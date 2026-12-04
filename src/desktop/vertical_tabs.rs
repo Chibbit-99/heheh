@@ -74,11 +74,7 @@ impl SidebarView {
         })
     }
 
-    pub(super) fn set_editor(
-        &self,
-        target: Option<WorkspaceEditor>,
-        workspaces: &[Workspace],
-    ) {
+    pub(super) fn set_editor(&self, target: Option<WorkspaceEditor>, workspaces: &[Workspace]) {
         self.editing.set(target);
         self.invalid_workspace_name.set(false);
         let next = target.and_then(|editor| match editor {

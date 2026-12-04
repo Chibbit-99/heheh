@@ -1,6 +1,6 @@
 use scterra::tab_search_view::{
-    PALETTE_HEIGHT, PALETTE_WIDTH, SoundBadge, TabSearchAction, TabSearchItem,
-    format_match_count, step_selection, tab_search_view,
+    PALETTE_HEIGHT, PALETTE_WIDTH, SoundBadge, TabSearchAction, TabSearchItem, format_match_count,
+    step_selection, tab_search_view,
 };
 use scterra::tab_tools::tabs::{PutAwayKind, PutAwayTab, TabSearchRow, TabTextMatch};
 

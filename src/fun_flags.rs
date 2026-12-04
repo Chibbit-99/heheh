@@ -134,7 +134,11 @@ html[data-flag-typewriter] {
 /// Builds a self-contained DOM + CSS custom-property updater matching
 /// `applyFunFlags(flags)` in `funFlags.ts`.
 pub fn apply_fun_flags_script(flags: &[&str]) -> String {
-    let clean: Vec<&str> = flags.iter().copied().filter(|id| valid_flag_id(id)).collect();
+    let clean: Vec<&str> = flags
+        .iter()
+        .copied()
+        .filter(|id| valid_flag_id(id))
+        .collect();
     let serialized = serde_json::to_string(&clean).unwrap_or_else(|_| "[]".into());
     format!(
         r#"(() => {{

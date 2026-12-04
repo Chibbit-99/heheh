@@ -163,6 +163,8 @@ fn does_not_rewrite_markup_or_unicode() {
             TokenKind::Attr,
         ]
         .map(TokenKind::as_str),
-        ["plain", "comment", "string", "number", "keyword", "tag", "attr"]
+        [
+            "plain", "comment", "string", "number", "keyword", "tag", "attr"
+        ]
     );
 }
