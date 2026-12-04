@@ -473,6 +473,14 @@ impl Chrome {
             })));
     }
 
+    pub(super) fn find_feedback(&self) -> (bool, String, bool) {
+        (
+            self.find_bar.is_visible() != 0,
+            CefString::from(&self.find_count.text()).to_string(),
+            self.next_match.is_enabled() != 0,
+        )
+    }
+
     pub fn find_result(&self, counts: Option<(i32, i32)>) {
         let message = match counts {
             Some((_, 0)) => "No matches".into(),

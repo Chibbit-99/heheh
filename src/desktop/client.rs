@@ -285,6 +285,7 @@ wrap_load_handler! {
             if frame.is_main() == 0 || status == 0 {
                 return;
             }
+            super::find_actions::loaded(&window, self.tab);
             let url = CefString::from(&frame.url()).to_string();
             if !is_web(&url) {
                 return;
@@ -339,10 +340,8 @@ wrap_find_handler! {
         fn on_find_result(&self, _browser: Option<&mut Browser>, _identifier: i32, count: i32, _rect: Option<&Rect>, ordinal: i32, finished: i32) {
             if finished != 0
                 && let Some(window) = state(self.window)
-                && active_id(&window) == self.tab
-                && let Some(chrome) = active_chrome(&window)
             {
-                chrome.find_result(Some((ordinal.max(0), count.max(0))));
+                super::find_actions::result(&window, self.tab, ordinal, count);
             }
         }
     }

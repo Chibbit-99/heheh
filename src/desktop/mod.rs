@@ -5,6 +5,7 @@ mod clear_data;
 mod client;
 mod downloads;
 mod file_actions;
+mod find_actions;
 mod pages;
 mod print_dialog;
 mod qr_actions;
@@ -104,6 +105,8 @@ enum Command {
     Quit,
     Fullscreen,
     StartFind,
+    FindInTab(TabId, String),
+    TabTextResult(find_actions::TextReply),
     FindMatchCase,
     Find(String),
     FindNext(bool),
@@ -162,8 +165,8 @@ struct WindowState {
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
     autofill: Option<Autofill>,
-    find_query: String,
-    find_match_case: bool,
+    find_bar: scterra::page_tools::find::FindBar,
+    text_search: find_actions::TextSearch,
     print_dialog: Option<print_dialog::Dialog>,
 }
 
@@ -405,8 +408,8 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         suggestions: Vec::new(),
         selection: None,
         autofill: None,
-        find_query: String::new(),
-        find_match_case: false,
+        find_bar: Default::default(),
+        text_search: Default::default(),
         print_dialog: None,
     }));
     APP.with(|app| {
@@ -730,6 +733,7 @@ fn enqueue(id: WindowId, action: Command) {
 }
 
 fn show_tabs(window: &BrowserWindow) {
+    let pending_find = find_actions::tab_changed(window);
     let ids = {
         let window = window.borrow();
         window
@@ -756,6 +760,9 @@ fn show_tabs(window: &BrowserWindow) {
     }
     chrome.root.layout();
     refresh(window, true);
+    if pending_find {
+        find_actions::show(window, true);
+    }
 }
 
 fn attach(window: &BrowserWindow, id: TabId) {
@@ -1028,14 +1035,6 @@ fn focus_page(window: &BrowserWindow) {
 }
 
 fn activate(window: &BrowserWindow, id: TabId) {
-    if active_id(window) != id {
-        if let Some(host) = browser(window).and_then(|browser| browser.host()) {
-            host.stop_finding(1);
-        }
-        if let Some(chrome) = active_chrome(window) {
-            chrome.show_find(false);
-        }
-    }
     {
         let mut state = window.borrow_mut();
         state.autofill = None;
@@ -1058,7 +1057,9 @@ fn activate(window: &BrowserWindow, id: TabId) {
     }
     set_suggestions(window, Vec::new(), None);
     show_tabs(window);
-    focus_page(window);
+    if !window.borrow().find_bar.open {
+        focus_page(window);
+    }
     persist_sessions();
 }
 
@@ -1099,6 +1100,8 @@ fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
         let Some(index) = state.tabs.iter().position(|tab| tab.id == id) else {
             return;
         };
+        state.find_bar.forget(id);
+        state.text_search.hits.remove(&id);
         let tab = state.tabs.remove(index);
         let workspace = tab.saved.workspace;
         if state.workspace_tabs.get(&workspace) == Some(&id) {
@@ -1273,6 +1276,7 @@ fn set_suggestions(window: &BrowserWindow, suggestions: Vec<Suggestion>, selecti
 }
 
 fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
+    find_actions::search_changed(window, input);
     let (scope, query) = omnibox::scope_from_input(input)
         .map_or((None, input), |(scope, query)| (Some(scope), query));
     let needle = query.trim().to_lowercase();
@@ -1321,7 +1325,7 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
         } else {
             None
         };
-        let rows = omnibox::build_suggestions(
+        let mut rows = omnibox::build_suggestions(
             query,
             &Options {
                 history: &history,
@@ -1357,7 +1361,25 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
                 action,
             })
         })
-        .collect();
+        .collect::<Vec<_>>();
+        if scope == Some(omnibox::Scope::Tabs) && !state.text_search.collecting() {
+            let mut tabs = state.tabs.iter().collect::<Vec<_>>();
+            tabs.sort_by_key(|tab| std::cmp::Reverse(tab.last_active_at));
+            for tab in tabs {
+                let Some(hit) = state.text_search.hits.get(&tab.id) else {
+                    continue;
+                };
+                if rows.len() >= omnibox::MAX_SUGGESTIONS {
+                    break;
+                }
+                let unit = if hit.count == 1 { "match" } else { "matches" };
+                rows.push(Suggestion {
+                    label: format!("{} · {} {unit}", tab.saved.title, hit.count),
+                    detail: format!("{}{}{}", hit.before, hit.matched, hit.after),
+                    action: Command::FindInTab(tab.id, query.trim().into()),
+                });
+            }
+        }
         (rows, autofill)
     };
     if let Some(fill) = &autofill
@@ -1738,29 +1760,6 @@ fn settings_change(window: &BrowserWindow, id: TabId, route: &Url) {
     load_tab(window, id, &back);
 }
 
-fn find(window: &BrowserWindow, text: &str, forward: bool, next: bool) {
-    let match_case = {
-        let mut state = window.borrow_mut();
-        state.find_query = text.into();
-        state.find_match_case
-    };
-    if let Some(host) = browser(window).and_then(|browser| browser.host()) {
-        if text.is_empty() {
-            host.stop_finding(1);
-            if let Some(chrome) = active_chrome(window) {
-                chrome.find_result(None);
-            }
-        } else {
-            host.find(
-                Some(&CefString::from(text)),
-                i32::from(forward),
-                i32::from(match_case),
-                i32::from(next),
-            );
-        }
-    }
-}
-
 fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
@@ -2096,39 +2095,29 @@ fn dispatch(id: WindowId, command: Command) {
                 }
             }
         }
-        Command::StartFind => {
-            if let Some(chrome) = active_chrome(&window) {
-                chrome.show_find(true);
-            }
-        }
+        Command::StartFind => find_actions::show(&window, false),
+        Command::FindInTab(tab, query) => find_actions::open_in_tab(&window, tab, query),
+        Command::TabTextResult(reply) => find_actions::text_reply(&window, reply),
         Command::FindMatchCase => {
             let (enabled, query) = {
                 let mut state = window.borrow_mut();
-                state.find_match_case = !state.find_match_case;
-                (state.find_match_case, state.find_query.clone())
+                state.find_bar.match_case = !state.find_bar.match_case;
+                (state.find_bar.match_case, state.find_bar.text.clone())
             };
             if let Some(chrome) = active_chrome(&window) {
                 chrome.set_match_case(enabled);
                 chrome.find.request_focus();
             }
-            find(&window, &query, true, false);
+            find_actions::query(&window, &query, true, false);
         }
-        Command::Find(query) => find(&window, &query, true, false),
+        Command::Find(query) => find_actions::query(&window, &query, true, false),
         Command::FindNext(forward) => {
             let query = active_chrome(&window).map_or_else(String::new, |chrome| {
                 CefString::from(&chrome.find.text()).to_string()
             });
-            find(&window, &query, forward, true);
+            find_actions::query(&window, &query, forward, true);
         }
-        Command::CloseFind => {
-            if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
-                host.stop_finding(1);
-            }
-            if let Some(chrome) = active_chrome(&window) {
-                chrome.show_find(false);
-            }
-            focus_page(&window);
-        }
+        Command::CloseFind => find_actions::close(&window),
         Command::Zoom(step) => {
             if let Some(host) = browser(&window).and_then(|browser| browser.host()) {
                 let level = step.map_or(0.0, |step| (host.zoom_level() + step).clamp(-5.0, 5.0));

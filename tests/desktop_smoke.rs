@@ -1,7 +1,7 @@
 #![cfg(all(target_os = "linux", feature = "desktop"))]
 
 use std::{
-    io::{self, Read, Write},
+    io::{self, BufRead, Read, Write},
     net::TcpListener,
     path::Path,
     process::{Child, Command, Stdio},
@@ -88,7 +88,7 @@ fn read_profile(directory: &Path) -> Option<Data> {
     serde_json::from_reader(std::fs::File::open(directory.join("profile.json")).ok()?).ok()
 }
 
-fn launch(directory: &Path, address: Option<&str>) -> Browser {
+fn browser_command(directory: &Path, address: Option<&str>) -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_scterra"));
     command
         .env("SCTERRA_DATA_DIR", directory)
@@ -104,7 +104,50 @@ fn launch(directory: &Path, address: Option<&str>) -> Browser {
         command.arg("--disable-setuid-sandbox");
     }
     command.args(address);
-    Browser(command.spawn().expect("launch the Rust browser"))
+    command
+}
+
+fn launch(directory: &Path, address: Option<&str>) -> Browser {
+    Browser(
+        browser_command(directory, address)
+            .spawn()
+            .expect("launch the Rust browser"),
+    )
+}
+
+fn launch_find(directory: &Path, address: &str) -> (Browser, mpsc::Receiver<String>) {
+    let mut child = browser_command(directory, Some(address))
+        .env("SCB_E2E_FIND", "1")
+        .stderr(Stdio::piped())
+        .spawn()
+        .expect("launch find fixture browser");
+    let stderr = child.stderr.take().unwrap();
+    let (send, receive) = mpsc::channel();
+    thread::spawn(move || {
+        for line in io::BufReader::new(stderr).lines().map_while(Result::ok) {
+            if line.starts_with("SCB_FIND ") || line.starts_with("SCB_TAB_TEXT ") {
+                let _ = send.send(line);
+            } else {
+                eprintln!("{line}");
+            }
+        }
+    });
+    (Browser(child), receive)
+}
+
+fn find_trace(receive: &mpsc::Receiver<String>, expected: &str) {
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let mut recent = Vec::new();
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        let line = receive.recv_timeout(remaining).unwrap_or_else(|_| {
+            panic!("find trace did not contain {expected:?}; recent events: {recent:?}")
+        });
+        if line.contains(expected) {
+            return;
+        }
+        recent.push(line);
+    }
 }
 
 fn enter(address: &str) {
@@ -115,6 +158,8 @@ fn enter(address: &str) {
 
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
+        "/find-one" => ("First find fixture", "<p>amber amber AMBER</p><p>buried phrase</p>".into()),
+        "/find-two" => ("Second find fixture", "<p>Different haystack</p>".into()),
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
@@ -901,6 +946,99 @@ fn diagnostic_state_tracks_native_crash_and_clean_shutdown() {
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     assert!(
         wait_for("final diagnostic shutdown", || browser
+            .0
+            .try_wait()
+            .unwrap())
+        .success()
+    );
+}
+
+#[test]
+#[ignore = "requires the CEF runtime, an X11 display and xdotool"]
+fn find_bar_matches_counts_case_focus_and_cross_tab_page_text() {
+    let directory = tempfile::tempdir().unwrap();
+    let listener = TcpListener::bind(("127.0.0.1", 0)).unwrap();
+    let port = listener.local_addr().unwrap().port();
+    let (sidebar, _) = mpsc::channel();
+    let loads = Arc::new(FixtureLoads::default());
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let loads = loads.clone();
+            let sidebar = sidebar.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &loads, &sidebar);
+            });
+        }
+    });
+    let first = format!("http://127.0.0.1:{port}/find-one");
+    let second = format!("http://127.0.0.1:{port}/find-two");
+    let (mut browser, events) = launch_find(directory.path(), &first);
+    let window = wait_for("first find fixture", || {
+        window_with_title("First find fixture")
+    });
+    expect_title(&window, "First find fixture");
+    xdotool(&["windowfocus", &window, "key", "ctrl+f"]);
+    find_trace(&events, "SCB_FIND open visible=true case=false");
+    xdotool(&["type", "--clearmodifiers", "amber"]);
+    find_trace(&events, "ordinal=1 total=3 move=true label=1 of 3");
+    xdotool(&["key", "Return"]);
+    find_trace(&events, "ordinal=2 total=3 move=true label=2 of 3");
+    xdotool(&["key", "shift+Return"]);
+    find_trace(&events, "ordinal=1 total=3 move=true label=1 of 3");
+    xdotool(&["key", "Tab", "space"]);
+    find_trace(
+        &events,
+        "case=true ordinal=1 total=2 move=true label=1 of 2",
+    );
+    xdotool(&["key", "ctrl+a"]);
+    xdotool(&["type", "--clearmodifiers", "absent word"]);
+    find_trace(&events, "ordinal=0 total=0 move=false label=No matches");
+    // Reopening must select the old text, not append to it.
+    xdotool(&["key", "ctrl+f"]);
+    find_trace(&events, "SCB_FIND open visible=true case=true");
+    xdotool(&["type", "--clearmodifiers", "amber"]);
+    find_trace(&events, "ordinal=1 total=2 move=true label=1 of 2");
+    xdotool(&["key", "Escape"]);
+    find_trace(
+        &events,
+        "SCB_FIND close visible=false case=true ordinal=-1 total=-1",
+    );
+
+    xdotool(&["key", "ctrl+t"]);
+    enter(&second);
+    expect_title(&window, "Second find fixture");
+    xdotool(&["key", "ctrl+f"]);
+    find_trace(
+        &events,
+        "SCB_FIND open visible=true case=true ordinal=-1 total=-1",
+    );
+    xdotool(&["type", "--clearmodifiers", "haystack"]);
+    find_trace(&events, "ordinal=1 total=1 move=true label=1 of 1");
+    xdotool(&["key", "ctrl+shift+Tab"]);
+    find_trace(
+        &events,
+        "SCB_FIND tab visible=false case=true ordinal=-1 total=-1",
+    );
+    expect_title(&window, "First find fixture");
+    xdotool(&["key", "ctrl+Tab"]);
+    expect_title(&window, "Second find fixture");
+
+    // Neither title nor URL contains this phrase: the result must come from
+    // native visible-text extraction in the loaded background tab.
+    for _ in events.try_iter() {}
+    xdotool(&["key", "ctrl+shift+e"]);
+    xdotool(&["type", "--clearmodifiers", "buried phrase"]);
+    find_trace(&events, "SCB_TAB_TEXT ready");
+    xdotool(&["key", "Down", "Return"]);
+    expect_title(&window, "First find fixture");
+    find_trace(&events, "SCB_FIND open visible=true case=true");
+    find_trace(&events, "ordinal=1 total=1 move=true label=1 of 1");
+    // Cross-tab handoff must focus and select the Find input as well.
+    xdotool(&["type", "--clearmodifiers", "amber"]);
+    find_trace(&events, "ordinal=1 total=2 move=true label=1 of 2");
+    xdotool(&["key", "Escape", "ctrl+q"]);
+    assert!(
+        wait_for("find fixture clean shutdown", || browser
             .0
             .try_wait()
             .unwrap())
