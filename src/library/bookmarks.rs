@@ -144,6 +144,14 @@ fn host_of(address: &str) -> String {
 }
 
 impl Bookmarks {
+    pub(crate) fn from_records(entries: Vec<LibraryBookmark>, groups: Vec<BookmarkGroup>) -> Self {
+        Self {
+            entries,
+            groups,
+            ..Self::default()
+        }
+    }
+
     fn last_id(&self) -> u64 {
         self.entries
             .iter()

@@ -19,6 +19,10 @@ const MAX_LISTED: usize = 200;
 pub struct Chats(BTreeMap<String, SavedChat>);
 
 impl Chats {
+    pub(crate) fn insert_saved(&mut self, chat: SavedChat) {
+        self.0.insert(chat.summary.id.clone(), chat);
+    }
+
     pub fn save(&mut self, id: &str, turns: Vec<SavedTurn>, now: i64) {
         let asked = turns
             .iter()

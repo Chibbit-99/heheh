@@ -223,12 +223,26 @@ impl Profile {
             .write(true)
             .open(directory.join(".lock"))?;
         lease.try_lock()?;
+        let mut imported = false;
         let mut data: Data = match File::open(directory.join("profile.json")) {
             Ok(file) => serde_json::from_reader(BufReader::new(file))?,
-            Err(error) if error.kind() == io::ErrorKind::NotFound => Data::default(),
+            Err(error) if error.kind() == io::ErrorKind::NotFound => {
+                if directory.join("browser.db").try_exists()? {
+                    let legacy =
+                        crate::library::database::read_legacy(&directory.join("browser.db"))
+                            .map_err(io::Error::other)?;
+                    imported = true;
+                    legacy
+                } else {
+                    Data::default()
+                }
+            }
             Err(error) => return Err(error),
         };
         data.validate();
+        if imported {
+            write_atomic(&directory, &data)?;
+        }
         Ok(Self {
             data,
             reader_articles: Default::default(),

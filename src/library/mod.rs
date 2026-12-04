@@ -2,6 +2,7 @@ mod bookmarks;
 mod bookmarks_html;
 mod browser_import;
 mod chats;
+pub mod database;
 mod downloads;
 mod highlights;
 mod history;
