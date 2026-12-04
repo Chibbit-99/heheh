@@ -1,7 +1,6 @@
 use std::{
     cell::RefCell,
     collections::{HashMap, HashSet, VecDeque},
-    fmt::Write,
     fs::{self, File},
     io::{self, Read},
     path::{Path, PathBuf},
@@ -11,7 +10,10 @@ use std::{
 
 use cef::*;
 use scterra::{
-    internal_pages::bookmarks::{self as bookmarks_page, BookmarksView, Editing, LinkChecks},
+    internal_pages::{
+        bookmarks::{self as bookmarks_page, BookmarksView, Editing, LinkChecks},
+        settings::ImportSource,
+    },
     library::{self, BrowserData, MAX_BOOKMARK_FILE_BYTES},
     link_check::{LinkCheck, LinkState, apply_offline_safeguard, classify},
     navigation::is_web,
@@ -21,7 +23,7 @@ use url::Url;
 
 use super::{
     BrowserWindow, Command, TabId, WindowId, browser, enqueue, flush, load_tab,
-    pages::{escape, make_url, parameter},
+    pages::{make_url, parameter},
     refresh_profile_chrome, state,
 };
 
@@ -509,38 +511,31 @@ pub(super) fn import_locations() -> Vec<library::BrowserLocation> {
     )
 }
 
-pub(super) fn render_import(route: &Url) -> String {
-    let mut out = String::from("<h2>Import from another browser</h2><ul>");
+/// The browsers on this computer to import from, for Settings, with what the last import from one
+/// brought when the page comes back from it.
+pub(super) fn import_sources(route: &Url) -> Vec<ImportSource> {
     let locations = import_locations();
-    let available = library::available_import_sources(&locations);
-    if available.is_empty() {
-        out.push_str("<li>No other browsers found on this computer</li>");
-    }
-    for location in available {
-        let url = make_url("sc://settings/change", &[("import", location.id)]);
-        let details = if parameter(route, "imported") == location.id {
-            match (
-                parameter(route, "bookmarks").parse::<usize>(),
-                parameter(route, "history").parse::<usize>(),
-            ) {
-                (Ok(bookmarks), Ok(history)) => {
-                    format!("Added {bookmarks} bookmarks and {history} history entries")
+    library::available_import_sources(&locations)
+        .into_iter()
+        .map(|location| {
+            let result = (parameter(route, "imported") == location.id).then(|| {
+                match (
+                    parameter(route, "bookmarks").parse::<usize>(),
+                    parameter(route, "history").parse::<usize>(),
+                ) {
+                    (Ok(bookmarks), Ok(history)) => {
+                        format!("Added {bookmarks} bookmarks and {history} history entries")
+                    }
+                    _ => "Could not read this browser profile.".into(),
                 }
-                _ => "Could not read this browser profile.".into(),
+            });
+            ImportSource {
+                id: location.id.into(),
+                name: location.name.into(),
+                result,
             }
-        } else {
-            "Bookmarks and history. Passwords are not imported.".into()
-        };
-        let _ = write!(
-            out,
-            "<li><div><strong>{}</strong><small>{}</small></div><a href=\"{}\">Import</a></li>",
-            escape(location.name),
-            escape(&details),
-            escape(&url)
-        );
-    }
-    out.push_str("</ul>");
-    out
+        })
+        .collect()
 }
 
 pub(super) fn import_result(
@@ -580,7 +575,7 @@ pub(super) fn import_result(
                     .iter()
                     .map(|(name, value)| (*name, value.as_str()))
                     .collect::<Vec<_>>(),
-            ),
+            ) + "#data",
         )
     } else {
         let count = imported

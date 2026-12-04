@@ -5,6 +5,7 @@ pub mod archive;
 pub mod bookmarks;
 pub mod downloads;
 pub mod history;
+pub mod settings;
 
 use std::fmt::Write;
 

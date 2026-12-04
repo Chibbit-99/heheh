@@ -171,10 +171,15 @@
     const action = event.target.closest?.('[data-href]')
     if (action && !action.disabled) {
       event.preventDefault()
+      // One at a time, saying what it's doing, as the original's Importing…
+      if (action.dataset.busyLabel) {
+        for (const other of document.querySelectorAll('[data-busy-label]')) other.disabled = true
+        action.textContent = action.dataset.busyLabel
+      }
       go(action.dataset.href)
       return
     }
-    const group = event.target.closest?.('[data-settings-group]')
+    const group = event.target.closest?.('a[data-settings-group]')
     if (group) {
       event.preventDefault()
       history.replaceState(null, '', `#${group.dataset.settingsGroup}`)
@@ -252,7 +257,7 @@
 
   // Settings' pages, listed in the sidebar under Settings: the one in the address is marked.
   const markGroup = () => {
-    const links = document.querySelectorAll('[data-settings-group]')
+    const links = document.querySelectorAll('a[data-settings-group]')
     if (links.length === 0) return
     const searching = document.documentElement.hasAttribute('data-settings-searching')
     const id = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/')[0]
@@ -267,8 +272,134 @@
   }
   addEventListener('hashchange', markGroup)
 
+  // Settings, as the original's SettingsPage: the page the address names, or, while searching or
+  // with Changed only pressed, the matching rows from every page, each name leading to its page.
+  const settings = document.querySelector('[data-settings]')
+  const filterKey = 'sc-settings-filter'
+  const filter = { query: '', changedOnly: false }
+  const settingsPages = () => [...document.querySelectorAll('div[data-settings-group]')]
+  const shownPage = () => {
+    const id = decodeURIComponent(location.hash.slice(1)).toLowerCase().split('/')[0]
+    const pages = settingsPages()
+    return pages.find((page) => page.dataset.settingsGroup === id) ?? pages[0]
+  }
+  const flash = (element) => {
+    element.classList.remove('sc-flash')
+    void element.offsetWidth
+    element.classList.add('sc-flash')
+  }
+  const drawSettings = () => {
+    if (!settings) return
+    const words = filter.query.toLowerCase().split(/\s+/).filter(Boolean)
+    const filtering = words.length > 0 || filter.changedOnly
+    document.documentElement.toggleAttribute('data-settings-searching', filtering)
+    const shown = shownPage()
+    for (const page of settingsPages()) {
+      page.hidden = !filtering && page !== shown
+      page.querySelector('[data-group-title]').hidden = !filtering
+      const reset = page.querySelector('[data-group-reset]')
+      if (reset) reset.hidden = filtering
+    }
+    let any = false
+    for (const item of settings.querySelectorAll('[data-setting]')) {
+      const row = item.hasAttribute('data-setting-label')
+      item.hidden = !words.every((word) => item.dataset.words.includes(word)) || (row && filter.changedOnly && !item.hasAttribute('data-changed'))
+      if (!item.hidden && !item.closest('[hidden]')) any = true
+      if (row) {
+        item.querySelector('[data-name]').hidden = filtering
+        item.querySelector('[data-jump]').hidden = !filtering
+      }
+    }
+    const title = settings.querySelector('[data-page-title]')
+    const description = settings.querySelector('[data-page-description]')
+    title.hidden = filtering
+    title.textContent = shown.dataset.title
+    description.textContent = !filtering ? shown.dataset.description : filter.changedOnly && words.length === 0 ? 'Every setting you’ve changed, from all the pages.' : 'Matches from every page.'
+    const nothing = settings.querySelector('[data-nothing-found]')
+    nothing.hidden = !filtering || any
+    nothing.textContent = words.length > 0 ? `No ${filter.changedOnly ? 'changed ' : ''}settings match “${filter.query.trim()}”.` : 'Everything is as scTerra comes. Settings you change show up here, each with a button to put it back.'
+    const changed = settings.querySelector('[data-changed-only]')
+    changed.setAttribute('aria-pressed', String(filter.changedOnly))
+    changed.className = filter.changedOnly ? changed.dataset.onClass : changed.dataset.offClass
+    const box = settings.querySelector('[data-settings-search]')
+    if (box.value !== filter.query) box.value = filter.query
+    settings.querySelector('[data-clear-search]').hidden = !filter.query
+    settings.querySelector('[data-settings-pick]').value = shown.dataset.settingsGroup
+    sessionStorage.setItem(filterKey, JSON.stringify(filter))
+    markGroup()
+  }
+  const setFilter = (query, changedOnly) => {
+    filter.query = query
+    filter.changedOnly = changedOnly
+    drawSettings()
+  }
+  // #privacy/clear-data and the like: the page opens at that part, which flashes.
+  const showPart = () => {
+    const part = decodeURIComponent(location.hash.slice(1)).split('/')[1]
+    const target = part && document.getElementById(part)
+    if (!target) return
+    target.scrollIntoView({ block: 'start' })
+    flash(target)
+  }
+  if (settings) {
+    addEventListener('hashchange', () => {
+      setFilter('', false)
+      showPart()
+    })
+    settings.addEventListener('input', (event) => {
+      if (event.target.matches('[data-settings-search]')) setFilter(event.target.value, filter.changedOnly)
+    })
+    settings.addEventListener('change', (event) => {
+      if (event.target.matches('[data-settings-pick]')) {
+        history.replaceState(null, '', `#${event.target.value}`)
+        dispatchEvent(new HashChangeEvent('hashchange'))
+      }
+      // Cleared. goes once anything in the panel changes.
+      if (event.target.closest('[data-clear-data]')) event.target.form?.querySelector('[role=status]')?.remove()
+    })
+    settings.addEventListener('click', (event) => {
+      if (event.target.closest('[data-clear-search]')) {
+        setFilter('', filter.changedOnly)
+        settings.querySelector('[data-settings-search]').focus()
+      } else if (event.target.closest('[data-changed-only]')) {
+        setFilter(filter.query, !filter.changedOnly)
+      } else if (event.target.closest('[data-jump]')) {
+        // Leave the search, open the setting's page, and show where it is.
+        const row = event.target.closest('[data-setting]')
+        setFilter('', false)
+        history.replaceState(null, '', `#${row.closest('div[data-settings-group]').dataset.settingsGroup}`)
+        drawSettings()
+        row.scrollIntoView({ block: 'center' })
+        flash(row)
+        const control = row.querySelector('[role="switch"], select, input, textarea') ?? row.querySelector('a:not([aria-label^="Reset"]), button:not([data-jump])')
+        control?.focus({ preventScroll: true })
+      }
+    })
+    document.addEventListener('keydown', (event) => {
+      const box = settings.querySelector('[data-settings-search]')
+      if (event.target === box && event.key === 'Escape' && filter.query) {
+        event.preventDefault()
+        setFilter('', filter.changedOnly)
+        return
+      }
+      // "/" jumps to the search, as on many sites, unless something is being typed already.
+      const typing = event.target instanceof HTMLElement && (event.target.isContentEditable || /^(INPUT|TEXTAREA|SELECT)$/.test(event.target.tagName))
+      if (event.key === '/' && !typing && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        event.preventDefault()
+        box.focus()
+      }
+    })
+  }
+
   const restore = () => {
     markGroup()
+    if (settings) {
+      // Back from a change made on the page: the same search, as the original never left it.
+      const back = sessionStorage.getItem(scrollKey()) !== null
+      const saved = back ? JSON.parse(sessionStorage.getItem(filterKey) ?? 'null') : null
+      setFilter(saved?.query ?? '', saved?.changedOnly ?? false)
+      if (!back) requestAnimationFrame(showPart)
+    }
     for (const form of document.forms) syncSubmit(form)
     for (const fold of document.querySelectorAll('[data-toggle]')) {
       if (sessionStorage.getItem(foldKey(fold.dataset.toggle))) {

@@ -6,8 +6,7 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
-    native_theme::Theme,
-    navigation::{NEW_TAB, SEARCH_ENGINES, is_web},
+    navigation::{NEW_TAB, is_web},
     profile::{Data, Profile},
 };
 use url::Url;
@@ -15,7 +14,16 @@ use url::Url;
 pub const SCHEME: &str = "sc";
 const SECURITY_POLICY: &str = "default-src 'none'; style-src 'unsafe-inline'; font-src data:; form-action sc:; base-uri 'none'; frame-ancestors 'none'";
 /// Pages drawn in the original's frame, with its stylesheet and the one script they share.
-const FRAMED: &[&str] = &["history", "downloads", "archive", "reading", "bookmarks"];
+const FRAMED: &[&str] = &[
+    "history",
+    "downloads",
+    "archive",
+    "reading",
+    "bookmarks",
+    "settings",
+];
+/// The engine the About page names: the Chromium of the CEF this build uses (Cargo.toml's `cef`).
+const ENGINE: &str = "Chromium 158, through the Chromium Embedded Framework";
 
 /// The policy for framed pages: as [`SECURITY_POLICY`], plus the shared script, allowed by its hash.
 fn framed_policy() -> &'static str {
@@ -257,6 +265,7 @@ fn framed(url: &Url, data: &Data, private: bool) -> Option<String> {
         ),
         "archive" => super::tab_utility_actions::archive_page(url, data, private),
         "bookmarks" => super::bookmark_actions::render(url, data, private),
+        "settings" => settings_page(url, data, private),
         "reading" => super::reading_page::render(
             data.library.reading.items(private),
             super::reading_page::ReadingFilter::from_view(url).unwrap_or_default(),
@@ -266,6 +275,18 @@ fn framed(url: &Url, data: &Data, private: bool) -> Option<String> {
         _ => return None,
     };
     Some(framed_page(page, look, None, &content, ""))
+}
+
+/// sc://settings, with the browsers found to import from and what an import or a clear just did.
+fn settings_page(url: &Url, data: &Data, private: bool) -> String {
+    use scterra::internal_pages::settings::{SettingsView, render};
+    render(&SettingsView {
+        settings: &data.settings,
+        imports: (!private).then(|| super::bookmark_actions::import_sources(url)),
+        cleared: parameter(url, "cleared") == "1",
+        version: env!("CARGO_PKG_VERSION"),
+        engine: ENGINE,
+    })
 }
 
 fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
@@ -297,126 +318,10 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             )
         }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
-        "settings" => {
-            let mut choices = String::new();
-            for (name, template) in SEARCH_ENGINES {
-                let option = if data.settings.search_template == template {
-                    format!("<strong>{}</strong>", escape(name))
-                } else {
-                    link(&make_url("sc://settings/change", &[("search", name)]), name)
-                };
-                choices.push_str(&option);
-            }
-            let mut themes = String::new();
-            for (name, theme, key) in [
-                ("System", Theme::System, "system"),
-                ("Light", Theme::Light, "light"),
-                ("Dark", Theme::Dark, "dark"),
-            ] {
-                let option = if data.settings.theme == theme {
-                    format!("<strong>{name}</strong>")
-                } else {
-                    link(&make_url("sc://settings/change", &[("theme", key)]), name)
-                };
-                themes.push_str(&option);
-            }
-            let mut preferences = String::new();
-            for (label, key, enabled) in [
-                (
-                    "Vertical tabs",
-                    "vertical-tabs",
-                    data.settings.vertical_tabs,
-                ),
-                (
-                    "Complete addresses as you type",
-                    "address-autofill",
-                    data.settings.address_autofill,
-                ),
-                (
-                    "Upgrade to HTTPS when possible",
-                    "https-only",
-                    data.settings.privacy.https_only,
-                ),
-                (
-                    "Send Global Privacy Control",
-                    "privacy-signal",
-                    data.settings.global_privacy_control,
-                ),
-                (
-                    "Bookmarks bar",
-                    "bookmarks-bar",
-                    data.settings.bookmarks_bar,
-                ),
-                (
-                    "Restore previous session",
-                    "restore-session",
-                    data.settings.restore_session,
-                ),
-                (
-                    "Remove tracking parameters when entering an address",
-                    "strip-tracking",
-                    data.settings.strip_tracking,
-                ),
-            ] {
-                let text = if enabled { "On" } else { "Off" };
-                let action = link(
-                    &make_url("sc://settings/change", &[("toggle", key)]),
-                    if enabled { "Turn off" } else { "Turn on" },
-                );
-                let _ = write!(
-                    preferences,
-                    "<li><div><strong>{label}</strong><small>{text}</small></div>{action}</li>"
-                );
-            }
-            (
-                "Settings",
-                format!(
-                    "<h2>Theme</h2><div class=\"shortcuts\">{themes}</div><h2>Search engine</h2><div class=\"shortcuts\">{choices}</div><h2>Browsing</h2><ul>{preferences}</ul><div class=\"shortcuts\">{}{}</div>{}",
-                    link(super::clear_data::PAGE, "Clear browsing data"),
-                    link(super::site_appearance::PAGE, "Site appearance"),
-                    if private {
-                        String::new()
-                    } else {
-                        super::bookmark_actions::render_import(url)
-                    }
-                ),
-            )
-        }
         "site-appearance" => (
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
         ),
-        "clear-data" => {
-            use scterra::clear_data::{CLEAR_KINDS, CLEAR_RANGES, ClearKind};
-            let ranges = CLEAR_RANGES
-                .iter()
-                .map(|range| {
-                    format!(
-                        "<option value=\"{}\">{}</option>",
-                        range.id(),
-                        range.label()
-                    )
-                })
-                .collect::<String>();
-            let kinds = CLEAR_KINDS.iter().map(|kind| {
-                let (label, hint, checked) = match kind {
-                    ClearKind::Cookies => ("Cookies", "Clears cookies from all time.", ""),
-                    ClearKind::History | ClearKind::Cache => (kind.label(), kind.hint(), " checked"),
-                    ClearKind::Downloads => (kind.label(), kind.hint(), ""),
-                };
-                format!(r#"<label><input type="checkbox" name="{}" value="1"{checked}> {label}<small>{hint}</small></label>"#, kind.id())
-            }).collect::<String>();
-            (
-                "Clear browsing data",
-                format!(
-                    r#"<form action="sc://clear-data/change" method="get" class="clear-data">
-                        <label>Time range <select name="range">{ranges}</select></label>
-                        {kinds}
-                        <button type="submit">Clear data</button>
-                    </form>"#
-                ),
-            )
-        }
         "reader" => {
             let original = parameter(url, "url");
             let reopen = if is_web(&original) {

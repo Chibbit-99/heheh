@@ -44,5 +44,7 @@ data = {
         "routines": [{"setId": "t1", "days": [1, 2, 3, 4, 5], "time": "09:00"}],
     },
 }
+# One setting changed, so Settings shows its Reset and "Reset this page to defaults".
+data["settings"] = {"theme": "light"}
 with open(os.path.join(os.environ["PROFILE"], "profile.json"), "w") as out:
     json.dump(data, out)
