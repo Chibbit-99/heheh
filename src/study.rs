@@ -501,7 +501,7 @@ pub fn focus_week_text_in(
             }
         }
     }
-    activities.sort_by(|a, b| b.1.cmp(&a.1));
+    activities.sort_by_key(|activity| std::cmp::Reverse(activity.1));
     let distractions = sum_distractions(
         sessions
             .iter()
