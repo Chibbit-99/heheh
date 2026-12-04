@@ -412,14 +412,22 @@ fn restore_legacy_state(data: &mut Data) {
 fn legacy_session(value: &Value) -> Option<crate::profile::Session> {
     use crate::profile::{SavedTab, Session};
     let original = value.get("tabs")?.as_array()?;
+    let mut restored_indices = vec![None; original.len()];
+    let mut next_index = 0;
     let tabs = original
         .iter()
-        .filter_map(|tab| {
+        .enumerate()
+        .filter_map(|(index, tab)| {
             let url = tab.get("url")?.as_str()?;
             let title = tab.get("title")?.as_str()?;
             tab.get("entries")?.as_array()?;
             tab.get("entryIndex")?.as_u64()?;
-            crate::navigation::openable(url).then(|| SavedTab {
+            if !crate::navigation::openable(url) {
+                return None;
+            }
+            restored_indices[index] = Some(next_index);
+            next_index += 1;
+            Some(SavedTab {
                 url: url.into(),
                 title: title.into(),
                 pinned: tab.get("pinned").and_then(Value::as_bool).unwrap_or(false),
@@ -430,21 +438,23 @@ fn legacy_session(value: &Value) -> Option<crate::profile::Session> {
     if tabs.is_empty() {
         return None;
     }
-    let split = (tabs.len() == original.len())
-        .then(|| {
-            value
-                .get("split")
-                .and_then(|value| serde_json::from_value::<[usize; 2]>(value.clone()).ok())
+    let split = value
+        .get("split")
+        .and_then(|value| serde_json::from_value::<[usize; 2]>(value.clone()).ok())
+        .and_then(|[left, right]| {
+            Some([
+                *restored_indices.get(left)?.as_ref()?,
+                *restored_indices.get(right)?.as_ref()?,
+            ])
         })
-        .flatten()
-        .filter(|[a, b]| a != b && *a < tabs.len() && *b < tabs.len());
+        .filter(|[left, right]| left != right);
     Some(Session {
         active: value
             .get("activeIndex")
             .and_then(Value::as_u64)
             .and_then(|n| usize::try_from(n).ok())
-            .unwrap_or_default()
-            .min(tabs.len() - 1),
+            .and_then(|index| restored_indices.get(index).copied().flatten())
+            .unwrap_or_default(),
         tabs,
         split,
         split_ratio: value.get("splitRatio").and_then(Value::as_f64),

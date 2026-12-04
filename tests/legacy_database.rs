@@ -320,3 +320,25 @@ fn legacy_vertical_migration_runs_once_and_invalid_settings_do_not_replace_defau
             .vertical_tabs
     );
 }
+
+#[test]
+fn filtering_invalid_legacy_tabs_remaps_active_and_split_indices() {
+    let directory = tempfile::tempdir().unwrap();
+    let db = database::open_database(&directory.path().join("browser.db")).unwrap();
+    let tab =
+        |url| serde_json::json!({"url": url, "title": "Saved", "entries": [], "entryIndex": 0});
+    let session = serde_json::json!({
+        "tabs": [tab("javascript:bad"), tab("https://one.test/"), tab("https://two.test/")],
+        "activeIndex": 1, "split": [1, 2]
+    });
+    db.execute("INSERT INTO kv VALUES ('session',?)", [session.to_string()])
+        .unwrap();
+    drop(db);
+    let profile = Profile::open(directory.path().into()).unwrap();
+    let restored = &profile.data.windows[0];
+    assert_eq!(restored.tabs.len(), 2);
+    assert_eq!(restored.active, 0);
+    assert_eq!(restored.tabs[restored.active].url, "https://one.test/");
+    assert_eq!(restored.split, Some([0, 1]));
+    assert_eq!(profile.data.library.values.get("session"), Some(&session));
+}
