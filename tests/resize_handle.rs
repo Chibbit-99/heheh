@@ -76,3 +76,33 @@ fn handles_invalid_coordinates_and_supports_no_reset_callback() {
     assert!(handle.pointer_move(f64::NAN, 1).is_empty());
     assert_eq!(handle.finish(), [Commit(200.0), Dragging(false)]);
 }
+
+#[test]
+fn exposes_accessible_separator_metadata_and_edge_placement() {
+    use scterra::resize_handle::RESET_TITLE;
+
+    let mut left = ResizeHandle::new(Edge::Left, 400.0, 280.0, 720.0, true).unwrap();
+    let view = left.separator_view("Resize assistant panel");
+    assert_eq!(view.role, "separator");
+    assert_eq!(view.aria_orientation, "vertical");
+    assert_eq!(view.aria_label, "Resize assistant panel");
+    assert_eq!(
+        (view.aria_valuenow, view.aria_valuemin, view.aria_valuemax),
+        (400, 280, 720)
+    );
+    assert_eq!(view.tabindex, 0);
+    assert_eq!(view.title, Some(RESET_TITLE));
+    assert_eq!(view.edge.position_class(), "-left-0.75");
+    assert!(!view.active);
+
+    left.pointer_down(500.0);
+    assert!(left.separator_view("Resize assistant panel").active);
+    left.finish();
+    left.set_width(999.0);
+    assert_eq!(left.width(), 720.0);
+
+    let right = ResizeHandle::new(Edge::Right, 240.0, 180.0, 400.0, false).unwrap();
+    let right_view = right.separator_view("Resize tab sidebar");
+    assert_eq!(right_view.title, None);
+    assert_eq!(right_view.edge.position_class(), "-right-0.75");
+}

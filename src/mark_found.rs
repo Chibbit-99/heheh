@@ -8,6 +8,75 @@ use std::time::Duration;
 pub const HIGHLIGHT_NAME: &str = "sc-found";
 pub const SHOWN_FOR: Duration = Duration::from_secs(4);
 pub const MAX_RANGES: usize = 200;
+pub const MARK_FOUND_CSS: &str = "::highlight(sc-found) { background-color: color-mix(in oklch, var(--sc-group-yellow, #eab308) 40%, transparent); color: inherit; }";
+
+pub fn split_find_words(query: &str) -> Vec<&str> {
+    query
+        .split_whitespace()
+        .filter(|word| !word.is_empty())
+        .collect()
+}
+
+/// Builds a self-contained CSS Custom Highlight API script matching
+/// `markFound.ts` and `AssistantPage.tsx`'s `?find=` URL cleanup.
+pub fn mark_found_script(item_selector: &str, words: &[&str]) -> Option<String> {
+    let clean_words: Vec<&str> = words
+        .iter()
+        .copied()
+        .filter(|word| !word.is_empty())
+        .collect();
+    if item_selector.trim().is_empty() || clean_words.is_empty() {
+        return None;
+    }
+    let selector_json = serde_json::to_string(item_selector).ok()?;
+    let words_json = serde_json::to_string(&clean_words).ok()?;
+    let name_json = serde_json::to_string(HIGHLIGHT_NAME).ok()?;
+    let shown_ms = SHOWN_FOR.as_millis();
+    Some(format!(
+        r#"(() => {{
+  try {{
+    const wanted = {words_json}.map((w) => w.toLowerCase()).filter(Boolean);
+    if (!wanted.length) return false;
+    let item;
+    for (const candidate of document.querySelectorAll({selector_json})) {{
+      const text = (candidate.textContent ?? '').toLowerCase();
+      if (wanted.every((w) => text.includes(w))) {{ item = candidate; break; }}
+    }}
+    if (!item) return false;
+    item.scrollIntoView({{ block: 'center' }});
+    if (typeof CSS !== 'undefined' && CSS.highlights && typeof Highlight !== 'undefined') {{
+      const ranges = [];
+      const walker = document.createTreeWalker(item, NodeFilter.SHOW_TEXT);
+      for (let node = walker.nextNode(); node && ranges.length < {MAX_RANGES}; node = walker.nextNode()) {{
+        const text = (node.textContent ?? '').toLowerCase();
+        for (const word of wanted) {{
+          for (let at = 0; (at = text.indexOf(word, at)) !== -1 && ranges.length < {MAX_RANGES}; at += word.length) {{
+            if (at + word.length > node.length) break;
+            const range = new Range();
+            range.setStart(node, at);
+            range.setEnd(node, at + word.length);
+            ranges.push(range);
+          }}
+        }}
+      }}
+      if (ranges.length) {{
+        const highlight = new Highlight(...ranges);
+        CSS.highlights.set({name_json}, highlight);
+        setTimeout(() => {{
+          if (CSS.highlights.get({name_json}) === highlight) CSS.highlights.delete({name_json});
+        }}, {shown_ms});
+      }}
+    }}
+    const url = new URL(location.href);
+    if (url.searchParams.has('find')) {{
+      url.searchParams.delete('find');
+      history.replaceState(null, '', url.toString());
+    }}
+    return true;
+  }} catch {{ return false; }}
+}})()"#
+    ))
+}
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TextRange {

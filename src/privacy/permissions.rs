@@ -25,6 +25,38 @@ impl SitePermission {
             Self::Midi => "midi",
         }
     }
+
+    pub const fn label(self) -> &'static str {
+        match self {
+            Self::Camera => "use your camera",
+            Self::Microphone => "use your microphone",
+            Self::Notifications => "show notifications",
+            Self::Location => "know your location",
+            Self::Clipboard => "read your clipboard",
+            Self::Midi => "use MIDI devices",
+        }
+    }
+}
+
+pub const PERMISSION_LABELS: [(SitePermission, &str); 6] = [
+    (SitePermission::Camera, SitePermission::Camera.label()),
+    (
+        SitePermission::Microphone,
+        SitePermission::Microphone.label(),
+    ),
+    (
+        SitePermission::Notifications,
+        SitePermission::Notifications.label(),
+    ),
+    (SitePermission::Location, SitePermission::Location.label()),
+    (SitePermission::Clipboard, SitePermission::Clipboard.label()),
+    (SitePermission::Midi, SitePermission::Midi.label()),
+];
+
+pub fn is_app_link_permission(permission: &str) -> bool {
+    permission
+        .strip_prefix("app:")
+        .is_some_and(|scheme| !scheme.is_empty())
 }
 
 pub fn web_origin(address: &str) -> Option<String> {
@@ -103,7 +135,8 @@ impl PermissionStore {
     }
 }
 
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "lowercase")]
 pub enum QuietMode {
     #[default]
     Auto,
@@ -124,12 +157,16 @@ pub fn quiet_notification_request(
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct PermissionPrompt {
+    #[serde(rename = "requestId")]
     pub id: u64,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tab: Option<u64>,
     pub origin: String,
     pub permissions: Vec<SitePermission>,
+    #[serde(default)]
     pub quiet: bool,
 }
 

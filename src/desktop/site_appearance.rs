@@ -151,6 +151,27 @@ pub(super) fn change(window: &BrowserWindow, id: TabId, route: &Url) {
     }
 }
 
+pub(super) fn set_site_font(profile: &SharedProfile, site: &str, font: SiteFont) {
+    let Some(site) = typed_site(site) else {
+        return;
+    };
+    let appearance = profile.lock().ok().and_then(|mut profile| {
+        let settings = &mut profile.data.settings.site_appearance;
+        let current = settings.css(&site).to_owned();
+        let next = with_site_font(&current, font);
+        if !settings.save_css(&site, next) {
+            return None;
+        }
+        let appearance = settings.clone();
+        profile.changed();
+        flush(&mut profile);
+        Some(appearance)
+    });
+    if let Some(appearance) = appearance {
+        update_tabs(profile, &site, &appearance);
+    }
+}
+
 fn update_tabs(profile: &SharedProfile, site: &str, settings: &SiteAppearance) {
     for window in profile_windows(profile) {
         let views: Vec<_> = window

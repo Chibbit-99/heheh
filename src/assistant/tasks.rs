@@ -1,5 +1,5 @@
 use super::context::{neutralise, prefix_units};
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 use serde_json::Value;
 use std::collections::{BTreeMap, HashSet};
 
@@ -176,7 +176,7 @@ pub struct TabForCommand {
     pub group: Option<String>,
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "lowercase")]
 pub enum TabCommand {
     Close,
@@ -188,6 +188,32 @@ pub enum TabCommand {
     Ungroup,
     Group,
 }
+
+impl TabCommand {
+    pub const fn as_str(self) -> &'static str {
+        match self {
+            Self::Close => "close",
+            Self::Pin => "pin",
+            Self::Unpin => "unpin",
+            Self::Mute => "mute",
+            Self::Unmute => "unmute",
+            Self::Sleep => "sleep",
+            Self::Ungroup => "ungroup",
+            Self::Group => "group",
+        }
+    }
+}
+
+pub const TAB_COMMANDS: [TabCommand; 8] = [
+    TabCommand::Close,
+    TabCommand::Pin,
+    TabCommand::Unpin,
+    TabCommand::Mute,
+    TabCommand::Unmute,
+    TabCommand::Sleep,
+    TabCommand::Ungroup,
+    TabCommand::Group,
+];
 
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct TabStep {
@@ -317,7 +343,14 @@ pub fn parse_history_query(reply: &str, timezone: &jiff::tz::TimeZone) -> Option
     }
     let date = |key: &str| {
         let text = value[key].as_str()?.trim();
-        if let Ok(day) = text.parse::<jiff::civil::Date>() {
+        let day_only = text.len() == 10
+            && text.as_bytes()[4] == b'-'
+            && text.as_bytes()[7] == b'-'
+            && text
+                .bytes()
+                .enumerate()
+                .all(|(index, byte)| matches!(index, 4 | 7) || byte.is_ascii_digit());
+        if day_only && let Ok(day) = text.parse::<jiff::civil::Date>() {
             day.at(0, 0, 0, 0)
                 .to_zoned(timezone.clone())
                 .ok()
@@ -361,6 +394,14 @@ pub enum AgentAction {
 
 pub fn parse_agent_action(reply: &str) -> Option<AgentAction> {
     let value = extract_json(reply)?;
+    let integer = |key: &str| {
+        value[key].as_i64().or_else(|| {
+            let number = value[key].as_f64()?;
+            const MAX_SAFE: f64 = 9_007_199_254_740_991.0;
+            (number.fract() == 0.0 && (-MAX_SAFE..=MAX_SAFE).contains(&number))
+                .then_some(number as i64)
+        })
+    };
     let text = |key: &str, max| {
         value[key]
             .as_str()
@@ -370,11 +411,11 @@ pub fn parse_agent_action(reply: &str) -> Option<AgentAction> {
     let reason = || text("reason", 300).unwrap_or_default();
     Some(match value["action"].as_str()? {
         "click" => AgentAction::Click {
-            reference: value["ref"].as_i64()?,
+            reference: integer("ref")?,
             reason: reason(),
         },
         "type" => AgentAction::Type {
-            reference: value["ref"].as_i64()?,
+            reference: integer("ref")?,
             text: text("text", 2000)?,
             reason: reason(),
         },

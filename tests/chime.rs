@@ -75,8 +75,19 @@ fn soft_uses_two_falling_sine_notes() {
 
 #[test]
 fn muted_or_invalid_requests_schedule_no_tones() {
+    use scterra::chime::chime_playback_script;
+
     assert_eq!(chime_schedule(ChimeSound::None, 80.0), None);
+    assert_eq!(chime_playback_script(ChimeSound::None, 80.0), None);
     for volume in [0.0, -1.0, f64::NAN, f64::INFINITY] {
         assert_eq!(chime_schedule(ChimeSound::Chime, volume), None);
+        assert_eq!(chime_playback_script(ChimeSound::Chime, volume), None);
     }
+
+    let script = chime_playback_script(ChimeSound::Bell, 80.0).unwrap();
+    assert!(script.contains("osc.type = 'triangle'"));
+    assert!(script.contains("[659,0.02,0.035,1.62,1.67]"));
+    assert!(script.contains("ctx.state === 'suspended'"));
+    assert_eq!(ChimeSound::Bell.as_str(), "bell");
+    assert_eq!(Wave::Sine.as_str(), "sine");
 }

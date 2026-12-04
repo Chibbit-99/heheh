@@ -79,6 +79,115 @@ pub struct Autofill {
     pub url: String,
 }
 
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct AutofillSelection {
+    pub text: String,
+    pub url: String,
+    pub from_utf16: usize,
+    pub to_utf16: usize,
+}
+
+/// Stateful controller mirroring `useAutofill.ts`: completes only after typing
+/// at the end of the field while not composing IME text, and cancels if the
+/// selection moved away from the typed prefix.
+#[derive(Clone, Debug, Default, PartialEq, Eq)]
+pub struct AutofillController {
+    autofill: Option<Autofill>,
+    typed_at_end: bool,
+    composing: bool,
+}
+
+impl AutofillController {
+    pub fn new() -> Self {
+        Self::default()
+    }
+
+    pub fn current(&self) -> Option<&Autofill> {
+        self.autofill.as_ref()
+    }
+
+    pub fn is_composing(&self) -> bool {
+        self.composing
+    }
+
+    pub fn composition_start(&mut self) {
+        self.composing = true;
+    }
+
+    pub fn composition_end(&mut self) {
+        self.composing = false;
+    }
+
+    pub fn note_input(
+        &mut self,
+        previous: Option<&str>,
+        next: &str,
+        selection_end_utf16: Option<usize>,
+    ) {
+        let before = previous.unwrap_or("");
+        let next_utf16 = next.encode_utf16().count();
+        self.typed_at_end = next.len() > before.len()
+            && next.starts_with(before)
+            && selection_end_utf16.is_none_or(|end| end == next_utf16);
+    }
+
+    pub fn update<'a>(
+        &mut self,
+        draft: Option<&str>,
+        urls: impl IntoIterator<Item = &'a str>,
+        enabled: bool,
+        selection_utf16: Option<(usize, usize)>,
+    ) -> Option<AutofillSelection> {
+        let added = std::mem::replace(&mut self.typed_at_end, false);
+        let Some(draft) = draft.filter(|draft| !draft.is_empty()) else {
+            self.autofill = None;
+            return None;
+        };
+        if !enabled || !added || self.composing {
+            self.autofill = None;
+            return None;
+        }
+        let Some(fill) = inline_autofill(draft, urls).filter(|fill| fill.text.len() > draft.len())
+        else {
+            self.autofill = None;
+            return None;
+        };
+        let from_utf16 = draft.encode_utf16().count();
+        if selection_utf16.is_some_and(|(start, end)| start != from_utf16 || end != from_utf16) {
+            self.autofill = None;
+            return None;
+        }
+        let to_utf16 = fill.text.encode_utf16().count();
+        self.autofill = Some(fill.clone());
+        Some(AutofillSelection {
+            text: fill.text,
+            url: fill.url,
+            from_utf16,
+            to_utf16,
+        })
+    }
+
+    pub fn display_value<'a>(&'a self, draft: Option<&'a str>) -> Option<&'a str> {
+        if draft.is_some() {
+            self.autofill
+                .as_ref()
+                .map(|fill| fill.text.as_str())
+                .or(draft)
+        } else {
+            None
+        }
+    }
+
+    pub fn accept(&mut self, current_value: Option<&str>) -> Option<String> {
+        let was = self.autofill.take()?;
+        (current_value == Some(was.text.as_str())).then_some(was.text)
+    }
+
+    pub fn dismiss(&mut self) -> bool {
+        self.autofill.take().is_some()
+    }
+}
+
 fn trim_address_prefix(address: &str) -> &str {
     let lower = address.to_ascii_lowercase();
     let begin = if lower.starts_with("https://") {
@@ -157,6 +266,9 @@ const DEFAULT_SOURCES: &[Source] = &[
     Source::Assistant,
 ];
 
+pub const SUGGESTION_POPUP_PADDING: i32 = 6;
+pub const SUGGESTION_ROW_HEIGHT: i32 = 36;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kind {
     Navigate,
@@ -170,6 +282,62 @@ pub enum Kind {
     Calculate,
     Scope,
     Keyword,
+}
+
+pub const HIGHLIGHTED_KINDS: [Kind; 4] = [
+    Kind::Tab,
+    Kind::Bookmark,
+    Kind::History,
+    Kind::SearchSuggestion,
+];
+
+impl Kind {
+    pub const fn icon_name(self) -> &'static str {
+        match self {
+            Self::Navigate => "globe",
+            Self::Search | Self::SearchSuggestion => "search",
+            Self::Tab => "app-window",
+            Self::Bookmark => "star",
+            Self::Ask => "bot",
+            Self::AskPage => "message-circle",
+            Self::History => "history",
+            Self::Calculate => "calculator",
+            Self::Scope => "at-sign",
+            Self::Keyword => "text-search",
+        }
+    }
+
+    pub const fn glyph(self) -> &'static str {
+        match self {
+            Self::Navigate => "🌐",
+            Self::Search | Self::SearchSuggestion => "🔍",
+            Self::Tab => "❐",
+            Self::Bookmark => "★",
+            Self::Ask => "✦",
+            Self::AskPage => "💬",
+            Self::History => "↺",
+            Self::Calculate => "=",
+            Self::Scope => "@",
+            Self::Keyword => "⌕",
+        }
+    }
+
+    pub const fn highlights_query(self) -> bool {
+        matches!(
+            self,
+            Self::Tab | Self::Bookmark | Self::History | Self::SearchSuggestion
+        )
+    }
+}
+
+pub fn suggestion_hint(kind: Kind, selected: bool) -> Option<&'static str> {
+    match kind {
+        Kind::Tab => Some("Switch to tab"),
+        Kind::Calculate => Some("Copy"),
+        Kind::Keyword => Some("Tab"),
+        Kind::History if selected => Some("Shift+Delete to remove"),
+        _ => None,
+    }
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -189,6 +357,7 @@ pub struct Suggestion {
     pub kind: Kind,
     pub title: String,
     pub detail: Option<String>,
+    pub icon: Option<String>,
     pub action: Action,
 }
 
@@ -205,8 +374,135 @@ impl Suggestion {
             kind,
             title: title.into(),
             detail,
+            icon: None,
             action,
         }
+    }
+
+    pub fn with_icon(mut self, icon: Option<String>) -> Self {
+        self.icon = icon;
+        self
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct MatchedText {
+    pub before: String,
+    pub matched: Option<String>,
+    pub after: String,
+}
+
+/// Splits `text` around the first case-insensitive occurrence of `query`,
+/// preserving the original casing and Unicode scalar boundaries of `text`.
+pub fn match_text(text: &str, query: &str) -> MatchedText {
+    if query.is_empty() {
+        return MatchedText {
+            before: text.into(),
+            matched: None,
+            after: String::new(),
+        };
+    }
+    let lowered_query = query.to_lowercase();
+    if lowered_query.is_empty() {
+        return MatchedText {
+            before: text.into(),
+            matched: None,
+            after: String::new(),
+        };
+    }
+    let mut lowered_text = String::with_capacity(text.len());
+    // Map byte offsets in `lowered_text` back to scalar boundaries in `text`.
+    let mut map = Vec::with_capacity(text.chars().count() + 1);
+    for (source_byte, ch) in text.char_indices() {
+        map.push((lowered_text.len(), source_byte));
+        for lower_ch in ch.to_lowercase() {
+            lowered_text.push(lower_ch);
+        }
+    }
+    map.push((lowered_text.len(), text.len()));
+    let Some(lower_start) = lowered_text.find(&lowered_query) else {
+        return MatchedText {
+            before: text.into(),
+            matched: None,
+            after: String::new(),
+        };
+    };
+    let lower_end = lower_start + lowered_query.len();
+    let start_index = map
+        .partition_point(|&(lowered, _)| lowered <= lower_start)
+        .saturating_sub(1);
+    let end_index = map.partition_point(|&(lowered, _)| lowered < lower_end);
+    let source_start = map.get(start_index).map_or(0, |&(_, src)| src);
+    let source_end = map.get(end_index).map_or(text.len(), |&(_, src)| src);
+    MatchedText {
+        before: text[..source_start].into(),
+        matched: Some(text[source_start..source_end].into()),
+        after: text[source_end..].into(),
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum SuggestionIcon {
+    FaviconDataUrl(String),
+    BuiltIn(&'static str),
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuggestionRowView {
+    pub id: String,
+    pub kind: Kind,
+    pub selected: bool,
+    pub icon: SuggestionIcon,
+    pub highlighted: bool,
+    pub title: MatchedText,
+    pub detail: Option<MatchedText>,
+    pub hint: Option<&'static str>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct SuggestionListView {
+    pub aria_label: &'static str,
+    pub padding_px: i32,
+    pub row_height_px: i32,
+    pub rows: Vec<SuggestionRowView>,
+}
+
+pub fn suggestion_list_view(
+    suggestions: &[Suggestion],
+    selected_index: usize,
+    query: &str,
+) -> SuggestionListView {
+    let rows = suggestions
+        .iter()
+        .enumerate()
+        .map(|(index, suggestion)| {
+            let selected = index == selected_index;
+            let highlighted = suggestion.kind.highlights_query();
+            let active_query = if highlighted { query } else { "" };
+            let icon = match suggestion.icon.as_deref().filter(|icon| !icon.is_empty()) {
+                Some(data_url) => SuggestionIcon::FaviconDataUrl(data_url.into()),
+                None => SuggestionIcon::BuiltIn(suggestion.kind.icon_name()),
+            };
+            SuggestionRowView {
+                id: suggestion.id.clone(),
+                kind: suggestion.kind,
+                selected,
+                icon,
+                highlighted,
+                title: match_text(&suggestion.title, active_query),
+                detail: suggestion
+                    .detail
+                    .as_deref()
+                    .map(|detail| match_text(detail, active_query)),
+                hint: suggestion_hint(suggestion.kind, selected),
+            }
+        })
+        .collect();
+    SuggestionListView {
+        aria_label: "Suggestions",
+        padding_px: SUGGESTION_POPUP_PADDING,
+        row_height_px: SUGGESTION_ROW_HEIGHT,
+        rows,
     }
 }
 

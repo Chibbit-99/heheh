@@ -88,3 +88,21 @@ fn limits_marks_across_nodes_and_keeps_the_original_name_and_duration() {
     assert_eq!(HIGHLIGHT_NAME, "sc-found");
     assert_eq!(SHOWN_FOR, Duration::from_secs(4));
 }
+
+#[test]
+fn generates_safe_custom_highlight_script_and_css_rule() {
+    use scterra::mark_found::{MARK_FOUND_CSS, mark_found_script, split_find_words};
+
+    assert_eq!(
+        split_find_words("  cardamom   rhubarb\t"),
+        ["cardamom", "rhubarb"]
+    );
+    assert_eq!(mark_found_script("[data-turn]", &[]), None);
+    assert_eq!(mark_found_script("   ", &["word"]), None);
+    let script = mark_found_script("[data-turn], [data-search-item]", &["cardamom", ""]).unwrap();
+    assert!(script.contains("\"sc-found\""));
+    assert!(script.contains("4000"));
+    assert!(script.contains("200"));
+    assert!(script.contains("url.searchParams.delete('find')"));
+    assert!(MARK_FOUND_CSS.contains("::highlight(sc-found)"));
+}

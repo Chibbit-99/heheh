@@ -23,7 +23,8 @@ pub struct BookmarkGroup {
     pub parent_id: Option<u64>,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(tag = "kind", content = "id", rename_all = "lowercase")]
 pub enum BarItem {
     Bookmark(u64),
     Group(u64),

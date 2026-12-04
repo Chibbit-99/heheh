@@ -138,6 +138,22 @@ small { display: block; color: var(--sc-text-muted); }
     border-radius: var(--sc-radius-md);
     padding: 8px 12px;
 }
+
+.flags-banner {
+    display: flex;
+    flex-wrap: wrap;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 14px;
+    border: 1px solid var(--sc-border);
+    border-radius: var(--sc-radius-lg);
+    background: var(--sc-surface);
+    margin-bottom: 16px;
+}
+.flags-banner p { margin: 0; color: var(--sc-text-muted); }
+[data-flag-row] > span { display: flex; align-items: center; gap: 10px; flex-shrink: 0; }
+
 .site-appearance-editor textarea {
     width: 100%;
     resize: vertical;

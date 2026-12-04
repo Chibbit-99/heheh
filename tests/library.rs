@@ -473,3 +473,190 @@ fn permissions_list_is_sorted_by_origin_and_permission() {
     assert_eq!(store.get("https://a.dev", "camera"), None);
     assert_eq!(store.list().len(), 2);
 }
+
+#[test]
+fn shared_library_types_labels_internal_pages_and_bookmark_helpers_match_reference() {
+    use serde_json::json;
+
+    let groups = vec![
+        BookmarkGroup {
+            id: 1,
+            name: "Work".into(),
+            position: 2,
+            parent_id: None,
+        },
+        BookmarkGroup {
+            id: 2,
+            name: "Specs".into(),
+            position: 0,
+            parent_id: Some(1),
+        },
+        BookmarkGroup {
+            id: 3,
+            name: "Home".into(),
+            position: 4,
+            parent_id: None,
+        },
+    ];
+    let tree = folder_tree(&groups);
+    assert_eq!(
+        tree.iter()
+            .map(|(group, depth, path)| (group.id, *depth, path.as_str()))
+            .collect::<Vec<_>>(),
+        [(1, 0, "Work"), (2, 1, "Work / Specs"), (3, 0, "Home")]
+    );
+
+    let bookmarks = vec![
+        LibraryBookmark {
+            id: 10,
+            url: "https://WWW.Example.com/docs/?a=1#frag".into(),
+            title: "Docs".into(),
+            created_at: 1,
+            group_id: None,
+            position: 1,
+            icon: None,
+        },
+        LibraryBookmark {
+            id: 5,
+            url: "https://example.com/docs?a=1".into(),
+            title: "Older duplicate".into(),
+            created_at: 0,
+            group_id: Some(1),
+            position: 0,
+            icon: None,
+        },
+    ];
+    let on_bar = bar_items(&bookmarks, &groups);
+    assert_eq!(on_bar.len(), 3);
+    assert!(matches!(on_bar[0], FolderEntry::Bookmark(b) if b.id == 10));
+    assert!(matches!(on_bar[1], FolderEntry::Group(g) if g.id == 1));
+    assert!(matches!(on_bar[2], FolderEntry::Group(g) if g.id == 3));
+    assert_eq!(folder_items(&bookmarks, &groups, Some(1)).len(), 2);
+
+    assert_eq!(
+        bookmark_key("https://WWW.Example.com/docs///?a=1#section"),
+        "https://example.com/docs?a=1"
+    );
+    assert_eq!(
+        bookmark_key("https://www.example.com/#top"),
+        "https://example.com"
+    );
+    let dupes = duplicate_bookmarks(&bookmarks);
+    assert_eq!(dupes.len(), 1);
+    assert_eq!(
+        dupes[0].iter().map(|entry| entry.id).collect::<Vec<_>>(),
+        [5, 10]
+    );
+
+    assert_eq!(
+        serde_json::to_value(BarItem::Bookmark(7)).unwrap(),
+        json!({"kind": "bookmark", "id": 7})
+    );
+    assert_eq!(
+        serde_json::from_value::<BarItem>(json!({"kind": "group", "id": 3})).unwrap(),
+        BarItem::Group(3)
+    );
+    assert_eq!(
+        serde_json::to_value(DownloadAction::OpenWhenDone).unwrap(),
+        json!("open-when-done")
+    );
+    assert_eq!(
+        serde_json::from_value::<DownloadAction>(json!("copy-image")).unwrap(),
+        DownloadAction::CopyImage
+    );
+    assert!(is_picture_file("photo.JPEG"));
+    assert!(is_picture_file("hero.avif"));
+    assert!(!is_picture_file("vector.svg"));
+
+    assert_eq!(PERMISSION_LABELS.len(), 6);
+    assert_eq!(SitePermission::Camera.label(), "use your camera");
+    assert_eq!(SitePermission::Midi.label(), "use MIDI devices");
+    assert!(is_app_link_permission("app:mailto"));
+    assert!(!is_app_link_permission("app:"));
+    assert!(!is_app_link_permission("camera"));
+    assert!(!quiet_notification_request(QuietMode::Never, false, 10, 0));
+    assert!(quiet_notification_request(QuietMode::Always, true, 0, 10));
+    assert!(quiet_notification_request(QuietMode::Auto, false, 0, 10));
+    assert!(!quiet_notification_request(QuietMode::Auto, true, 2, 0));
+    assert!(quiet_notification_request(QuietMode::Auto, true, 3, 1));
+    assert!(!quiet_notification_request(QuietMode::Auto, true, 4, 2));
+
+    let prompt = PermissionPrompt {
+        id: 9,
+        tab: None,
+        origin: "https://example.com".into(),
+        permissions: vec![SitePermission::Notifications],
+        quiet: true,
+    };
+    assert_eq!(
+        serde_json::to_value(&prompt).unwrap(),
+        json!({
+            "requestId": 9,
+            "origin": "https://example.com",
+            "permissions": ["notifications"],
+            "quiet": true,
+        })
+    );
+
+    let names: Vec<&str> = INTERNAL_PAGES
+        .into_iter()
+        .map(InternalPage::as_str)
+        .collect();
+    assert_eq!(
+        names,
+        [
+            "settings",
+            "ai",
+            "assistant",
+            "history",
+            "bookmarks",
+            "passwords",
+            "downloads",
+            "blocker",
+            "tasks",
+            "watching",
+            "archive",
+            "highlights",
+            "reading",
+            "briefs",
+            "focus",
+            "flags",
+        ]
+    );
+    assert!(is_internal_page("bookmarks"));
+    assert!(!is_internal_page("vpn"));
+
+    let app: WebApp = serde_json::from_value(json!({
+        "id": "docs",
+        "name": "Docs",
+        "url": "https://docs.example.com/",
+    }))
+    .unwrap();
+    assert_eq!(app.name, "Docs");
+    assert_eq!(
+        serde_json::to_value(BackgroundTaskKind::Brief).unwrap(),
+        json!("brief")
+    );
+    assert!(serde_json::from_value::<BackgroundTaskKind>(json!("code")).is_err());
+    assert!(serde_json::from_value::<BackgroundTaskKind>(json!("cloud")).is_err());
+
+    let row: TaskRow = serde_json::from_value(json!({
+        "pid": 42,
+        "kind": "Tab",
+        "name": "Docs",
+        "memoryKb": 1024,
+        "cpu": 1.5,
+        "canEnd": true,
+    }))
+    .unwrap();
+    assert_eq!(row.kind, TaskKind::Tab);
+    assert!(row.can_end);
+
+    let check: LinkCheck = serde_json::from_value(json!({
+        "url": "https://example.com/404",
+        "state": "dead",
+        "status": 404,
+    }))
+    .unwrap();
+    assert_eq!(check.state, LinkState::Dead);
+}

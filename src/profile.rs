@@ -14,6 +14,41 @@ use crate::sidebar_sites::{MAX_SIDEBAR_SITES, SidebarSite};
 const MAX_HISTORY: usize = 10_000;
 const MAX_TABS: usize = 200;
 
+pub const DEFAULT_SIDEBAR_WIDTH: i32 = 240;
+pub const MIN_SIDEBAR_WIDTH: i32 = 180;
+pub const MAX_SIDEBAR_WIDTH: i32 = 400;
+
+pub const DEFAULT_SIDEBAR_SITE_WIDTH: i32 = 400;
+pub const MIN_SIDEBAR_SITE_WIDTH: i32 = 280;
+pub const MAX_SIDEBAR_SITE_WIDTH: i32 = 720;
+
+fn default_sidebar_width() -> i32 {
+    DEFAULT_SIDEBAR_WIDTH
+}
+
+fn is_default_sidebar_width(width: &i32) -> bool {
+    *width == DEFAULT_SIDEBAR_WIDTH
+}
+
+fn default_sidebar_site_width() -> i32 {
+    DEFAULT_SIDEBAR_SITE_WIDTH
+}
+
+fn is_default_sidebar_site_width(width: &i32) -> bool {
+    *width == DEFAULT_SIDEBAR_SITE_WIDTH
+}
+
+fn is_default_new_tab(config: &crate::page_tools::newtab::NewTabConfig) -> bool {
+    *config == crate::page_tools::newtab::NewTabConfig::default()
+}
+
+fn deserialize_new_tab<'de, D: serde::Deserializer<'de>>(
+    deserializer: D,
+) -> Result<crate::page_tools::newtab::NewTabConfig, D::Error> {
+    let raw = serde_json::Value::deserialize(deserializer)?;
+    Ok(crate::page_tools::newtab::NewTabConfig::from_settings(raw).unwrap_or_default())
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(default)]
 pub struct Settings {
@@ -22,13 +57,32 @@ pub struct Settings {
     pub theme: Theme,
     pub vertical_tabs: bool,
     pub sidebar_collapsed: bool,
+    #[serde(
+        default = "default_sidebar_width",
+        skip_serializing_if = "is_default_sidebar_width"
+    )]
+    pub sidebar_width: i32,
     pub sidebar_sites: Vec<SidebarSite>,
+    #[serde(
+        default = "default_sidebar_site_width",
+        skip_serializing_if = "is_default_sidebar_site_width"
+    )]
+    pub sidebar_site_width: i32,
     pub bookmarks_bar: bool,
     pub restore_session: bool,
     pub strip_tracking: bool,
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
     pub site_appearance: crate::site_tweaks::SiteAppearance,
+    #[serde(
+        default,
+        alias = "newTab",
+        deserialize_with = "deserialize_new_tab",
+        skip_serializing_if = "is_default_new_tab"
+    )]
+    pub new_tab: crate::page_tools::newtab::NewTabConfig,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub flags: Vec<String>,
     /// "Open these pages" when scTerra starts, as the original's `startup: 'pages'`.
     pub open_startup_pages: bool,
     pub startup_pages: Vec<String>,
@@ -44,7 +98,9 @@ impl Default for Settings {
             theme: Theme::System,
             vertical_tabs: true,
             sidebar_collapsed: false,
+            sidebar_width: DEFAULT_SIDEBAR_WIDTH,
             sidebar_sites: Vec::new(),
+            sidebar_site_width: DEFAULT_SIDEBAR_SITE_WIDTH,
             bookmarks_bar: true,
             restore_session: true,
             strip_tracking: true,
@@ -54,6 +110,8 @@ impl Default for Settings {
             },
             global_privacy_control: true,
             site_appearance: Default::default(),
+            new_tab: Default::default(),
+            flags: Vec::new(),
             open_startup_pages: false,
             startup_pages: Vec::new(),
             home_page: String::new(),
@@ -139,10 +197,18 @@ pub struct Session {
     pub size: Option<[i32; 2]>,
 }
 
+fn is_false(value: &bool) -> bool {
+    !*value
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub struct Workspace {
     pub id: u64,
     pub name: String,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub focus: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub schedule: Option<crate::tab_tools::schedule::WorkspaceSchedule>,
 }
 
 impl Default for Workspace {
@@ -150,6 +216,8 @@ impl Default for Workspace {
         Self {
             id: 0,
             name: "Personal".into(),
+            focus: false,
+            schedule: None,
         }
     }
 }
@@ -205,6 +273,12 @@ impl Profile {
             Err(error) if error.kind() == io::ErrorKind::NotFound => Data::default(),
             Err(error) => return Err(error),
         };
+        if data.settings.flags.is_empty()
+            && let Ok(file) = File::open(directory.join("flags.json"))
+            && let Ok(flags) = serde_json::from_reader::<_, Vec<String>>(BufReader::new(file))
+        {
+            data.settings.flags = flags;
+        }
         data.validate();
         Ok(Self {
             data,
@@ -321,7 +395,17 @@ impl Profile {
     }
 
     pub fn create_workspace(&mut self, name: &str) -> Option<u64> {
+        self.create_workspace_with_options(name, false, None)
+    }
+
+    pub fn create_workspace_with_options(
+        &mut self,
+        name: &str,
+        focus: bool,
+        schedule: Option<crate::tab_tools::schedule::WorkspaceSchedule>,
+    ) -> Option<u64> {
         let name = name.trim();
+        let schedule = schedule.filter(crate::tab_tools::schedule::WorkspaceSchedule::is_valid);
         if self.data.workspaces.len() >= 40 || !self.valid_workspace_name(name, None) {
             return None;
         }
@@ -336,13 +420,35 @@ impl Profile {
         self.data.workspaces.push(Workspace {
             id,
             name: name.into(),
+            focus,
+            schedule,
         });
         self.changed();
         Some(id)
     }
 
     pub fn rename_workspace(&mut self, id: u64, name: &str) -> bool {
+        let existing = self
+            .data
+            .workspaces
+            .iter()
+            .find(|workspace| workspace.id == id)
+            .map(|workspace| (workspace.focus, workspace.schedule.clone()));
+        let Some((focus, schedule)) = existing else {
+            return false;
+        };
+        self.update_workspace(id, name, focus, schedule)
+    }
+
+    pub fn update_workspace(
+        &mut self,
+        id: u64,
+        name: &str,
+        focus: bool,
+        schedule: Option<crate::tab_tools::schedule::WorkspaceSchedule>,
+    ) -> bool {
         let name = name.trim();
+        let schedule = schedule.filter(crate::tab_tools::schedule::WorkspaceSchedule::is_valid);
         if !self.valid_workspace_name(name, Some(id)) {
             return false;
         }
@@ -354,8 +460,10 @@ impl Profile {
         else {
             return false;
         };
-        if workspace.name != name {
+        if workspace.name != name || workspace.focus != focus || workspace.schedule != schedule {
             workspace.name = name.into();
+            workspace.focus = focus;
+            workspace.schedule = schedule;
             self.changed();
         }
         true
@@ -441,10 +549,28 @@ impl Data {
             .sidebar_sites
             .retain(|site| site.is_valid() && seen_sites.insert(site.url.clone()));
         self.settings.sidebar_sites.truncate(MAX_SIDEBAR_SITES);
+        self.settings.sidebar_width = self
+            .settings
+            .sidebar_width
+            .clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH);
+        self.settings.sidebar_site_width = self
+            .settings
+            .sidebar_site_width
+            .clamp(MIN_SIDEBAR_SITE_WIDTH, MAX_SIDEBAR_SITE_WIDTH);
         if !valid_search_template(&self.settings.search_template) {
             self.settings.search_template = Settings::default().search_template;
         }
         self.settings.site_appearance.validate();
+        if !self.settings.new_tab.valid() {
+            self.settings.new_tab = Default::default();
+        }
+        let mut seen_flags = std::collections::HashSet::new();
+        self.settings.flags.retain(|flag| {
+            crate::privacy::containers::BROWSER_FLAGS
+                .iter()
+                .any(|known| known.id == flag)
+                && seen_flags.insert(flag.clone())
+        });
         // As the original's checks: web addresses only, at most MAX_STARTUP_PAGES, no repeats.
         let mut seen_pages = std::collections::HashSet::new();
         self.settings.startup_pages.retain(|page| {
@@ -472,6 +598,12 @@ impl Data {
         let mut ids = std::collections::HashSet::new();
         self.workspaces
             .retain(|workspace| !workspace.name.trim().is_empty() && ids.insert(workspace.id));
+        for workspace in &mut self.workspaces {
+            workspace.schedule = workspace
+                .schedule
+                .take()
+                .filter(crate::tab_tools::schedule::WorkspaceSchedule::is_valid);
+        }
         if ids.insert(0) {
             self.workspaces.insert(0, Workspace::default());
         }

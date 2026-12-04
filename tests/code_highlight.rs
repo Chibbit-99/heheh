@@ -152,4 +152,19 @@ fn does_not_rewrite_markup_or_unicode() {
         source
     );
     assert_eq!(kinds("<b>text</b>", "markdown"), []);
+    assert_eq!(
+        [
+            TokenKind::Plain,
+            TokenKind::Comment,
+            TokenKind::String,
+            TokenKind::Number,
+            TokenKind::Keyword,
+            TokenKind::Tag,
+            TokenKind::Attr,
+        ]
+        .map(TokenKind::as_str),
+        [
+            "plain", "comment", "string", "number", "keyword", "tag", "attr"
+        ]
+    );
 }

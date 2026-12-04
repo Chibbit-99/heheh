@@ -6,6 +6,7 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
+    native_theme::Theme,
     navigation::is_web,
     profile::{Data, Profile},
 };
@@ -417,6 +418,46 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
             )
         }
         "qr" => ("QR code for this page", super::qr_actions::content(url)),
+        "flags" => {
+            let enabled_refs = data
+                .settings
+                .flags
+                .iter()
+                .map(String::as_str)
+                .collect::<Vec<_>>();
+            let changed = parameter(url, "changed") == "1";
+            let view = scterra::flags_page_view::flags_page_view(&enabled_refs, changed);
+            let mut body = format!(
+                "<div class=\"flags-banner\"><p>{}</p><div class=\"shortcuts\"><a href=\"sc://flags/change?reset=1\">Reset all</a>",
+                escape(view.notice),
+            );
+            if let Some(restart) = view.restart_label {
+                let _ = write!(body, "<span>{}</span>", escape(restart));
+            }
+            body.push_str("</div></div>");
+            for group in &view.groups {
+                if let Some(heading) = group.heading {
+                    let _ = write!(body, "<h2>{}</h2>", escape(heading));
+                }
+                body.push_str("<ul>");
+                for row in &group.rows {
+                    let state = if row.checked { "Enabled" } else { "Default" };
+                    let action_url = make_url("sc://flags/change", &[("toggle", row.id)]);
+                    let toggle_label = if row.checked { "Turn off" } else { "Turn on" };
+                    let _ = write!(
+                        body,
+                        "<li data-search-item data-flag-row=\"{}\"><div><strong>{}</strong><small>{}</small><small>#{}</small></div><span><small>{state}</small><a href=\"{}\">{toggle_label}</a></span></li>",
+                        escape(row.id),
+                        escape(row.name),
+                        escape(row.description),
+                        escape(row.id),
+                        escape(&action_url),
+                    );
+                }
+                body.push_str("</ul>");
+            }
+            ("Flags", body)
+        }
         "site-appearance" => (
             "Site appearance",
             super::site_appearance::render(url, &data.settings.site_appearance),
@@ -459,10 +500,19 @@ fn render(url: &Url, data: &Data, private: bool) -> (i32, String) {
     } else {
         format!("<h1>{title}</h1>")
     };
+    let mut html_attrs = String::from("lang=\"en\"");
+    if data.settings.theme == Theme::Dark {
+        html_attrs.push_str(" data-theme=\"dark\"");
+    }
+    for attr in
+        scterra::fun_flags::root_flag_attributes(data.settings.flags.iter().map(String::as_str))
+    {
+        let _ = write!(html_attrs, " {}=\"\"", escape(&attr));
+    }
     (
         200,
         format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
+            "<!doctype html><html {html_attrs}><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"><title>{title}</title><style>{css}{page_css}</style></head><body data-page=\"{}\">{nav}<main><div class=\"page\">{heading}{content}</div></main></body></html>",
             escape(section),
         ),
     )
@@ -496,6 +546,10 @@ pub fn styles() -> &'static str {
             css.push_str(line);
             css.push('\n');
         }
+        css.push_str(scterra::fun_flags::FUN_FLAGS_CSS);
+        css.push('\n');
+        css.push_str(scterra::mark_found::MARK_FOUND_CSS);
+        css.push('\n');
         css
     })
 }

@@ -46,6 +46,7 @@ pub struct Chrome {
     back: LabelButton,
     forward: LabelButton,
     reload: LabelButton,
+    site_controls: LabelButton,
     star: LabelButton,
 }
 
@@ -62,8 +63,10 @@ pub struct TabLabel {
 
 #[derive(Clone)]
 pub struct Suggestion {
+    pub kind: scterra::omnibox::Kind,
     pub label: String,
     pub detail: String,
+    pub history_url: Option<String>,
     pub action: Command,
 }
 
@@ -95,6 +98,13 @@ impl Chrome {
         let back = button(id, "←", "Back (Alt+Left)", Command::Back);
         let forward = button(id, "→", "Forward (Alt+Right)", Command::Forward);
         let reload = button(id, "↻", "Reload (Ctrl+R)", Command::Reload(false));
+        let site_controls = button(
+            id,
+            "ⓘ",
+            "Site controls",
+            Command::Popup(super::popup_overlay::Action::ToggleSiteControls),
+        );
+        site_controls.set_enabled(0);
         let address = field(id, false, "Search or enter address");
         let star = button(id, "☆", "Bookmark this page (Ctrl+D)", Command::Bookmark);
         let split = button(id, "◫", "Toggle split view", Command::Split);
@@ -104,6 +114,7 @@ impl Chrome {
             View::from(&back),
             View::from(&forward),
             View::from(&reload),
+            View::from(&site_controls),
             View::from(&address),
             View::from(&star),
             View::from(&split),
@@ -206,6 +217,7 @@ impl Chrome {
             back,
             forward,
             reload,
+            site_controls,
             star,
         }
     }
@@ -257,35 +269,50 @@ impl Chrome {
         }
     }
 
+    #[allow(clippy::too_many_arguments)]
     pub fn tabs(
         &self,
         id: WindowId,
         entries: &[TabLabel],
         vertical: bool,
         collapsed: bool,
+        configured_width: i32,
         workspaces: &[Workspace],
         active: u64,
+        flags: &[String],
     ) {
         self.side.set_visible(i32::from(vertical));
         self.top.set_visible(i32::from(!vertical));
+        let focus_mode = workspaces
+            .iter()
+            .find(|ws| ws.id == active)
+            .is_some_and(|ws| ws.focus);
+        self.sidebar_sites
+            .set_hidden(focus_mode || self.toolbar.is_visible() == 0);
         if vertical {
             let sidebar = self.sidebar.borrow();
-            let collapsed = collapsed
-                && !sidebar
-                    .as_ref()
-                    .is_some_and(|sidebar| sidebar.editing.get().is_some());
-            self.sidebar_width.store(
-                if collapsed { 48 } else { SIDEBAR_WIDTH },
-                Ordering::Relaxed,
-            );
+            let editing = sidebar
+                .as_ref()
+                .is_some_and(|sidebar| sidebar.editing.get().is_some());
+            let collapsed = collapsed && !editing;
+            let pixel_width = if collapsed {
+                48
+            } else if editing {
+                configured_width.max(272)
+            } else {
+                configured_width
+            };
+            self.sidebar_width.store(pixel_width, Ordering::Relaxed);
             self.side.invalidate_layout();
             if let Some(sidebar) = sidebar.as_ref() {
                 sidebar.update(
                     entries,
                     collapsed,
+                    configured_width,
                     self.dark.get().unwrap_or(false),
                     workspaces,
                     active,
+                    flags,
                 );
             }
             self.root.layout();
@@ -368,10 +395,45 @@ impl Chrome {
     pub(super) fn set_workspace_editor(
         &self,
         target: Option<super::vertical_tabs::WorkspaceEditor>,
+        workspaces: &[Workspace],
     ) {
         if let Some(sidebar) = self.sidebar.borrow().as_ref() {
-            sidebar.editing.set(target);
-            sidebar.invalid_workspace_name.set(false);
+            sidebar.set_editor(target, workspaces);
+        }
+    }
+
+    pub(super) fn apply_workspace_draft(
+        &self,
+        update: super::vertical_tabs::DraftUpdate,
+        name: &str,
+        from: &str,
+        to: &str,
+    ) {
+        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+            sidebar.apply_draft_update(update, Some(name), Some(from), Some(to));
+        }
+    }
+
+    pub(super) fn build_workspace_submission(
+        &self,
+        name: &str,
+        from: &str,
+        to: &str,
+    ) -> (
+        bool,
+        Option<scterra::tab_tools::schedule::WorkspaceSchedule>,
+    ) {
+        self.sidebar
+            .borrow()
+            .as_ref()
+            .map_or((false, None), |sidebar| {
+                sidebar.build_submission(name, from, to)
+            })
+    }
+
+    pub(super) fn run_sidebar_script(&self, code: &str) {
+        if let Some(sidebar) = self.sidebar.borrow().as_ref() {
+            sidebar.run_script(code);
         }
     }
 
@@ -387,12 +449,13 @@ impl Chrome {
         settings: &Settings,
         entries: &[LibraryBookmark],
         groups: &[BookmarkGroup],
+        focus_mode: bool,
     ) {
         let items = bar_items(entries, groups);
-        self.bookmarks
-            .set_visible(i32::from(settings.bookmarks_bar && !items.is_empty()));
+        let show = settings.bookmarks_bar && !focus_mode && !items.is_empty();
+        self.bookmarks.set_visible(i32::from(show));
         self.bookmarks.remove_all_child_views();
-        if settings.bookmarks_bar {
+        if settings.bookmarks_bar && !focus_mode {
             for item in items.into_iter().take(8) {
                 let control = match item {
                     FolderEntry::Bookmark(bookmark) => {
@@ -422,6 +485,7 @@ impl Chrome {
     pub fn location(
         &self,
         address: Option<&str>,
+        raw_url: &str,
         back: bool,
         forward: bool,
         loading: bool,
@@ -430,6 +494,19 @@ impl Chrome {
         if let Some(address) = address {
             self.address.set_text(Some(&CefString::from(address)));
         }
+        let (padlock, padlock_label, padlock_enabled) = if raw_url.starts_with("https://") {
+            ("🔒", "Site controls — Secure connection", true)
+        } else if raw_url.starts_with("http://") {
+            ("⚠", "Site controls — Not secure", true)
+        } else {
+            ("ⓘ", "Browser page", false)
+        };
+        self.site_controls.set_text(Some(&CefString::from(padlock)));
+        self.site_controls
+            .set_tooltip_text(Some(&CefString::from(padlock_label)));
+        self.site_controls
+            .set_accessible_name(Some(&CefString::from(padlock_label)));
+        self.site_controls.set_enabled(i32::from(padlock_enabled));
         self.back.set_enabled(i32::from(back));
         self.forward.set_enabled(i32::from(forward));
         self.reload
@@ -445,6 +522,30 @@ impl Chrome {
         } else {
             "☆"
         })));
+    }
+
+    pub(super) fn site_controls_anchor(&self) -> (i32, i32) {
+        let size = self.site_controls.size();
+        let mut origin = Point {
+            x: 0,
+            y: size.height + 4,
+        };
+        self.site_controls
+            .convert_point_to_window(Some(&mut origin));
+        (origin.x, origin.y)
+    }
+
+    pub(super) fn open_find_with(&self, query: &str) {
+        self.find.set_text(Some(&CefString::from(query)));
+        self.show_find(true);
+    }
+
+    pub(super) fn copy_text(&self, value: &str) {
+        let before = self.address.text();
+        self.address.set_text(Some(&CefString::from(value)));
+        self.address.select_all(0);
+        self.address.execute_command(TextFieldCommands::COPY);
+        self.address.set_text(Some(&CefString::from(&before)));
     }
 
     pub fn show_find(&self, visible: bool) {
@@ -529,16 +630,27 @@ impl Chrome {
     pub fn suggestions(&self, id: WindowId, entries: &[Suggestion], selected: Option<usize>) {
         self.suggestions.remove_all_child_views();
         for (index, row) in entries.iter().enumerate() {
-            let title = if row.detail.is_empty() {
-                truncate(&row.label, 102)
+            let glyph = row.kind.glyph();
+            let main = if row.detail.is_empty() {
+                format!("{glyph}  {}", truncate(&row.label, 96))
             } else {
                 format!(
-                    "{}   ·   {}",
+                    "{glyph}  {}   ·   {}",
                     truncate(&row.label, 42),
-                    truncate(&row.detail, 75)
+                    truncate(&row.detail, 66)
                 )
             };
-            let choice = button(id, &title, &row.detail, row.action.clone());
+            let is_selected = selected == Some(index);
+            let title = match scterra::omnibox::suggestion_hint(row.kind, is_selected) {
+                Some(hint) => format!("{main}   [{hint}]"),
+                None => main,
+            };
+            let tooltip = if row.detail.is_empty() {
+                &row.label
+            } else {
+                &row.detail
+            };
+            let choice = button(id, &title, tooltip, row.action.clone());
             add(&self.suggestions, View::from(&choice));
             if selected == Some(index) {
                 choice.set_background_color(self.selected_background());
@@ -651,9 +763,16 @@ wrap_textfield_delegate! {
             if !matches!(event.type_, KeyEventType::KEYDOWN | KeyEventType::RAWKEYDOWN) {
                 return 0;
             }
+            if super::popup_overlay::handle_key_code(self.id, event.windows_key_code) {
+                return 1;
+            }
             let key = event.windows_key_code;
             let plain = event.modifiers & (4 | 8 | 128) == 0;
-            self.typed_letter.set(plain && matches!(key, 48..=90 | 186..=192 | 219..=222));
+            let typed = plain && matches!(key, 48..=90 | 186..=192 | 219..=222);
+            self.typed_letter.set(typed);
+            if typed {
+                enqueue(self.id, Command::TypewriterClack);
+            }
             let action = match (self.find, key) {
                 (true, 13) => Command::FindNext(event.modifiers & 2 == 0),
                 (true, 27) => Command::CloseFind,
@@ -664,6 +783,7 @@ wrap_textfield_delegate! {
                     Command::FillAddress(fill)
                 }
                 (false, 35 | 39) if event.modifiers & 2 == 0 && has_autofill(self.id) => Command::AcceptAutofill,
+                (false, 46) if event.modifiers & 2 != 0 => Command::DeleteSuggestedHistory,
                 (false, 27) => Command::CancelAddressEdit,
                 (false, 38) => Command::SuggestStep(-1),
                 (false, 40) => Command::SuggestStep(1),

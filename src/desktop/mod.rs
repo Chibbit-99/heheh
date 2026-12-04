@@ -7,6 +7,7 @@ mod client;
 mod downloads;
 mod file_actions;
 mod pages;
+mod popup_overlay;
 mod print_dialog;
 mod qr_actions;
 mod reader_actions;
@@ -33,7 +34,7 @@ use scterra::{
         NEW_TAB, SEARCH_ENGINES, clean_address, display_address, error_page, is_internal,
         is_new_tab, is_web, openable, resolve,
     },
-    omnibox::{self, Action, Autofill, OpenTab, Options},
+    omnibox::{self, Action, AutofillController, OpenTab, Options},
     profile::{Profile, SavedTab, Session},
 };
 use url::Url;
@@ -56,6 +57,7 @@ struct Application {
     transfers: downloads::Transfers,
     next_window: WindowId,
     startup_urls: Vec<String>,
+    last_scheduled_workspace: Option<u64>,
     quitting: bool,
 }
 
@@ -64,16 +66,18 @@ enum Command {
     None,
     NewTab,
     CollapseSidebar,
+    ResizeSidebar(i32),
     SearchTabs,
     EditWorkspace(Option<vertical_tabs::WorkspaceEditor>),
-    CreateWorkspace(String),
-    RenameWorkspace(u64, String),
+    WorkspaceDraft(vertical_tabs::DraftUpdate, String, String, String),
+    SaveWorkspace(Option<u64>, String, String, String),
     RemoveWorkspace(u64),
     SwitchWorkspace(u64),
     WorkspaceByIndex(usize),
     CloseTab(Option<TabId>),
     TabUtility(tab_utility_actions::Action),
     SidebarSites(sidebar_sites::Action),
+    Popup(popup_overlay::Action),
     Activate(TabId),
     Reopen,
     NextTab(i32),
@@ -91,7 +95,10 @@ enum Command {
     CopyCalculation(String),
     FillAddress(String),
     AcceptAutofill,
+    DeleteSuggestedHistory,
+    TypewriterClack,
     FocusAddress,
+    RestoreAddressFocus(TabId),
     CancelAddressEdit,
     Suggest(String, bool),
     SuggestStep(i32),
@@ -165,10 +172,14 @@ struct WindowState {
     system_dark: bool,
     suggestions: Vec<Suggestion>,
     selection: Option<usize>,
-    autofill: Option<Autofill>,
+    autofill: AutofillController,
+    address_draft: String,
     find_query: String,
     find_match_case: bool,
     print_dialog: Option<print_dialog::Dialog>,
+    popup_host: Option<popup_overlay::PopupHost>,
+    popup: Option<popup_overlay::Popup>,
+    pending_address_focus: Option<(TabId, std::time::Instant)>,
 }
 
 pub fn run() -> Result<i32, Box<dyn Error>> {
@@ -229,6 +240,7 @@ pub fn run() -> Result<i32, Box<dyn Error>> {
             transfers: downloads::Transfers::seed(last_download),
             next_window: 1,
             startup_urls,
+            last_scheduled_workspace: None,
             quitting: false,
         });
     });
@@ -336,12 +348,20 @@ wrap_task! {
 
     impl Task {
         fn execute(&self) {
-            let windows = APP.with(|state| state.borrow().as_ref().map(|app| {
-                app.windows.values().cloned().collect::<Vec<_>>()
-            }));
+            let (windows, profile) = APP.with(|state| {
+                let state = state.borrow();
+                let app = state.as_ref()?;
+                Some((
+                    app.windows.values().cloned().collect::<Vec<_>>(),
+                    app.profile.clone(),
+                ))
+            }).unzip();
             let Some(windows) = windows else { return };
             if windows.is_empty() {
                 return;
+            }
+            if let Some(profile) = profile {
+                check_scheduled_workspaces(&profile, &windows);
             }
             let (time, date) = pages::clock_text();
             let Ok(time) = serde_json::to_string(&time) else { return };
@@ -406,10 +426,14 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         system_dark: false,
         suggestions: Vec::new(),
         selection: None,
-        autofill: None,
+        autofill: AutofillController::default(),
+        address_draft: String::new(),
         find_query: String::new(),
         find_match_case: false,
         print_dialog: None,
+        popup_host: None,
+        popup: None,
+        pending_address_focus: None,
     }));
     APP.with(|app| {
         app.borrow_mut()
@@ -445,6 +469,20 @@ fn make_tab(id: TabId, saved: SavedTab) -> Tab {
 const SHORTCUTS: &[(i32, bool, bool, bool, Command)] = &[
     (b'T' as i32, false, true, false, Command::NewTab),
     (b'E' as i32, true, true, false, Command::SearchTabs),
+    (
+        b'I' as i32,
+        false,
+        true,
+        true,
+        Command::Popup(popup_overlay::Action::ToggleSiteControls),
+    ),
+    (
+        b'I' as i32,
+        false,
+        false,
+        true,
+        Command::Popup(popup_overlay::Action::ToggleSiteControls),
+    ),
     (b'1' as i32, false, true, true, Command::WorkspaceByIndex(0)),
     (b'2' as i32, false, true, true, Command::WorkspaceByIndex(1)),
     (b'3' as i32, false, true, true, Command::WorkspaceByIndex(2)),
@@ -563,6 +601,7 @@ wrap_window_delegate! {
                 }
                 if let Some(bounds) = bounds {
                     print_dialog::resize(&state, bounds);
+                    popup_overlay::resize(&state, bounds);
                 }
             }
         }
@@ -592,6 +631,7 @@ wrap_window_delegate! {
             chrome::flex(&window_layout, View::from(&chrome.root), 1);
             let mut context = state.borrow().context.clone();
             chrome.attach(window, self.id, &mut context);
+            popup_overlay::attach(&state, window, &mut context);
             set_drag_area(window);
             if let Some(mut icon) = image_create() {
                 icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
@@ -606,6 +646,9 @@ wrap_window_delegate! {
             sidebar_sites::refresh(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
+                let tab = active_id(&state);
+                state.borrow_mut().pending_address_focus =
+                    Some((tab, std::time::Instant::now()));
                 enqueue(self.id, Command::FocusAddress);
             }
         }
@@ -811,17 +854,34 @@ wrap_browser_view_delegate! {
     impl ViewDelegate {
         fn on_focus(&self, _view: Option<&mut View>) {
             if let Some(window) = state(self.id) {
-                let changed = {
+                let (changed, restore_address_focus, restore_popup_focus) = {
                     let mut state = window.borrow_mut();
-                    if state.split.is_some_and(|split| split.contains(&self.tab)) && state.active != self.tab {
+                    let restore_popup = state.popup.is_some();
+                    let restore = !restore_popup
+                        && state.pending_address_focus.is_some_and(|(t, since)| {
+                            t == self.tab
+                                && since.elapsed() < std::time::Duration::from_millis(600)
+                        })
+                        && state.active == self.tab;
+                    let split_changed = if state
+                        .split
+                        .is_some_and(|split| split.contains(&self.tab))
+                        && state.active != self.tab
+                    {
                         state.active = self.tab;
                         true
                     } else {
                         false
-                    }
+                    };
+                    (split_changed, restore, restore_popup)
                 };
                 if changed {
                     refresh(&window, true);
+                }
+                if restore_popup_focus {
+                    enqueue(self.id, Command::Popup(popup_overlay::Action::RestoreFocus));
+                } else if restore_address_focus {
+                    enqueue(self.id, Command::RestoreAddressFocus(self.tab));
                 }
             }
         }
@@ -868,18 +928,22 @@ fn refresh(window: &BrowserWindow, location: bool) {
             state.private,
         )
     };
-    let Some((vertical, collapsed, bookmarked, workspaces)) = profile.lock().ok().map(|profile| {
-        (
-            profile.data.settings.vertical_tabs,
-            profile.data.settings.sidebar_collapsed,
-            profile
-                .data
-                .bookmarks
-                .iter()
-                .any(|bookmark| bookmark.url == url),
-            profile.data.workspaces.clone(),
-        )
-    }) else {
+    let Some((vertical, collapsed, sidebar_width, bookmarked, workspaces, flags)) =
+        profile.lock().ok().map(|profile| {
+            (
+                profile.data.settings.vertical_tabs,
+                profile.data.settings.sidebar_collapsed,
+                profile.data.settings.sidebar_width,
+                profile
+                    .data
+                    .bookmarks
+                    .iter()
+                    .any(|bookmark| bookmark.url == url),
+                profile.data.workspaces.clone(),
+                profile.data.settings.flags.clone(),
+            )
+        })
+    else {
         return;
     };
     let browser = active.and_then(|view| view.browser());
@@ -887,6 +951,7 @@ fn refresh(window: &BrowserWindow, location: bool) {
     let location = location.then_some(shown.as_ref());
     chrome.location(
         location,
+        &url,
         browser
             .as_ref()
             .is_some_and(|browser| browser.can_go_back() != 0),
@@ -896,7 +961,27 @@ fn refresh(window: &BrowserWindow, location: bool) {
         loading,
         bookmarked,
     );
-    chrome.tabs(id, &labels, vertical, collapsed, &workspaces, workspace);
+    chrome.tabs(
+        id,
+        &labels,
+        vertical,
+        collapsed,
+        sidebar_width,
+        &workspaces,
+        workspace,
+        &flags,
+    );
+    let focus_mode = workspaces
+        .iter()
+        .find(|ws| ws.id == workspace)
+        .is_some_and(|ws| ws.focus);
+    if let Ok(profile) = profile.lock() {
+        let settings = profile.data.settings.clone();
+        let bookmarks = profile.data.library.bookmarks.list();
+        let folders = profile.data.library.bookmarks.groups();
+        drop(profile);
+        chrome.bookmarks(id, &settings, &bookmarks, &folders, focus_mode);
+    }
     if let Some(native) = native.filter(|window| window.is_valid() != 0) {
         chrome.fit_site_panel(native.size().width);
         let name = if private {
@@ -926,16 +1011,27 @@ fn refresh_theme(window: &BrowserWindow) {
 }
 
 fn refresh_bookmarks(window: &BrowserWindow) {
-    let (id, chrome, profile) = {
+    let (id, chrome, profile, active_ws) = {
         let window = window.borrow();
-        (window.id, window.chrome.clone(), window.profile.clone())
+        let ws = window
+            .tabs
+            .iter()
+            .find(|t| t.id == window.active)
+            .map_or(0, |t| t.saved.workspace);
+        (window.id, window.chrome.clone(), window.profile.clone(), ws)
     };
     if let (Some(chrome), Ok(profile)) = (chrome, profile.lock()) {
         let settings = profile.data.settings.clone();
         let bookmarks = profile.data.library.bookmarks.list();
         let folders = profile.data.library.bookmarks.groups();
+        let focus_mode = profile
+            .data
+            .workspaces
+            .iter()
+            .find(|ws| ws.id == active_ws)
+            .is_some_and(|ws| ws.focus);
         drop(profile);
-        chrome.bookmarks(id, &settings, &bookmarks, &folders);
+        chrome.bookmarks(id, &settings, &bookmarks, &folders, focus_mode);
     }
     // As the original's publishBookmarks: a bookmark with no icon asks its site once.
     site_icons::fill_missing(window);
@@ -1016,6 +1112,8 @@ fn switch_workspace(window: &BrowserWindow, id: u64) {
             },
             true,
         );
+        let tab = active_id(window);
+        window.borrow_mut().pending_address_focus = Some((tab, std::time::Instant::now()));
         if let Some(chrome) = active_chrome(window) {
             chrome.address.request_focus();
         }
@@ -1027,6 +1125,7 @@ fn active_id(window: &BrowserWindow) -> TabId {
 }
 
 fn focus_page(window: &BrowserWindow) {
+    window.borrow_mut().pending_address_focus = None;
     if let Some(view) = active_view(window) {
         view.request_focus();
     }
@@ -1043,7 +1142,8 @@ fn activate(window: &BrowserWindow, id: TabId) {
     }
     {
         let mut state = window.borrow_mut();
-        state.autofill = None;
+        state.autofill.dismiss();
+        state.address_draft.clear();
         let Some(workspace) = state
             .tabs
             .iter()
@@ -1137,6 +1237,7 @@ fn close_tab_with_history(window: &BrowserWindow, id: TabId, record: bool) {
     if let (Some(chrome), Some(view)) = (chrome, removed.view) {
         chrome.pages.remove_child_view(Some(&mut View::from(&view)));
     }
+    maybe_forget_closed_site(window, &removed.saved.url);
     if let Some(workspace) = replacement_workspace {
         add_tab(
             window,
@@ -1309,9 +1410,10 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
     let (scope, query) = omnibox::scope_from_input(input)
         .map_or((None, input), |(scope, query)| (Some(scope), query));
     let needle = query.trim().to_lowercase();
-    let (rows, autofill) = {
-        let state = window.borrow();
-        let Ok(profile) = state.profile.lock() else {
+    let (rows, autofill_sel) = {
+        let mut state = window.borrow_mut();
+        let profile_arc = state.profile.clone();
+        let Ok(profile) = profile_arc.lock() else {
             return;
         };
         let mut history = profile
@@ -1327,49 +1429,71 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
         let mut autofill_visits = history.clone();
         autofill_visits.sort_by_key(|visit| std::cmp::Reverse((visit.count, visit.last_ms)));
         history.truncate(100);
-        let tabs = state
+        let tab_snapshots = state
             .tabs
             .iter()
-            .map(|tab| OpenTab {
-                id: tab.id,
-                url: &tab.saved.url,
-                title: &tab.saved.title,
+            .map(|tab| (tab.id, tab.saved.url.clone(), tab.saved.title.clone()))
+            .collect::<Vec<_>>();
+        let tabs = tab_snapshots
+            .iter()
+            .map(|(id, url, title)| OpenTab {
+                id: *id,
+                url,
+                title,
             })
             .collect::<Vec<_>>();
-        let template = profile.data.settings.search_template.as_str();
+        let active_tab_id = state.active;
+        let template = profile.data.settings.search_template.clone();
         let name = SEARCH_ENGINES
             .iter()
             .find(|(_, url)| *url == template)
             .map_or("the web", |(name, _)| *name);
         let keywords = scterra::navigation::default_search_keywords();
-        let autofill = if complete && scope.is_none() && profile.data.settings.address_autofill {
-            let urls = profile
-                .data
-                .bookmarks
-                .iter()
-                .map(|item| item.url.as_str())
-                .chain(autofill_visits.iter().map(|item| item.url.as_str()))
-                .chain(tabs.iter().map(|tab| tab.url));
-            omnibox::inline_autofill(input, urls)
-        } else {
-            None
-        };
+        let allow_autofill = complete && scope.is_none() && profile.data.settings.address_autofill;
+        let autofill_urls = profile
+            .data
+            .bookmarks
+            .iter()
+            .map(|item| item.url.clone())
+            .chain(autofill_visits.iter().map(|item| item.url.clone()))
+            .chain(tab_snapshots.iter().map(|(_, url, _)| url.clone()))
+            .collect::<Vec<_>>();
+        let input_utf16 = input.encode_utf16().count();
+        let prev_draft = state.address_draft.clone();
+        state.address_draft = input.to_owned();
+        if allow_autofill {
+            state
+                .autofill
+                .note_input(Some(&prev_draft), input, Some(input_utf16));
+        }
+        let autofill_sel = state.autofill.update(
+            Some(input),
+            autofill_urls.iter().map(String::as_str),
+            allow_autofill,
+            Some((input_utf16, input_utf16)),
+        );
+        let current_autofill = state.autofill.current().cloned();
         let rows = omnibox::build_suggestions(
             query,
             &Options {
                 history: &history,
                 bookmarks: &profile.data.bookmarks,
                 tabs: &tabs,
-                active_tab: Some(state.active),
-                engine: (name, template),
+                active_tab: Some(active_tab_id),
+                engine: (name, &template),
                 scope,
                 keywords: &keywords,
-                autofill: autofill.as_ref(),
+                autofill: current_autofill.as_ref(),
                 ..Options::default()
             },
         )
         .into_iter()
         .filter_map(|row| {
+            let kind = row.kind;
+            let history_url = match (&kind, &row.action) {
+                (omnibox::Kind::History, Action::Navigate(address)) => Some(address.clone()),
+                _ => None,
+            };
             let action = match row.action {
                 Action::Navigate(address) => {
                     if scterra::navigation::is_javascript_address(&address) {
@@ -1385,32 +1509,33 @@ fn suggest(window: &BrowserWindow, input: &str, complete: bool) {
                 Action::Ask(_) | Action::AskPage(_) => return None,
             };
             Some(Suggestion {
+                kind,
                 label: row.title,
                 detail: row.detail.unwrap_or_default(),
+                history_url,
                 action,
             })
         })
         .collect();
-        (rows, autofill)
+        (rows, autofill_sel)
     };
-    if let Some(fill) = &autofill
+    if let Some(sel) = autofill_sel
         && let Some(chrome) = active_chrome(window)
         && chrome.address.has_focus() != 0
     {
         chrome
             .address
-            .set_text(Some(&CefString::from(fill.text.as_str())));
+            .set_text(Some(&CefString::from(sel.text.as_str())));
         chrome.address.select_range(Some(&Range {
-            from: input.encode_utf16().count() as u32,
-            to: fill.text.encode_utf16().count() as u32,
+            from: sel.from_utf16 as u32,
+            to: sel.to_utf16 as u32,
         }));
     }
-    window.borrow_mut().autofill = autofill;
     set_suggestions(window, rows, None);
 }
 
 fn has_autofill(id: WindowId) -> bool {
-    state(id).is_some_and(|window| window.borrow().autofill.is_some())
+    state(id).is_some_and(|window| window.borrow().autofill.current().is_some())
 }
 
 fn keyword_fill(window: WindowId, input: &str) -> Option<String> {
@@ -1548,7 +1673,7 @@ fn remove_workspace(window: &BrowserWindow, id: u64) {
         if let Some(chrome) = active_chrome(window)
             && chrome.workspace_editor() == Some(vertical_tabs::WorkspaceEditor::Existing(id))
         {
-            chrome.set_workspace_editor(None);
+            chrome.set_workspace_editor(None, &[]);
         }
 
         if active_workspace(window) == id {
@@ -1699,7 +1824,59 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
             }
             return;
         }
+        let toggle = pages::parameter(route, "toggle");
+        if !toggle.is_empty() {
+            toggle_setting(window, &toggle);
+            load_tab(window, id, "sc://settings/");
+            return;
+        }
+        if pages::parameter(route, "play-chime") == "1" {
+            play_chime(window);
+            load_tab(window, id, "sc://settings/");
+            return;
+        }
+        let chime = pages::parameter(route, "chime");
+        if let Some(kind) = scterra::chime::ChimeSound::parse(&chime) {
+            if let Ok(mut profile) = profile.lock() {
+                profile.data.library.values.set(
+                    "focus-chime",
+                    serde_json::Value::String(kind.as_str().into()),
+                );
+                profile.changed();
+                flush(&mut profile);
+            }
+            play_chime(window);
+            load_tab(window, id, "sc://settings/");
+            return;
+        }
         settings_change(window, id, route);
+        return;
+    }
+    if section == "flags" {
+        if let Ok(mut profile) = profile.lock() {
+            if pages::parameter(route, "reset") == "1" {
+                profile.data.settings.flags.clear();
+            } else {
+                let toggle = pages::parameter(route, "toggle");
+                if scterra::fun_flags::valid_flag_id(&toggle) {
+                    if let Some(pos) = profile
+                        .data
+                        .settings
+                        .flags
+                        .iter()
+                        .position(|item| item == &toggle)
+                    {
+                        profile.data.settings.flags.remove(pos);
+                    } else {
+                        profile.data.settings.flags.push(toggle);
+                    }
+                }
+            }
+            profile.changed();
+            flush(&mut profile);
+        }
+        refresh_profile_chrome(&profile);
+        load_tab(window, id, "sc://flags/?changed=1");
         return;
     }
     if section != "history" {
@@ -1826,49 +2003,80 @@ fn dispatch(id: WindowId, command: Command) {
     match command {
         Command::None => {}
         Command::SidebarSites(action) => sidebar_sites::run(&window, action),
+        Command::Popup(action) => popup_overlay::run(&window, action),
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
-        Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
+        Command::ResizeSidebar(width) => {
+            let clamped = width.clamp(
+                vertical_tabs::MIN_SIDEBAR_WIDTH,
+                vertical_tabs::MAX_SIDEBAR_WIDTH,
+            );
+            let profile = window.borrow().profile.clone();
+            if let Ok(mut profile) = profile.lock()
+                && profile.data.settings.sidebar_width != clamped
+            {
+                profile.data.settings.sidebar_width = clamped;
+                profile.changed();
+                flush(&mut profile);
+            }
+            refresh_profile_chrome(&profile);
+        }
+        Command::SearchTabs => popup_overlay::run(&window, popup_overlay::Action::OpenTabSearch),
         Command::EditWorkspace(target) => {
+            let workspaces = window
+                .borrow()
+                .profile
+                .lock()
+                .map(|p| p.data.workspaces.clone())
+                .unwrap_or_default();
             if let Some(chrome) = active_chrome(&window) {
-                chrome.set_workspace_editor(target);
+                chrome.set_workspace_editor(target, &workspaces);
             }
             refresh(&window, false);
         }
-        Command::CreateWorkspace(name) => {
-            let profile = window.borrow().profile.clone();
-            let created = profile.lock().ok().and_then(|mut profile| {
-                let id = profile.create_workspace(&name)?;
-                flush(&mut profile);
-                Some(id)
-            });
-            if let Some(created) = created {
-                if let Some(chrome) = active_chrome(&window) {
-                    chrome.set_workspace_editor(None);
-                }
-                switch_workspace(&window, created);
-                refresh_profile_chrome(&profile);
-            } else if let Some(chrome) = active_chrome(&window) {
-                chrome.show_workspace_name_error();
-                refresh(&window, false);
-            }
-        }
-        Command::RenameWorkspace(id, name) => {
-            let profile = window.borrow().profile.clone();
-            let renamed = profile.lock().is_ok_and(|mut profile| {
-                if !profile.rename_workspace(id, &name) {
-                    return false;
-                }
-                flush(&mut profile);
-                true
-            });
+        Command::WorkspaceDraft(update, name, from, to) => {
             if let Some(chrome) = active_chrome(&window) {
-                if renamed {
-                    chrome.set_workspace_editor(None);
-                } else {
+                chrome.apply_workspace_draft(update, &name, &from, &to);
+            }
+            refresh(&window, false);
+        }
+        Command::SaveWorkspace(existing_id, name, from, to) => {
+            let (focus, schedule) = active_chrome(&window).map_or((false, None), |chrome| {
+                chrome.build_workspace_submission(&name, &from, &to)
+            });
+            let profile = window.borrow().profile.clone();
+            if let Some(ws_id) = existing_id {
+                let updated = profile.lock().is_ok_and(|mut profile| {
+                    if !profile.update_workspace(ws_id, &name, focus, schedule) {
+                        return false;
+                    }
+                    flush(&mut profile);
+                    true
+                });
+                if let Some(chrome) = active_chrome(&window) {
+                    if updated {
+                        chrome.set_workspace_editor(None, &[]);
+                    } else {
+                        chrome.show_workspace_name_error();
+                    }
+                }
+                refresh_profile_chrome(&profile);
+            } else {
+                let created = profile.lock().ok().and_then(|mut profile| {
+                    let id = profile.create_workspace_with_options(&name, focus, schedule)?;
+                    flush(&mut profile);
+                    Some(id)
+                });
+                if let Some(created) = created {
+                    if let Some(chrome) = active_chrome(&window) {
+                        chrome.set_workspace_editor(None, &[]);
+                    }
+                    switch_workspace(&window, created);
+                    refresh_profile_chrome(&profile);
+                } else if let Some(chrome) = active_chrome(&window) {
                     chrome.show_workspace_name_error();
+                    refresh(&window, false);
                 }
             }
-            refresh_profile_chrome(&profile);
         }
         Command::RemoveWorkspace(id) => remove_workspace(&window, id),
         Command::SwitchWorkspace(workspace) => switch_workspace(&window, workspace),
@@ -1895,6 +2103,8 @@ fn dispatch(id: WindowId, command: Command) {
                 },
                 true,
             );
+            let tab = active_id(&window);
+            window.borrow_mut().pending_address_focus = Some((tab, std::time::Instant::now()));
             dispatch(id, Command::FocusAddress);
         }
         Command::CloseTab(tab) => close_tab(&window, tab.unwrap_or_else(|| active_id(&window))),
@@ -2000,7 +2210,12 @@ fn dispatch(id: WindowId, command: Command) {
         }
         Command::Page(url) => navigate(&window, url),
         Command::AddressEnter(raw, complete) => {
-            let autofill = window.borrow_mut().autofill.take();
+            let autofill = {
+                let mut state = window.borrow_mut();
+                let current = state.autofill.current().cloned();
+                state.autofill.dismiss();
+                current
+            };
             let completed = complete.then(|| omnibox::complete_domain(&raw)).flatten();
             let selected = {
                 let state = window.borrow();
@@ -2032,14 +2247,7 @@ fn dispatch(id: WindowId, command: Command) {
         }
         Command::CopyCalculation(answer) => {
             if let Some(chrome) = active_chrome(&window) {
-                let before = chrome.address.text();
-                chrome.address.request_focus();
-                chrome
-                    .address
-                    .set_text(Some(&CefString::from(answer.as_str())));
-                chrome.address.select_all(0);
-                chrome.address.execute_command(TextFieldCommands::COPY);
-                chrome.address.set_text(Some(&CefString::from(&before)));
+                chrome.copy_text(&answer);
                 set_suggestions(&window, Vec::new(), None);
             }
         }
@@ -2057,9 +2265,45 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::AcceptAutofill => {
-            let autofill = window.borrow_mut().autofill.take();
-            if let Some(autofill) = autofill {
-                dispatch(id, Command::FillAddress(autofill.text));
+            let current = active_chrome(&window)
+                .map(|chrome| CefString::from(&chrome.address.text()).to_string());
+            let accepted = window.borrow_mut().autofill.accept(current.as_deref());
+            if let Some(text) = accepted {
+                dispatch(id, Command::FillAddress(text));
+            }
+        }
+        Command::DeleteSuggestedHistory => {
+            let target_url = {
+                let state = window.borrow();
+                state
+                    .selection
+                    .and_then(|index| state.suggestions.get(index))
+                    .and_then(|row| row.history_url.clone())
+            };
+            if let Some(target_url) = target_url {
+                let profile = window.borrow().profile.clone();
+                if let Ok(mut profile) = profile.lock() {
+                    let before = profile.data.history.len();
+                    profile.data.history.retain(|visit| visit.url != target_url);
+                    if profile.data.history.len() != before {
+                        profile.changed();
+                        flush(&mut profile);
+                    }
+                }
+                if let Some(chrome) = active_chrome(&window) {
+                    let current = CefString::from(&chrome.address.text()).to_string();
+                    suggest(&window, &current, false);
+                }
+            }
+        }
+        Command::TypewriterClack => {
+            let enabled = window
+                .borrow()
+                .profile
+                .lock()
+                .is_ok_and(|p| p.data.settings.flags.iter().any(|f| f == "clicky-keys"));
+            if enabled && let Some(chrome) = active_chrome(&window) {
+                chrome.run_sidebar_script(scterra::fun_flags::clack_script());
             }
         }
         Command::FocusAddress => {
@@ -2068,11 +2312,38 @@ fn dispatch(id: WindowId, command: Command) {
                 chrome.address.select_all(0);
             }
         }
+        Command::RestoreAddressFocus(tab) => {
+            if active_id(&window) == tab
+                && is_new_tab(&active_saved(&window).url)
+                && let Some(chrome) = active_chrome(&window)
+                && chrome.address.has_focus() == 0
+            {
+                chrome.address.request_focus();
+            }
+        }
         Command::CancelAddressEdit => {
-            window.borrow_mut().autofill.take();
-            set_suggestions(&window, Vec::new(), None);
-            refresh(&window, true);
-            focus_page(&window);
+            let (had_popup, reverted) = {
+                let mut state = window.borrow_mut();
+                let had_suggestions = !state.suggestions.is_empty();
+                let was_autofilled = state.autofill.dismiss();
+                let draft = was_autofilled.then(|| state.address_draft.clone());
+                (had_suggestions || was_autofilled, draft)
+            };
+            if had_popup {
+                set_suggestions(&window, Vec::new(), None);
+                if let (Some(typed), Some(chrome)) = (reverted, active_chrome(&window)) {
+                    chrome
+                        .address
+                        .set_text(Some(&CefString::from(typed.as_str())));
+                    let end = typed.encode_utf16().count() as u32;
+                    chrome
+                        .address
+                        .select_range(Some(&Range { from: end, to: end }));
+                }
+            } else {
+                refresh(&window, true);
+                focus_page(&window);
+            }
         }
         Command::Suggest(query, complete) => suggest(&window, &query, complete),
         Command::SuggestStep(step) => {
@@ -2093,7 +2364,7 @@ fn dispatch(id: WindowId, command: Command) {
             set_suggestions(&window, entries, selection);
         }
         Command::HideSuggestions => {
-            window.borrow_mut().autofill.take();
+            window.borrow_mut().autofill.dismiss();
             set_suggestions(&window, Vec::new(), None);
         }
         Command::Back => {
@@ -2144,6 +2415,7 @@ fn dispatch(id: WindowId, command: Command) {
             }
         }
         Command::Quit => {
+            forget_quit_sites(&window);
             persist_sessions();
             let windows = APP.with(|state| {
                 let mut state = state.borrow_mut();
@@ -2325,6 +2597,7 @@ const MENU: &[(&str, Command)] = &[
     ("Downloads", Command::Page("sc://downloads/")),
     ("Toggle bookmarks bar", Command::BookmarksBar),
     ("Settings", Command::Page("sc://settings/")),
+    ("Experimental flags", Command::Page("sc://flags/")),
     ("Open file", Command::OpenFile),
     ("Save page as HTML", Command::SaveHtml),
     ("Reader view", Command::ToggleReader),
@@ -2339,6 +2612,154 @@ const MENU: &[(&str, Command)] = &[
     ("Developer tools", Command::DevTools),
     ("Quit", Command::Quit),
 ];
+
+fn play_chime(window: &BrowserWindow) {
+    let kind = window
+        .borrow()
+        .profile
+        .lock()
+        .ok()
+        .and_then(|profile| {
+            profile
+                .data
+                .library
+                .values
+                .get("focus-chime")
+                .and_then(|value| value.as_str())
+                .and_then(scterra::chime::ChimeSound::parse)
+        })
+        .unwrap_or(scterra::chime::ChimeSound::Chime);
+    if let Some(script) = scterra::chime::chime_playback_script(kind, 80.0)
+        && let Some(chrome) = active_chrome(window)
+    {
+        chrome.run_sidebar_script(&script);
+    }
+}
+
+fn check_scheduled_workspaces(profile: &SharedProfile, windows: &[BrowserWindow]) {
+    let now = jiff::Zoned::now();
+    let due = profile.lock().ok().and_then(|profile| {
+        profile
+            .data
+            .workspaces
+            .iter()
+            .find(|ws| {
+                ws.schedule
+                    .as_ref()
+                    .is_some_and(|sched| sched.is_valid() && sched.covers(&now))
+            })
+            .map(|ws| (ws.id, ws.focus))
+    });
+    let changed = APP.with(|state| {
+        let mut borrow = state.borrow_mut();
+        let app = borrow.as_mut()?;
+        let next_id = due.map(|(id, _)| id);
+        if app.last_scheduled_workspace != next_id {
+            app.last_scheduled_workspace = next_id;
+            due
+        } else {
+            None
+        }
+    });
+    if let Some((ws_id, is_focus)) = changed {
+        for window in windows {
+            if !window.borrow().private {
+                switch_workspace(window, ws_id);
+                if is_focus {
+                    play_chime(window);
+                }
+            }
+        }
+    }
+}
+
+fn maybe_forget_closed_site(window: &BrowserWindow, closed_url: &str) {
+    let Some(site) = scterra::site_tweaks::site_of(closed_url) else {
+        return;
+    };
+    let (profile, context, private) = {
+        let state = window.borrow();
+        (state.profile.clone(), state.context.clone(), state.private)
+    };
+    if private {
+        return;
+    }
+    let rule = profile
+        .lock()
+        .ok()
+        .map(|p| popup_overlay::forget_rule_for_site(&p.data.library.values, closed_url))
+        .unwrap_or(scterra::site_controls_view::ForgetRule::Keep);
+    if rule != scterra::site_controls_view::ForgetRule::Tabs {
+        return;
+    }
+    let still_open = profile_windows(&profile).iter().any(|win| {
+        win.borrow().tabs.iter().any(|tab| {
+            scterra::site_tweaks::site_of(&tab.saved.url).as_deref() == Some(site.as_str())
+        })
+    });
+    if still_open {
+        return;
+    }
+    if let Ok(mut profile) = profile.lock()
+        && !scterra::library::forget_site_history(&mut profile.data.history, &site).is_empty()
+    {
+        profile.changed();
+        flush(&mut profile);
+    }
+    if let Some(cookies) = context.cookie_manager(None) {
+        for scheme in ["https", "http"] {
+            let target = format!("{scheme}://{site}");
+            cookies.delete_cookies(Some(&CefString::from(target.as_str())), None, None);
+        }
+    }
+}
+
+fn forget_quit_sites(window: &BrowserWindow) {
+    let (profile, context) = {
+        let state = window.borrow();
+        (state.profile.clone(), state.context.clone())
+    };
+    let sites = profile
+        .lock()
+        .ok()
+        .and_then(|p| {
+            p.data
+                .library
+                .values
+                .get("site-forget-rules")
+                .and_then(|v| v.as_object())
+                .map(|obj| {
+                    obj.iter()
+                        .filter(|(_, mode)| {
+                            matches!(mode.as_str(), Some("close" | "quit" | "tabs"))
+                        })
+                        .map(|(site, _)| site.clone())
+                        .collect::<Vec<_>>()
+                })
+        })
+        .unwrap_or_default();
+    if sites.is_empty() {
+        return;
+    }
+    if let Ok(mut profile) = profile.lock() {
+        let mut removed = 0;
+        for site in &sites {
+            removed += scterra::library::forget_site_history(&mut profile.data.history, site).len();
+        }
+        if removed > 0 {
+            profile.changed();
+            flush(&mut profile);
+        }
+    }
+    if let Some(cookies) = context.cookie_manager(None) {
+        for site in &sites {
+            for scheme in ["https", "http"] {
+                let target = format!("{scheme}://{site}");
+                cookies.delete_cookies(Some(&CefString::from(target.as_str())), None, None);
+            }
+        }
+    }
+}
 
 fn show_menu(window: &BrowserWindow) {
     let (id, native, chrome) = {

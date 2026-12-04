@@ -22,6 +22,24 @@ wrap_client! {
         fn find_handler(&self) -> Option<FindHandler> {
             Some(FindEvents::new(self.window, self.tab))
         }
+        fn keyboard_handler(&self) -> Option<KeyboardHandler> {
+            Some(PageKeys::new(self.window))
+        }
+    }
+}
+
+wrap_keyboard_handler! {
+    struct PageKeys { window: WindowId }
+
+    impl KeyboardHandler {
+        fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
+            if let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN)
+                && popup_overlay::handle_key_code(self.window, event.windows_key_code)
+            {
+                return 1;
+            }
+            0
+        }
     }
 }
 
@@ -325,7 +343,43 @@ wrap_load_handler! {
                 // Every frame, as sound often plays in an embedded player.
                 frame.execute_java_script(Some(&CefString::from(super::audible::SCRIPT)), None, 0);
             }
-            if frame.is_main() == 0 || status == 0 || !is_web(&url) {
+            if frame.is_main() == 0 || status == 0 {
+                return;
+            }
+            if is_new_tab(&url) {
+                let restore = window.borrow().pending_address_focus.is_some_and(|(t, since)| {
+                    t == self.tab && since.elapsed() < std::time::Duration::from_millis(600)
+                });
+                if restore {
+                    enqueue(self.window, Command::RestoreAddressFocus(self.tab));
+                }
+            }
+            if is_internal(&url) {
+                let profile = window.borrow().profile.clone();
+                if let Ok(profile) = profile.lock() {
+                    let flag_refs = profile
+                        .data
+                        .settings
+                        .flags
+                        .iter()
+                        .map(String::as_str)
+                        .collect::<Vec<_>>();
+                    let script = scterra::fun_flags::apply_fun_flags_script(&flag_refs);
+                    frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+                }
+                if let Ok(parsed) = Url::parse(&url) {
+                    let find = pages::parameter(&parsed, "find");
+                    let words = scterra::mark_found::split_find_words(&find);
+                    if let Some(script) = scterra::mark_found::mark_found_script(
+                        "[data-turn], [data-search-item]",
+                        &words,
+                    ) {
+                        frame.execute_java_script(Some(&CefString::from(script.as_str())), None, 0);
+                    }
+                }
+                return;
+            }
+            if !is_web(&url) {
                 return;
             }
             let (profile, title) = {
@@ -437,10 +491,17 @@ pub(super) fn resource_privacy(
         .or_else(|| frame.map(|frame| CefString::from(&frame.url()).to_string()));
     let profile = profile.lock().ok()?;
     let settings = &profile.data.settings;
-    let block = request.resource_type() == ResourceType::IMAGE
-        && page.is_some_and(|page| {
-            scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, &page)
-        });
+    let resource_type = request.resource_type();
+    let block = page.as_deref().is_some_and(|page| {
+        (resource_type == ResourceType::IMAGE
+            && scterra::privacy::service::PrivacyState::blocks_image(&settings.privacy, page))
+            || (resource_type == ResourceType::SCRIPT
+                && scterra::privacy::site_blocks(
+                    &settings.privacy.site_content,
+                    page,
+                    scterra::privacy::SiteContentBlock::Scripts,
+                ))
+    });
     Some(RequestPrivacy::new(settings.global_privacy_control, block))
 }
 

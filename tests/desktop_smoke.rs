@@ -115,6 +115,11 @@ fn enter(address: &str) {
 fn local_page(port: u16, path: &str) -> (&'static str, String) {
     match path {
         "/second" => ("Second smoke page", "<p>Second page text</p>".into()),
+        "/visited" => ("Visited alpha page", "<p>Previously visited entry</p>".into()),
+        "/needle" => (
+            "Haystack document",
+            "<p>The rarepangolin codeword lives inside this paragraph.</p>".into(),
+        ),
         "/private" => ("Private smoke page", "<p>Private window text</p>".into()),
         "/study" => ("Study smoke page", "<p>Study workspace text</p>".into()),
         "/site-panel" => ("Sidebar site fixture", "<p>Loaded in the site panel.</p>".into()),
@@ -461,14 +466,23 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     ]);
     xdotool(&["key", "--delay", "160", "ctrl+a"]);
     xdotool(&["type", "--delay", "20", "Learning"]);
-    xdotool(&["key", "Return"]);
-    wait_for("workspace renamed with its original ID", || {
-        read_profile(profile.path())?
-            .workspaces
-            .iter()
-            .any(|workspace| workspace.id == study && workspace.name == "Learning")
-            .then_some(())
-    });
+    xdotool(&["key", "--delay", "120", "Tab", "space"]);
+    thread::sleep(Duration::from_millis(120));
+    xdotool(&[
+        "key", "--delay", "120", "Tab", "Tab", "Tab", "Tab", "Return",
+    ]);
+    wait_for(
+        "workspace renamed with its original ID and Focus Mode",
+        || {
+            read_profile(profile.path())?
+                .workspaces
+                .iter()
+                .any(|workspace| {
+                    workspace.id == study && workspace.name == "Learning" && workspace.focus
+                })
+                .then_some(())
+        },
+    );
 
     xdotool(&["key", "ctrl+n"]);
     let other_window = wait_for("second regular window", || window_with_title("^New tab"));
@@ -530,7 +544,7 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
         "click",
         "3",
     ]);
-    xdotool(&["key", "--delay", "160", "Tab", "Return"]);
+    xdotool(&["key", "--delay", "120", "Tab", "Tab", "Tab", "Return"]);
     wait_for("workspace removed and tabs migrated across windows", || {
         let saved = read_profile(profile.path())?;
         let moved = |url: &str| {
@@ -826,6 +840,220 @@ fn navigates_tabs_bookmarks_private_windows_and_session_restore() {
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("restored browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")
+    });
+    assert!(exit.success());
+}
+
+#[test]
+#[ignore = "requires a Linux display and xdotool"]
+fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
+    let profile = tempfile::tempdir().expect("test profile");
+    let listener = TcpListener::bind(("127.0.0.1", 0)).expect("local test HTTP listener");
+    let port = listener.local_addr().expect("local address").port();
+    let (sidebar_loaded, _sidebar_loads) = mpsc::channel();
+    let fixture_loads = Arc::new(FixtureLoads::default());
+    let server_fixture_loads = Arc::clone(&fixture_loads);
+    thread::spawn(move || {
+        for stream in listener.incoming().map_while(Result::ok) {
+            let fixture_loads = Arc::clone(&server_fixture_loads);
+            let sidebar_loaded = sidebar_loaded.clone();
+            thread::spawn(move || {
+                let _ = serve(stream, port, &fixture_loads, &sidebar_loaded);
+            });
+        }
+    });
+
+    let home = format!("http://127.0.0.1:{port}/");
+    let visited = format!("{home}visited");
+    let needle = format!("{home}needle");
+    let mut seed = Data::default();
+    seed.history.push(scterra::profile::Visit {
+        url: visited.clone(),
+        title: "Visited alpha page".into(),
+        count: 5,
+        last_ms: 1_700_000_000_000,
+    });
+    std::fs::write(
+        profile.path().join("profile.json"),
+        serde_json::to_vec(&seed).unwrap(),
+    )
+    .expect("seed history");
+
+    let mut browser = launch(profile.path(), Some(&home));
+    let window = wait_for("initial window", || {
+        window_with_title("^Rust browser smoke")
+    });
+    xdotool(&["windowfocus", &window]);
+    wait_for("initial history recorded", || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .any(|visit| visit.url == home)
+            .then_some(())
+    });
+
+    // 1. Omnibox calculator row (= 42) copies result without navigating away.
+    xdotool(&["key", "--delay", "60", "ctrl+l"]);
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", "6 * 7"]);
+    thread::sleep(Duration::from_millis(100));
+    xdotool(&["key", "--delay", "80", "Down", "Down", "Return"]);
+    thread::sleep(Duration::from_millis(150));
+    expect_title(&window, "Rust browser smoke");
+
+    // 2. Omnibox Shift+Delete removes a suggested history entry in place.
+    xdotool(&["key", "--delay", "60", "ctrl+l"]);
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", "Visited alpha"]);
+    thread::sleep(Duration::from_millis(120));
+    xdotool(&["key", "--delay", "80", "Down", "Down", "shift+Delete"]);
+    wait_for("history entry removed via Shift+Delete", || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .all(|entry| entry.url != visited)
+            .then_some(())
+    });
+
+    // 3. Omnibox two-step Escape: first Escape dismisses popup while keeping
+    // focus in the address bar; second Escape restores URL & focuses page.
+    xdotool(&["key", "--delay", "60", "Escape"]);
+    xdotool(&["key", "--delay", "60", "ctrl+a"]);
+    xdotool(&[
+        "type",
+        "--delay",
+        "20",
+        "--clearmodifiers",
+        "javascript:document.title='Bookmarklet ran'",
+    ]);
+    xdotool(&["key", "Return"]);
+    expect_title(&window, "Bookmarklet ran");
+
+    // 4. New tab leaves keyboard focus directly in the address bar (no Ctrl+L needed),
+    // and Switch-to-tab suggestion activates an open tab without creating a duplicate.
+    xdotool(&["key", "ctrl+t"]);
+    expect_title(&window, "New tab");
+    thread::sleep(Duration::from_millis(250));
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", &needle]);
+    xdotool(&["key", "Return"]);
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 4a newtab direct type: actual={actual:?} profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        );
+    });
+    wait_for("needle page recorded", || {
+        read_profile(profile.path())?
+            .history
+            .iter()
+            .any(|entry| entry.url == needle)
+            .then_some(())
+    });
+    xdotool(&["key", "ctrl+1"]);
+    expect_title(&window, "Bookmarklet ran");
+    xdotool(&["key", "--delay", "60", "ctrl+l"]);
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
+    thread::sleep(Duration::from_millis(120));
+    xdotool(&["key", "--delay", "80", "Down", "Down", "Return"]);
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 4b switch-to-tab: actual={actual:?} profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        );
+    });
+    assert_eq!(
+        read_profile(profile.path()).unwrap().windows[0].tabs.len(),
+        2,
+        "Switch-to-tab suggestion must activate existing tab instead of opening a third tab"
+    );
+    xdotool(&["key", "ctrl+1"]);
+    expect_title(&window, "Bookmarklet ran");
+
+    // 5. TabSearch overlay: full-text "In pages" match + closed-tab reopen.
+
+    xdotool(&["key", "ctrl+shift+e"]);
+    thread::sleep(Duration::from_millis(320));
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", "rarepangolin"]);
+    thread::sleep(Duration::from_millis(120));
+    xdotool(&["key", "Return"]);
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 5a tab-search page-text: actual={actual:?} profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        );
+    });
+    // Picking an "In pages" match also opens the Find bar; close it with Escape.
+    xdotool(&["key", "Escape"]);
+
+    xdotool(&["key", "ctrl+w"]);
+    expect_title(&window, "Bookmarklet ran");
+    xdotool(&["key", "ctrl+shift+e"]);
+    thread::sleep(Duration::from_millis(280));
+    xdotool(&["type", "--delay", "20", "--clearmodifiers", "Haystack"]);
+    thread::sleep(Duration::from_millis(100));
+    xdotool(&["key", "Return"]);
+    expect_title_with_diagnostics(&window, "Haystack document", |actual| {
+        eprintln!(
+            "step 5b tab-search reopen closed: actual={actual:?} profile={:?}",
+            read_profile(profile.path()).map(|d| d.windows)
+        );
+    });
+
+    // 6. SiteControls overlay (Alt+I / Ctrl+Alt+I): toggle AI on this site and persist.
+    thread::sleep(Duration::from_millis(250));
+    xdotool(&["windowfocus", &window, "key", "alt+i"]);
+    thread::sleep(Duration::from_millis(280));
+    xdotool(&["key", "--delay", "100", "Down", "Down", "Return"]);
+    wait_for("SiteControls persisted per-site AI toggle", || {
+        let data = read_profile(profile.path())?;
+        data.library
+            .values
+            .get("ai-blocked-sites")?
+            .as_array()?
+            .iter()
+            .any(|entry| entry.as_str() == Some("127.0.0.1"))
+            .then_some(())
+    });
+    xdotool(&["key", "Escape"]);
+    thread::sleep(Duration::from_millis(120));
+
+    // 7. Sidebar ResizeHandle: click separator on right edge of 240px sidebar,
+    // widen with ArrowRight twice (240 -> 272), then double-click to reset (240).
+    xdotool(&["mousemove", "--window", &window, "237", "220", "click", "1"]);
+    thread::sleep(Duration::from_millis(100));
+    xdotool(&["key", "--delay", "90", "Right", "Right"]);
+    wait_for("sidebar resized via keyboard", || {
+        (read_profile(profile.path())?.settings.sidebar_width == 272).then_some(())
+    });
+    xdotool(&[
+        "mousemove",
+        "--window",
+        &window,
+        "269",
+        "220",
+        "click",
+        "--repeat",
+        "2",
+        "--delay",
+        "60",
+        "1",
+    ]);
+    wait_for("sidebar reset on double-click", || {
+        (read_profile(profile.path())?.settings.sidebar_width == 240).then_some(())
+    });
+
+    // 8. Internal sc://flags/ page + ?find= markFound highlight + flag toggle.
+    enter("sc://flags/?find=Typewriter");
+    expect_title(&window, "Flags");
+    thread::sleep(Duration::from_millis(150));
+    xdotool(&[
+        "key", "--delay", "80", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Tab", "Return",
+    ]);
+    wait_for("experimental flag persisted", || {
+        (!read_profile(profile.path())?.settings.flags.is_empty()).then_some(())
+    });
+
+    xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
+    let exit = wait_for("browser shutdown", || {
+        browser.0.try_wait().expect("wait for browser")
     });
     assert!(exit.success());
 }

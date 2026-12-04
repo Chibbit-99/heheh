@@ -104,3 +104,6 @@ pub mod blocked_page_view;
 pub mod downloads_panel_view;
 pub mod flags_page_view;
 pub mod preset_gallery_view;
+pub mod site_controls_view;
+pub mod tab_search_view;
+pub mod workspace_editor_view;
