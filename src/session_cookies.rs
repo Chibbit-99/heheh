@@ -1,7 +1,10 @@
 //! Pure policy for extending browser-session cookies into saved cookies.
 //!
-//! The browser-specific cookie-change observer calls these helpers. Keeping
-//! the conversion separate makes host-only and expiry behavior testable.
+//! Policy only: the desktop does not yet call these helpers from a native
+//! cookie-change observer. Conversion tests do not verify browser retention.
+//! A native adapter must observe explicit session-cookie writes (including
+//! script and HTTP-only cookies) and replace them without undoing a site
+//! update or deletion; scanning cookie snapshots is not equivalent.
 
 /// The SameSite values Chromium exposes for cookies.
 #[derive(Clone, Copy, Debug, Eq, PartialEq)]

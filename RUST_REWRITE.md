@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **113 done**, **163 in progress**, and **236 pending**. **22.1% verified**.
+This checklist tracks 512 files. **114 done**, **162 in progress**, and **236 pending**. **22.3% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -9,7 +9,7 @@ The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed 
 A shared-scope row covers the browser behavior in a file that also references an excluded feature.
 Tests map to Rust tests or desktop smoke tests. Media, license text and configuration use the formats required by their consumers.
 
-Agent #3 audit: all 20 previously **Done** rows below were rechecked against the original snapshot and returned to **In progress**. Portable policy/unit tests or partial desktop smoke coverage do not verify full browser parity; each row records the remaining implementation or verification gaps.
+Agent #3 audit: all 20 previously **Done** rows below were rechecked against the original snapshot and returned to **In progress**. Portable policy/unit tests or partial desktop smoke coverage do not verify full browser parity; each row records the remaining implementation or verification gaps. A row returns to **Done** only after its own parity gaps are closed and verified.
 
 ## Desktop process
 
@@ -120,8 +120,8 @@ Agent #3 audit: all 20 previously **Done** rows below were rechecked against the
 | `apps/desktop/src/main/reportNotes.ts` | **Done** |  | [`src/reports/notes.rs`](src/reports/notes.rs) | Ports model-independent speaker notes prompts and parsing with slide count normalization. |
 | `apps/desktop/src/main/reportPptx.test.ts` | **Done** |  | [`tests/report_office.rs`](tests/report_office.rs) | Ports all six original test cases and adds independent archive validation, Word export and report-save coverage. Eight tests passed. |
 | `apps/desktop/src/main/reportPptx.ts` | **Done** |  | [`src/reports/office/pptx.rs`](src/reports/office/pptx.rs) · [`src/reports/office/mod.rs`](src/reports/office/mod.rs) · [`src/reports/export.rs`](src/reports/export.rs) | Builds themed PowerPoint decks with slide splitting, tables, figures and optional speaker notes. Verified ZIP contents, relationships and a PowerPoint-format reader. |
-| `apps/desktop/src/main/reporter.test.ts` | **In progress** | arena.ai agent #3 | [`tests/reports.rs`](tests/reports.rs) · [`tests/reporter_runtime.rs`](tests/reporter_runtime.rs) · [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Added on-disk unclean/clean restart, consent changes, UTC-day deduplication, stopped usage checks, retention/clear, private-profile isolation and real local HTTP delivery/error/redirect tests. Added native abrupt-restart/clean-exit smoke coverage; execution and remaining native event coverage must be verified before completion. |
-| `apps/desktop/src/main/reporter.ts` | **In progress** | arena.ai agent #3 | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) · [`src/reports/runtime.rs`](src/reports/runtime.rs) · [`src/desktop/reporting.rs`](src/desktop/reporting.rs) | Native startup/clean-exit markers, persisted crash logs and usage-day state, an hourly check, default-off sharing controls, bounded consent-gated HTTP delivery and page-crash callbacks are wired. Private profiles do not log/send. GPU/utility and Rust exception hooks still need implementation; full native parity remains unverified. |
+| `apps/desktop/src/main/reporter.test.ts` | **Done** | arena.ai agent #3 | [`tests/reports.rs`](tests/reports.rs) · [`tests/reporter_runtime.rs`](tests/reporter_runtime.rs) · [`tests/desktop_smoke.rs`](tests/desktop_smoke.rs) | Verified all four original Reporter cases with durable profile state, plus live consent changes, UTC-day deduplication, stopped checks, retention/clear, private isolation and local HTTP/error/redirect delivery. Native smoke verifies abrupt restart, clean exit and log clear. Remaining runtime event sources are tracked by reporter.ts. |
+| `apps/desktop/src/main/reporter.ts` | **In progress** | arena.ai agent #3 | [`src/reports/diagnostics.rs`](src/reports/diagnostics.rs) · [`src/reports/runtime.rs`](src/reports/runtime.rs) · [`src/desktop/reporting.rs`](src/desktop/reporting.rs) | Native startup/clean-exit markers, persisted crash logs and usage-day state, an hourly check, default-off sharing controls, bounded consent-gated HTTP delivery and page-crash callbacks are wired. Private profiles do not log/send. GPU/utility and Rust exception hooks still need implementation; portable/runtime tests and native restart/clear smoke tests pass, but full native event parity remains incomplete. |
 | `apps/desktop/src/main/savePage.ts` | **In progress** | arena.ai agent #3 | [`src/desktop/file_actions.rs`](src/desktop/file_actions.rs) · [`src/page_tools/save.rs`](src/page_tools/save.rs) | Ctrl+S opens a native chooser and saves current HTML. Original HTMLComplete asset bundles and MHTML export are missing; full native save-format parity is unverified. |
 | `apps/desktop/src/main/savedPages.test.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/selfLaunch.ts` | **In progress** | Dot (rust-feature-integration) | [`src/self_launch.rs`](src/self_launch.rs) · [`tests/self_launch.rs`](tests/self_launch.rs) | Local launch-path/environment selection only; no spawning or packaging changes. Pure launcher and environment selection tested; native launch hook pending. |
