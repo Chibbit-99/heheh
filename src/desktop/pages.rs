@@ -6,8 +6,9 @@ use std::{
 use base64::Engine;
 use cef::*;
 use scterra::{
+    native_theme::Theme,
     navigation::{NEW_TAB, is_web},
-    profile::{Data, Profile, Theme},
+    profile::{Data, Profile},
 };
 use url::Url;
 
