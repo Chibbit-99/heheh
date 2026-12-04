@@ -221,3 +221,25 @@ fn failed_root_replacement_cleans_staged_resources_and_keeps_existing_directory(
         "no staged resources or temporary root files are left behind"
     );
 }
+
+#[test]
+fn rewritten_css_drops_its_now_invalid_integrity_but_remote_checks_remain() {
+    let directory = tempfile::tempdir().unwrap();
+    let output = directory.path().join("page.html");
+    let snapshot = archive(&[
+        ("https://site.test/", "text/html", None, br#"<link rel="stylesheet" href="/captured.css" integrity="stale-hash" crossorigin="anonymous"><link rel="stylesheet" href="https://remote.test/style.css" integrity="keep-remote-hash" crossorigin="anonymous"><script type="module" src="/module.mjs"></script>"#),
+        ("https://site.test/captured.css", "text/css", None, b"body{color:red}"),
+        ("https://site.test/module.mjs", "text/javascript", None, b"export const captured = 1;"),
+    ]);
+    let assets = write_complete(&output, &snapshot).unwrap();
+    let html = fs::read_to_string(&output).unwrap();
+    assert!(!html.contains("stale-hash"));
+    assert!(html.contains("keep-remote-hash"));
+    assert!(html.contains("https://remote.test/style.css"));
+    assert_eq!(html.matches("crossorigin=").count(), 1);
+    assert!(html.contains("resource-2.js"));
+    assert_eq!(
+        fs::read(assets.join("resource-2.js")).unwrap(),
+        b"export const captured = 1;"
+    );
+}

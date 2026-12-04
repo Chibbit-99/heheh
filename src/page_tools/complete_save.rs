@@ -122,6 +122,8 @@ fn extension(kind: &str) -> &'static str {
     match kind {
         "text/html" => "html",
         "text/css" => "css",
+        "text/javascript" | "application/javascript" | "application/ecmascript" => "js",
+        "application/json" => "json",
         "image/png" => "png",
         "image/jpeg" => "jpg",
         "image/gif" => "gif",
@@ -130,6 +132,14 @@ fn extension(kind: &str) -> &'static str {
         "image/avif" => "avif",
         "font/woff" | "application/font-woff" => "woff",
         "font/woff2" => "woff2",
+        "font/ttf" | "application/x-font-ttf" => "ttf",
+        "font/otf" => "otf",
+        "image/x-icon" | "image/vnd.microsoft.icon" => "ico",
+        "audio/mpeg" => "mp3",
+        "audio/ogg" => "ogg",
+        "audio/wav" => "wav",
+        "video/mp4" => "mp4",
+        "video/webm" => "webm",
         _ => "bin",
     }
 }
@@ -188,6 +198,33 @@ impl Rewriter<'_> {
             return Err(invalid());
         }
         if let NodeData::Element { name, attrs, .. } = &node.data {
+            let captured_stylesheet = if name.local.as_ref() == "link" {
+                let attrs = attrs.borrow();
+                let stylesheet = attrs.iter().any(|attr| {
+                    attr.name.local.as_ref() == "rel"
+                        && attr
+                            .value
+                            .split_ascii_whitespace()
+                            .any(|rel| rel.eq_ignore_ascii_case("stylesheet"))
+                });
+                stylesheet
+                    && attrs
+                        .iter()
+                        .find(|attr| attr.name.local.as_ref() == "href")
+                        .and_then(|attr| base.join(&attr.value).ok())
+                        .and_then(|url| self.names.get(&without_fragment(&url)))
+                        .is_some_and(|(_, name)| name.ends_with(".css"))
+            } else {
+                false
+            };
+            if captured_stylesheet {
+                // URL rewriting changes CSS bytes, invalidating the remote
+                // response's SRI digest. Drop it only for captured local CSS;
+                // leave checks on all still-remote resources intact.
+                attrs.borrow_mut().retain(|attr| {
+                    !matches!(attr.name.local.as_ref(), "integrity" | "crossorigin")
+                });
+            }
             for attr in attrs.borrow_mut().iter_mut() {
                 let key = attr.name.local.as_ref();
                 let replacement = match key {
