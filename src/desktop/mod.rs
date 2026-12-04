@@ -1709,6 +1709,7 @@ fn refresh_profile_chrome(profile: &SharedProfile) {
         refresh_theme(&window);
         refresh(&window, false);
         refresh_bookmarks(&window);
+        reader_actions::refresh_window(&window);
         sidebar_sites::refresh(&window);
     }
 }
@@ -1791,6 +1792,10 @@ fn change_internal(window: &BrowserWindow, id: TabId, route: &Url) {
     }
     if section == "site-appearance" {
         site_appearance::change(window, id, route);
+        return;
+    }
+    if section == "reader" {
+        reader_actions::change(window, id, route);
         return;
     }
     if section == "reading" {

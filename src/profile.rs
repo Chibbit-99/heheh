@@ -29,6 +29,7 @@ pub struct Settings {
     pub privacy: crate::privacy::PrivacySettings,
     pub global_privacy_control: bool,
     pub site_appearance: crate::site_tweaks::SiteAppearance,
+    pub reader_style: crate::page_tools::reader::ReaderStyle,
     /// "Open these pages" when scTerra starts, as the original's `startup: 'pages'`.
     pub open_startup_pages: bool,
     pub startup_pages: Vec<String>,
@@ -58,6 +59,7 @@ impl Default for Settings {
             },
             global_privacy_control: true,
             site_appearance: Default::default(),
+            reader_style: Default::default(),
             open_startup_pages: false,
             startup_pages: Vec::new(),
             home_page: String::new(),

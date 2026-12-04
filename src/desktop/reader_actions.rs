@@ -3,7 +3,8 @@ use scterra::{navigation::is_web, page_tools::reader::ReaderArticle};
 use url::Url;
 
 use super::{
-    BrowserWindow, Command, TabId, WindowId, active_saved, browser, enqueue, load_tab, pages,
+    BrowserWindow, Command, SharedProfile, TabId, WindowId, active_saved, browser, enqueue, flush,
+    load_tab, pages, profile_windows, show_again,
 };
 
 pub fn toggle(window: &BrowserWindow) {
@@ -43,6 +44,41 @@ pub fn show(window: &BrowserWindow, tab: TabId, article: ReaderArticle) {
         .and_then(|mut profile| profile.reader_articles.store(article));
     if let Some(page) = page {
         load_tab(window, tab, page.as_str());
+    }
+}
+
+pub(super) fn change(window: &BrowserWindow, _id: TabId, route: &Url) {
+    let profile: SharedProfile = window.borrow().profile.clone();
+    let changed = profile.lock().is_ok_and(|mut profile| {
+        if !profile
+            .data
+            .settings
+            .reader_style
+            .apply_query(route.query_pairs())
+        {
+            return false;
+        }
+        profile.changed();
+        flush(&mut profile);
+        true
+    });
+    if changed {
+        for other in profile_windows(&profile) {
+            refresh_window(&other);
+        }
+    }
+}
+
+pub(super) fn refresh_window(window: &BrowserWindow) {
+    let reader_tabs: Vec<(TabId, String)> = window
+        .borrow()
+        .tabs
+        .iter()
+        .filter(|tab| scterra::navigation::is_reader(&tab.saved.url))
+        .map(|tab| (tab.id, tab.saved.url.clone()))
+        .collect();
+    for (tab_id, url) in reader_tabs {
+        show_again(window, tab_id, &url);
     }
 }
 
