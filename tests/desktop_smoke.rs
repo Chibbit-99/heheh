@@ -844,6 +844,197 @@ fn visit_count(directory: &Path, url: &str) -> Option<u32> {
         .map(|visit| visit.count)
 }
 
+#[derive(Clone, Debug, Eq, PartialEq)]
+struct RenderedReaderControls {
+    palette: String,
+    font: String,
+    size: String,
+    width: String,
+    theme: String,
+}
+
+impl RenderedReaderControls {
+    fn expected(palette: &str, font: &str, size: &str, width: &str, theme: &str) -> Self {
+        Self {
+            palette: palette.into(),
+            font: font.into(),
+            size: size.into(),
+            width: width.into(),
+            theme: theme.into(),
+        }
+    }
+}
+
+fn activate_reader_choice(tabs: usize) {
+    for _ in 0..tabs {
+        xdotool(&["key", "--delay", "30", "Tab"]);
+    }
+    xdotool(&["key", "Return"]);
+}
+
+/// Reads the live X11 window pixels via `libX11.so.6` to identify the rendered Reader paper
+/// palette and which option pill (`aria-current="true"`) is painted active in each of the four
+/// appearance groups (`Font`, `Size`, `Width`, `Theme`).
+fn inspect_reader_window(window: &str) -> Option<RenderedReaderControls> {
+    const SCRIPT: &str = r#"
+import ctypes, sys
+x11 = ctypes.CDLL("libX11.so.6")
+x11.XOpenDisplay.argtypes = [ctypes.c_char_p]
+x11.XOpenDisplay.restype = ctypes.c_void_p
+x11.XCloseDisplay.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.argtypes = [ctypes.c_void_p]
+x11.XDefaultRootWindow.restype = ctypes.c_ulong
+x11.XGetGeometry.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong, ctypes.POINTER(ctypes.c_ulong),
+    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int),
+    ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+    ctypes.POINTER(ctypes.c_uint), ctypes.POINTER(ctypes.c_uint),
+]
+x11.XTranslateCoordinates.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+    ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_int), ctypes.POINTER(ctypes.c_ulong),
+]
+x11.XGetImage.argtypes = [
+    ctypes.c_void_p, ctypes.c_ulong, ctypes.c_int, ctypes.c_int,
+    ctypes.c_uint, ctypes.c_uint, ctypes.c_ulong, ctypes.c_int,
+]
+x11.XGetImage.restype = ctypes.c_void_p
+x11.XGetPixel.argtypes = [ctypes.c_void_p, ctypes.c_int, ctypes.c_int]
+x11.XGetPixel.restype = ctypes.c_ulong
+x11.XDestroyImage.argtypes = [ctypes.c_void_p]
+
+dpy = x11.XOpenDisplay(None)
+if not dpy:
+    sys.exit(1)
+root = x11.XDefaultRootWindow(dpy)
+win = int(sys.argv[1])
+r_ret = ctypes.c_ulong()
+gx, gy = ctypes.c_int(), ctypes.c_int()
+gw, gh, gb, gd = ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint(), ctypes.c_uint()
+sw, sh = ctypes.c_uint(), ctypes.c_uint()
+if not x11.XGetGeometry(dpy, root, ctypes.byref(r_ret), ctypes.byref(gx), ctypes.byref(gy), ctypes.byref(sw), ctypes.byref(sh), ctypes.byref(gb), ctypes.byref(gd)):
+    sys.exit(1)
+if not x11.XGetGeometry(dpy, win, ctypes.byref(r_ret), ctypes.byref(gx), ctypes.byref(gy), ctypes.byref(gw), ctypes.byref(gh), ctypes.byref(gb), ctypes.byref(gd)):
+    sys.exit(1)
+rx, ry, child = ctypes.c_int(), ctypes.c_int(), ctypes.c_ulong()
+x11.XTranslateCoordinates(dpy, win, root, 0, 0, ctypes.byref(rx), ctypes.byref(ry), ctypes.byref(child))
+x0 = max(0, rx.value)
+y0 = max(0, ry.value)
+w = min(gw.value, sw.value - x0)
+h = min(gh.value, sh.value - y0, 300)
+if w < 600 or h < 220:
+    sys.exit(1)
+img = x11.XGetImage(dpy, root, x0, y0, w, h, ctypes.c_ulong(-1).value, 2)
+if not img:
+    sys.exit(1)
+
+def rgb(x, y):
+    px = x11.XGetPixel(img, x, y)
+    return ((px >> 16) & 0xFF, (px >> 8) & 0xFF, px & 0xFF)
+
+def near(a, b, tol=2):
+    return abs(a[0] - b[0]) <= tol and abs(a[1] - b[1]) <= tol and abs(a[2] - b[2]) <= tol
+
+PALETTES = {
+    "light": ((252, 252, 250), (242, 239, 232), (223, 220, 212), (26, 25, 23)),
+    "sepia": ((244, 235, 217), (234, 222, 197), (212, 195, 163), (51, 39, 27)),
+    "dark":  ((23, 24, 27),    (34, 36, 42),    (50, 53, 60),    (233, 232, 228)),
+}
+GROUPS = [
+    ["sans", "serif"],
+    ["small", "medium", "large", "larger"],
+    ["narrow", "medium", "wide"],
+    ["auto", "light", "sepia", "dark"],
+]
+
+counts = {k: 0 for k in PALETTES}
+total = 0
+for y in range(150, min(260, h), 6):
+    for x in range(260, min(w - 60, 1100), 12):
+        c = rgb(x, y)
+        total += 1
+        for k, (paper, _, _, _) in PALETTES.items():
+            if near(c, paper, 2):
+                counts[k] += 1
+pal = max(counts, key=counts.get)
+if total == 0 or counts[pal] * 5 < total * 2:
+    x11.XDestroyImage(img)
+    x11.XCloseDisplay(dpy)
+    sys.exit(1)
+
+_, box, line, pill = PALETTES[pal]
+x_end = w - 4
+pill_ys = [
+    y for y in range(44, min(140, h), 2)
+    if sum(1 for x in range(242, x_end, 2) if near(rgb(x, y), pill, 2)) >= 18
+]
+if not pill_ys:
+    x11.XDestroyImage(img)
+    x11.XCloseDisplay(dpy)
+    sys.exit(1)
+
+by0 = max(44, pill_ys[0] - 4)
+by1 = min(h - 1, pill_ys[0] + 24)
+ys = range(by0, by1 + 1, 2)
+in_group = [False] * w
+in_pill = [False] * w
+for x in range(242, x_end):
+    for y in ys:
+        c = rgb(x, y)
+        if near(c, pill, 2):
+            in_pill[x] = True
+            in_group[x] = True
+            break
+        if near(c, box, 3) or near(c, line, 3):
+            in_group[x] = True
+
+spans = []
+x = 242
+while x < x_end:
+    if in_group[x]:
+        s = x
+        while x < x_end and in_group[x]:
+            x += 1
+        if x - s >= 100:
+            spans.append((s, x))
+    else:
+        x += 1
+
+x11.XDestroyImage(img)
+x11.XCloseDisplay(dpy)
+if len(spans) != 4:
+    sys.exit(1)
+
+out = [pal]
+for (gx0, gx1), choices in zip(spans, GROUPS):
+    pxs = [px for px in range(gx0, gx1) if in_pill[px]]
+    if not pxs or (pxs[-1] - pxs[0]) < 24:
+        sys.exit(1)
+    mid = (pxs[0] + pxs[-1]) / 2.0
+    slot_w = (gx1 - gx0 - 46.0) / len(choices)
+    idx = max(0, min(len(choices) - 1, int((mid - (gx0 + 43.0)) / slot_w)))
+    out.append(choices[idx])
+print(",".join(out))
+"#;
+    let output = Command::new("python3")
+        .args(["-c", SCRIPT, window])
+        .output()
+        .ok()?;
+    if !output.status.success() {
+        return None;
+    }
+    let text = String::from_utf8(output.stdout).ok()?;
+    let mut parts = text.trim().split(',');
+    let controls = RenderedReaderControls {
+        palette: parts.next()?.into(),
+        font: parts.next()?.into(),
+        size: parts.next()?.into(),
+        width: parts.next()?.into(),
+        theme: parts.next()?.into(),
+    };
+    parts.next().is_none().then_some(controls)
+}
+
 #[test]
 #[ignore = "launches real X11 CEF windows with disposable Reader Mode and file preview fixtures"]
 fn reader_mode_and_file_preview_disposable_fixtures() {
@@ -1049,15 +1240,137 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
         active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
     expect_title(&window, "Disposable reader source 1");
-    thread::sleep(Duration::from_millis(350));
+    let default_rendered =
+        RenderedReaderControls::expected("light", "sans", "medium", "medium", "auto");
+    wait_for("initial Reader appearance controls painted", || {
+        inspect_reader_window(&window).filter(|state| state == &default_rendered)
+    });
     assert_eq!(reader_script_leaks.load(Ordering::Relaxed), 0);
     assert_eq!(
         reader_http_img_hits.load(Ordering::Relaxed),
         img_hits_before_reader
     );
 
+    use scterra::page_tools::reader::{Font, ReaderStyle, Size, Theme, Width};
+    let saved_style = ReaderStyle {
+        font: Font::Serif,
+        size: Size::Large,
+        width: Width::Wide,
+        theme: Theme::Sepia,
+    };
+    let saved_rendered =
+        RenderedReaderControls::expected("sepia", "serif", "large", "wide", "sepia");
+
+    activate_reader_choice(1);
+    wait_for("Reader font saved and painted as Serif", || {
+        (read_profile(profile.path())?.settings.reader_style.font == Font::Serif
+            && inspect_reader_window(&window)?.font == "serif")
+            .then_some(())
+    });
+    activate_reader_choice(3);
+    wait_for("Reader size saved and painted as Large", || {
+        (read_profile(profile.path())?.settings.reader_style.size == Size::Large
+            && inspect_reader_window(&window)?.size == "large")
+            .then_some(())
+    });
+    activate_reader_choice(6);
+    wait_for("Reader width saved and painted as Wide", || {
+        (read_profile(profile.path())?.settings.reader_style.width == Width::Wide
+            && inspect_reader_window(&window)?.width == "wide")
+            .then_some(())
+    });
+    activate_reader_choice(8);
+    wait_for("Reader theme saved and painted as Sepia", || {
+        (read_profile(profile.path())?.settings.reader_style == saved_style
+            && inspect_reader_window(&window).as_ref() == Some(&saved_rendered))
+            .then_some(())
+    });
+
+    // Private window Reader changes stay isolated in memory and do not alter the normal profile.
+    xdotool(&["key", "ctrl+shift+n"]);
+    let private_window = wait_for("private window for Reader isolation", || {
+        window_with_title("scTerra · Private$")
+    });
+    xdotool(&["windowfocus", &private_window]);
+    enter(&reader_url);
+    expect_title(&private_window, "Disposable reader source 2");
+    wait_for("private window loaded disposable reader fixture", || {
+        (reader_loads.load(Ordering::Relaxed) >= 2).then_some(())
+    });
     xdotool(&["key", "F9"]);
-    expect_title(&window, "Disposable reader source 2");
+    wait_for("private Reader inherited profile controls", || {
+        inspect_reader_window(&private_window).filter(|state| state == &saved_rendered)
+    });
+    activate_reader_choice(1);
+    wait_for("private Reader switched font to Sans", || {
+        (inspect_reader_window(&private_window)?.font == "sans").then_some(())
+    });
+    activate_reader_choice(9);
+    let private_rendered =
+        RenderedReaderControls::expected("dark", "sans", "large", "wide", "dark");
+    let observed_private = wait_for("private Reader switched theme to Dark", || {
+        inspect_reader_window(&private_window).filter(|state| state == &private_rendered)
+    });
+    eprintln!("Reader active controls in private window: {observed_private:?}");
+    assert_eq!(
+        read_profile(profile.path())
+            .expect("normal profile while private window is open")
+            .settings
+            .reader_style,
+        saved_style
+    );
+    xdotool(&["key", "ctrl+shift+w"]);
+    wait_for("private window closed", || {
+        window_with_title("scTerra · Private$")
+            .is_none()
+            .then_some(())
+    });
+    assert_eq!(
+        read_profile(profile.path())
+            .expect("normal profile after closing private window")
+            .settings
+            .reader_style,
+        saved_style
+    );
+    assert_eq!(
+        visit_count(profile.path(), &reader_url),
+        Some(visits_before_reader)
+    );
+
+    // A separate normal profile keeps its own default Reader appearance.
+    let other_profile = tempfile::tempdir().expect("second normal profile");
+    let mut other_browser = launch(other_profile.path(), Some(&reader_url));
+    let other_window = wait_for("second profile window", || {
+        window_with_title("^Disposable reader source 3")
+    });
+    xdotool(&["windowfocus", &other_window]);
+    wait_for("second profile recorded reader fixture visit", || {
+        visit_count(other_profile.path(), &reader_url)
+    });
+    xdotool(&["key", "F9"]);
+    let observed_other = wait_for("second profile Reader painted default controls", || {
+        inspect_reader_window(&other_window).filter(|state| state == &default_rendered)
+    });
+    assert_eq!(
+        read_profile(other_profile.path())
+            .expect("second profile data")
+            .settings
+            .reader_style,
+        ReaderStyle::default()
+    );
+    eprintln!("Reader active controls in second normal profile: {observed_other:?}");
+    xdotool(&["windowfocus", &other_window, "key", "ctrl+q"]);
+    let other_exit = wait_for("second profile shutdown", || {
+        other_browser.0.try_wait().expect("wait for second browser")
+    });
+    assert!(other_exit.success());
+
+    xdotool(&["windowfocus", &window]);
+    wait_for("normal window Reader still shows saved controls", || {
+        inspect_reader_window(&window).filter(|state| state == &saved_rendered)
+    });
+    xdotool(&["key", "F9"]);
+    expect_title(&window, "Disposable reader source 4");
     let visits_after_return =
         wait_for("F9 returns from sc://reader/ to disposable fixture", || {
             visit_count(profile.path(), &reader_url).filter(|&count| count > visits_before_reader)
@@ -1067,7 +1380,11 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     wait_for("re-entered sc://reader/ before shutdown", || {
         active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
     });
-    expect_title(&window, "Disposable reader source 2");
+    expect_title(&window, "Disposable reader source 4");
+    let reopened_controls = wait_for("reopened Reader painted saved active controls", || {
+        inspect_reader_window(&window).filter(|state| state == &saved_rendered)
+    });
+    eprintln!("Reader active controls after reopen: {reopened_controls:?}");
     xdotool(&["windowfocus", &window, "key", "ctrl+q"]);
     let exit = wait_for("reader browser shutdown", || {
         browser.0.try_wait().expect("wait for browser")
@@ -1080,10 +1397,36 @@ fn reader_mode_and_file_preview_disposable_fixtures() {
     });
     xdotool(&["windowfocus", &restored_window]);
     xdotool(&["key", "F9"]);
-    expect_title(&restored_window, "Disposable reader source 3");
+    expect_title(&restored_window, "Disposable reader source 5");
     wait_for("F9 on expired sc://reader/ restores original URL", || {
         visit_count(profile.path(), &reader_url).filter(|&count| count > visits_after_return)
     });
+    xdotool(&["key", "F9"]);
+    wait_for("sc://reader/ reopened after browser restart", || {
+        active_tab_url(profile.path()).filter(|url| url.starts_with("sc://reader/?id="))
+    });
+    expect_title(&restored_window, "Disposable reader source 5");
+    let restarted_controls = wait_for("restarted Reader painted saved active controls", || {
+        inspect_reader_window(&restored_window).filter(|state| state == &saved_rendered)
+    });
+    assert_eq!(
+        read_profile(profile.path())
+            .expect("profile after restart")
+            .settings
+            .reader_style,
+        saved_style
+    );
+    eprintln!("Reader active controls after restart: {restarted_controls:?}");
+
+    // Tab #10 is the Reset link, which only exists when saved appearance differs from default.
+    activate_reader_choice(10);
+    let reset_controls = wait_for("Reset restored default Reader controls", || {
+        (read_profile(profile.path())?.settings.reader_style == ReaderStyle::default())
+            .then(|| inspect_reader_window(&restored_window))
+            .flatten()
+            .filter(|state| state == &default_rendered)
+    });
+    eprintln!("Reader active controls after reset: {reset_controls:?}");
     xdotool(&["windowfocus", &restored_window, "key", "ctrl+q"]);
     let exit = wait_for("restored reader browser shutdown", || {
         restored.0.try_wait().expect("wait for browser")

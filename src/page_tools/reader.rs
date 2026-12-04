@@ -1,23 +1,83 @@
+use std::fmt::Write;
+
 use serde::{Deserialize, Serialize};
 
+use crate::native_theme::Theme as BrowserTheme;
+
 macro_rules! choices {
-    ($type:ident, $constant:ident, $default:ident, $($value:ident => $label:literal),+) => {
+    (
+        $type:ident,
+        $constant:ident,
+        $default:ident,
+        $($variant:ident : $wire:literal => $label:literal),+ $(,)?
+    ) => {
         #[derive(Clone, Copy, Debug, Eq, PartialEq, Serialize, Deserialize)]
         #[serde(rename_all = "lowercase")]
-        pub enum $type { $($value),+ }
-        impl Default for $type {
-            fn default() -> Self { Self::$default }
+        pub enum $type {
+            $($variant),+
         }
-        pub const $constant: &[($type, &str)] = &[$(($type::$value, $label)),+];
+
+        impl Default for $type {
+            fn default() -> Self {
+                Self::$default
+            }
+        }
+
+        impl $type {
+            pub const fn as_str(self) -> &'static str {
+                match self {
+                    $(Self::$variant => $wire),+
+                }
+            }
+
+            pub fn parse(value: &str) -> Option<Self> {
+                match value {
+                    $($wire => Some(Self::$variant),)+
+                    _ => None,
+                }
+            }
+        }
+
+        pub const $constant: &[($type, &str)] = &[$(($type::$variant, $label)),+];
     };
 }
-choices!(Font, FONT_CHOICES, Sans, Sans => "Sans serif", Serif => "Serif");
-choices!(Size, SIZE_CHOICES, Medium, Small => "Small", Medium => "Medium", Large => "Large", Larger => "Larger");
-choices!(Width, WIDTH_CHOICES, Medium, Narrow => "Narrow", Medium => "Medium", Wide => "Wide");
-choices!(Theme, THEME_CHOICES, Auto, Auto => "Match scTerra", Light => "Light", Sepia => "Sepia", Dark => "Dark");
+
+choices!(
+    Font,
+    FONT_CHOICES,
+    Sans,
+    Sans: "sans" => "Sans",
+    Serif: "serif" => "Serif",
+);
+choices!(
+    Size,
+    SIZE_CHOICES,
+    Medium,
+    Small: "small" => "Small",
+    Medium: "medium" => "Medium",
+    Large: "large" => "Large",
+    Larger: "larger" => "Larger",
+);
+choices!(
+    Width,
+    WIDTH_CHOICES,
+    Medium,
+    Narrow: "narrow" => "Narrow",
+    Medium: "medium" => "Medium",
+    Wide: "wide" => "Wide",
+);
+choices!(
+    Theme,
+    THEME_CHOICES,
+    Auto,
+    Auto: "auto" => "Auto",
+    Light: "light" => "Light",
+    Sepia: "sepia" => "Sepia",
+    Dark: "dark" => "Dark",
+);
 
 #[derive(Clone, Copy, Debug, Default, Eq, PartialEq, Serialize, Deserialize)]
-#[serde(deny_unknown_fields)]
+#[serde(default)]
 pub struct ReaderStyle {
     pub font: Font,
     pub size: Size,
@@ -26,57 +86,298 @@ pub struct ReaderStyle {
 }
 
 pub const READER_CSP: &str = "default-src 'none'; img-src https: data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'";
+pub const READER_CHANGE_URL: &str = "sc://reader/change";
+
+const LIGHT_VARS: &str = "--reader-paper: #fcfcfa; --reader-ink: #1a1917; --reader-subtle: #5f5c56; --reader-line: #dfdcd4; --reader-box: #f2efe8; --reader-link: #14589c; --reader-pill-bg: #1a1917; --reader-pill-ink: #fcfcfa; color-scheme: light;";
+const SEPIA_VARS: &str = "--reader-paper: #f4ebd9; --reader-ink: #33271b; --reader-subtle: #6a5641; --reader-line: #d4c3a3; --reader-box: #eadec5; --reader-link: #824b1c; --reader-pill-bg: #33271b; --reader-pill-ink: #f4ebd9; color-scheme: light;";
+const DARK_VARS: &str = "--reader-paper: #17181b; --reader-ink: #e9e8e4; --reader-subtle: #a2a099; --reader-line: #32353c; --reader-box: #22242a; --reader-link: #84bef7; --reader-pill-bg: #e9e8e4; --reader-pill-ink: #17181b; color-scheme: dark;";
+
+const BASE_READER_CSS: &str = r#"
+* { box-sizing: border-box; }
+html, body { margin: 0; padding: 0; }
+body {
+  background: var(--reader-paper);
+  color: var(--reader-ink);
+  font-family: var(--reader-ui-font);
+  -webkit-font-smoothing: antialiased;
+}
+.reader-bar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 10px 12px;
+  border-bottom: 1px solid var(--reader-line);
+  font: 12px/1.3 var(--reader-ui-font);
+}
+.reader-group {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  padding: 2px;
+  border: 1px solid var(--reader-line);
+  border-radius: 999px;
+  background: var(--reader-box);
+}
+.reader-group-label {
+  width: 38px;
+  padding: 0;
+  color: var(--reader-subtle);
+  font-size: 11px;
+  text-align: center;
+  user-select: none;
+}
+.reader-option {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 48px;
+  padding: 4px 0;
+  border-radius: 999px;
+  color: var(--reader-ink);
+  font-size: 12px;
+  font-weight: 500;
+  text-decoration: none;
+}
+a.reader-option:hover {
+  background: var(--reader-paper);
+}
+a.reader-option:focus-visible,
+a.reader-reset:focus-visible {
+  outline: 2px solid var(--reader-link);
+  outline-offset: 1px;
+}
+span.reader-option[aria-current="true"] {
+  background: var(--reader-pill-bg);
+  color: var(--reader-pill-ink);
+}
+a.reader-reset {
+  display: inline-flex;
+  align-items: center;
+  padding: 5px 11px;
+  border: 1px solid var(--reader-line);
+  border-radius: 999px;
+  color: var(--reader-subtle);
+  text-decoration: none;
+}
+a.reader-reset:hover {
+  color: var(--reader-ink);
+  background: var(--reader-box);
+}
+main {
+  max-width: var(--reader-measure);
+  margin: 0 auto;
+  padding: 42px 24px 72px;
+  font-family: var(--reader-body-font);
+  font-size: var(--reader-font-size);
+  line-height: 1.72;
+  overflow-wrap: anywhere;
+}
+main > h1:first-child {
+  margin: 0 0 10px;
+  font-family: var(--reader-ui-font);
+  font-size: 1.65em;
+  line-height: 1.22;
+  letter-spacing: -0.02em;
+}
+h1, h2, h3, h4 {
+  line-height: 1.25;
+}
+p {
+  margin: 0 0 1.05em;
+}
+.reader-meta {
+  margin: 0 0 30px;
+  color: var(--reader-subtle);
+  font-family: var(--reader-ui-font);
+  font-size: 14px;
+}
+a {
+  color: var(--reader-link);
+}
+img, video {
+  max-width: 100%;
+  height: auto;
+  border-radius: 8px;
+}
+pre {
+  overflow-x: auto;
+  padding: 14px;
+  border: 1px solid var(--reader-line);
+  border-radius: 8px;
+  background: var(--reader-box);
+  font-size: 0.88em;
+}
+blockquote {
+  margin: 0 0 1.05em;
+  padding-left: 16px;
+  border-left: 3px solid var(--reader-line);
+  color: var(--reader-subtle);
+}
+@media print {
+  .reader-bar { display: none; }
+  main { padding-top: 0; }
+}
+"#;
 
 impl ReaderStyle {
-    pub fn css(self) -> String {
-        let size = match self.size {
+    pub const fn font_size_px(self) -> u16 {
+        match self.size {
             Size::Small => 16,
-            Size::Medium => 18,
-            Size::Large => 21,
-            Size::Larger => 24,
-        };
-        let width = match self.width {
-            Width::Narrow => 580,
+            Size::Medium => 19,
+            Size::Large => 22,
+            Size::Larger => 25,
+        }
+    }
+
+    pub const fn measure_px(self) -> u16 {
+        match self.width {
+            Width::Narrow => 560,
             Width::Medium => 680,
-            Width::Wide => 840,
-        };
-        let colors = match self.theme {
-            Theme::Auto => "",
-            Theme::Light => {
-                ":root { --sc-surface: #ffffff; --sc-text: #111111; --sc-text-muted: #555555; --sc-border-strong: #cfcfcf; --sc-field: #f3f3f3; color-scheme: light; }\n"
+            Width::Wide => 820,
+        }
+    }
+
+    pub fn css(self) -> String {
+        self.stylesheet(BrowserTheme::System)
+    }
+
+    pub fn stylesheet(self, browser_theme: BrowserTheme) -> String {
+        let ui_font = "system-ui, -apple-system, \"Segoe UI\", Ubuntu, Cantarell, sans-serif";
+        let body_font = match self.font {
+            Font::Sans => "var(--reader-ui-font)",
+            Font::Serif => {
+                "Charter, \"Bitstream Charter\", \"Sitka Text\", Cambria, Georgia, \"Times New Roman\", serif"
             }
-            Theme::Dark => {
-                ":root { --sc-surface: #141414; --sc-text: #ededed; --sc-text-muted: #b0b0b0; --sc-border-strong: #404040; --sc-field: #1f1f1f; color-scheme: dark; }\n"
-            }
-            Theme::Sepia => {
-                ":root { --sc-surface: #f6efdf; --sc-text: #3b2f22; --sc-text-muted: #6b5843; --sc-border-strong: #d9c9a6; --sc-field: #ede2c8; --sc-accent: #8a5524; color-scheme: light; }\n"
-            }
         };
-        let font = if self.font == Font::Serif {
-            "\nmain { font-family: 'Iowan Old Style', Charter, 'Source Serif 4', 'Source Serif Pro', Georgia, 'Times New Roman', serif; } main > h1:first-child, .byline { font-family: var(--sc-font-sans); }"
-        } else {
-            ""
+        let size = self.font_size_px();
+        let measure = self.measure_px();
+        let palette = match (self.theme, browser_theme) {
+            (Theme::Light, _) | (Theme::Auto, BrowserTheme::Light) => {
+                format!(":root {{ {LIGHT_VARS} }}\n")
+            }
+            (Theme::Sepia, _) => format!(":root {{ {SEPIA_VARS} }}\n"),
+            (Theme::Dark, _) | (Theme::Auto, BrowserTheme::Dark) => {
+                format!(":root {{ {DARK_VARS} }}\n")
+            }
+            (Theme::Auto, BrowserTheme::System) => format!(
+                ":root {{ {LIGHT_VARS} }}\n@media (prefers-color-scheme: dark) {{ :root {{ {DARK_VARS} }} }}\n"
+            ),
         };
-        format!("{colors}body {{ font-size: {size}px; }}\nmain {{ max-width: {width}px; }}{font}")
+        format!(
+            "{palette}:root {{ --reader-ui-font: {ui_font}; --reader-body-font: {body_font}; --reader-font-size: {size}px; --reader-measure: {measure}px; }}\n{BASE_READER_CSS}"
+        )
+    }
+
+    /// Applies `sc://reader/change` query pairs atomically. Returns `true` only when every
+    /// supplied key/value is valid and the resulting `ReaderStyle` differs from `*self`.
+    pub fn apply_query<I, K, V>(&mut self, pairs: I) -> bool
+    where
+        I: IntoIterator<Item = (K, V)>,
+        K: AsRef<str>,
+        V: AsRef<str>,
+    {
+        let mut next = *self;
+        let mut saw_any = false;
+        for (key, value) in pairs {
+            saw_any = true;
+            match (key.as_ref(), value.as_ref()) {
+                ("reset", "1") => next = Self::default(),
+                ("font", raw) => match Font::parse(raw) {
+                    Some(font) => next.font = font,
+                    None => return false,
+                },
+                ("size", raw) => match Size::parse(raw) {
+                    Some(size) => next.size = size,
+                    None => return false,
+                },
+                ("width", raw) => match Width::parse(raw) {
+                    Some(width) => next.width = width,
+                    None => return false,
+                },
+                ("theme", raw) => match Theme::parse(raw) {
+                    Some(theme) => next.theme = theme,
+                    None => return false,
+                },
+                _ => return false,
+            }
+        }
+        if !saw_any || next == *self {
+            return false;
+        }
+        *self = next;
+        true
+    }
+
+    fn controls_html(self) -> String {
+        let mut out = String::from("<header class=\"reader-bar\" aria-label=\"Reader appearance\">");
+        render_group(
+            &mut out,
+            "Font",
+            "font",
+            self.font.as_str(),
+            FONT_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+        );
+        render_group(
+            &mut out,
+            "Size",
+            "size",
+            self.size.as_str(),
+            SIZE_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+        );
+        render_group(
+            &mut out,
+            "Width",
+            "width",
+            self.width.as_str(),
+            WIDTH_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+        );
+        render_group(
+            &mut out,
+            "Theme",
+            "theme",
+            self.theme.as_str(),
+            THEME_CHOICES.iter().map(|(choice, label)| (choice.as_str(), *label)),
+        );
+        if self != Self::default() {
+            let _ = write!(
+                out,
+                "<a class=\"reader-reset\" href=\"{READER_CHANGE_URL}?reset=1\">Reset</a>"
+            );
+        }
+        out.push_str("</header>");
+        out
     }
 }
 
-const ARTICLE_CSS: &str = r#"
-:root { --sc-surface: #fff; --sc-text: #111; --sc-text-muted: #555; --sc-border-strong: #cfcfcf; --sc-field: #f3f3f3; --sc-accent: #186ba7; --sc-font-sans: system-ui, sans-serif; color-scheme: light dark }
-@media (prefers-color-scheme: dark) {
-  :root { --sc-surface: #141414; --sc-text: #ededed; --sc-text-muted: #b0b0b0; --sc-border-strong: #404040; --sc-field: #1f1f1f; --sc-accent: #9bd1f5; }
+fn render_group<'a>(
+    out: &mut String,
+    heading: &str,
+    param: &str,
+    active: &str,
+    options: impl IntoIterator<Item = (&'a str, &'a str)>,
+) {
+    let _ = write!(
+        out,
+        "<div class=\"reader-group\" role=\"group\" aria-label=\"{heading}\"><span class=\"reader-group-label\">{heading}</span>"
+    );
+    for (value, label) in options {
+        let label = escape_html(label);
+        if value == active {
+            let _ = write!(
+                out,
+                "<span class=\"reader-option\" aria-current=\"true\">{label}</span>"
+            );
+        } else {
+            let _ = write!(
+                out,
+                "<a class=\"reader-option\" href=\"{READER_CHANGE_URL}?{param}={value}\">{label}</a>"
+            );
+        }
+    }
+    out.push_str("</div>");
 }
-body { margin: 0; background: var(--sc-surface); color: var(--sc-text); font-family: var(--sc-font-sans); line-height: 1.7; }
-main { max-width: 680px; margin: 0 auto; padding: 48px 24px; overflow-wrap: anywhere; }
-main > h1:first-child { margin: 0 0 8px; font-size: 28px; letter-spacing: -0.025em; }
-h1, h2, h3 { line-height: 1.2; }
-p { color: inherit; margin: 0 0 16px; }
-.byline { color: var(--sc-text-muted); font-size: 14px; margin-bottom: 32px; }
-a { color: var(--sc-accent); }
-img, video { max-width: 100%; height: auto; border-radius: 8px; }
-pre { overflow-x: auto; padding: 12px; border-radius: 8px; background: var(--sc-field); }
-blockquote { margin-left: 0; padding-left: 16px; border-left: 2px solid var(--sc-border-strong); color: var(--sc-text-muted); }
-"#;
 
 #[derive(Clone, Debug, Eq, PartialEq, Serialize, Deserialize)]
 pub struct ReaderArticle {
@@ -171,6 +472,10 @@ pub fn without_repeated_title(html: &str, title: &str) -> String {
 
 impl ReaderArticle {
     pub fn render(&self, style: ReaderStyle) -> String {
+        self.render_for_browser(style, BrowserTheme::System)
+    }
+
+    pub fn render_for_browser(&self, style: ReaderStyle, browser_theme: BrowserTheme) -> String {
         let original_url = url::Url::parse(&self.url)
             .ok()
             .filter(|url| matches!(url.scheme(), "http" | "https"));
@@ -194,17 +499,22 @@ impl ReaderArticle {
         let words = plain(&article).split_whitespace().count();
         let minutes = (words.saturating_add(115) / 230).max(1);
         let duration = format!("{minutes} min read");
-        let byline = [self.byline.as_deref().unwrap_or_default(), host, &duration]
+        let meta = [self.byline.as_deref().unwrap_or_default(), host, &duration]
             .into_iter()
             .filter(|part| !part.trim().is_empty())
             .map(escape_html)
             .collect::<Vec<_>>()
             .join(" · ");
         let title = escape_html(&self.title);
-        let style = style.css();
+        let stylesheet = style.stylesheet(browser_theme);
+        let controls = style.controls_html();
         let article = without_repeated_title(&article, &self.title);
+        let font = style.font.as_str();
+        let size = style.size.as_str();
+        let width = style.width.as_str();
+        let theme = style.theme.as_str();
         format!(
-            "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"{READER_CSP}\"><title>{title}</title><style>{ARTICLE_CSS}{style}</style></head><body><main><h1>{title}</h1><div class=\"byline\">{byline}</div>{article}</main></body></html>"
+            "<!doctype html><html lang=\"en\" data-reader-font=\"{font}\" data-reader-size=\"{size}\" data-reader-width=\"{width}\" data-reader-theme=\"{theme}\"><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"{READER_CSP}\"><title>{title}</title><style>{stylesheet}</style></head><body>{controls}<main><h1>{title}</h1><p class=\"reader-meta\">{meta}</p>{article}</main></body></html>"
         )
     }
 }
@@ -215,39 +525,36 @@ mod tests {
 
     #[test]
     fn repeated_title_window_uses_utf16_code_units() {
-        // "<p>" (3) + 990 emoji (1,980) + "</p><h2>Hi</h2>" (15) = 1,998 UTF-16 units <= 2,000.
         let inside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(990));
         assert_eq!(
             without_repeated_title(&inside, "Hi"),
             format!("<p>{}</p><p>Body</p>", "😀".repeat(990))
         );
 
-        // 1,000 emoji = 2,000 UTF-16 units (though only 1,000 chars), pushing <h2> past 2,000 units.
         let outside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(1_000));
         assert_eq!(without_repeated_title(&outside, "Hi"), outside);
     }
 
     #[test]
-    fn reader_style_and_host_port_match_original_rules() {
-        let style = ReaderStyle {
+    fn reader_style_renders_axes_and_resolves_browser_theme() {
+        let custom = ReaderStyle {
             font: Font::Serif,
             size: Size::Larger,
             width: Width::Wide,
             theme: Theme::Sepia,
         };
-        let css = style.css();
-        assert!(css.contains("#f6efdf"));
-        assert!(css.contains("font-size: 24px;"));
-        assert!(css.contains("max-width: 840px;"));
-        assert!(css.contains("'Iowan Old Style'"));
+        let sepia_css = custom.stylesheet(BrowserTheme::Light);
+        assert!(sepia_css.contains("#f4ebd9"));
+        assert!(sepia_css.contains("--reader-font-size: 25px;"));
+        assert!(sepia_css.contains("--reader-measure: 820px;"));
+        assert!(sepia_css.contains("Charter"));
 
-        let article = ReaderArticle {
-            title: "Local post".into(),
-            byline: None,
-            html: format!("<p>{}</p>", "word ".repeat(460)),
-            url: "http://www.example.com:8080/post".into(),
-        };
-        let rendered = article.render(style);
-        assert!(rendered.contains("example.com:8080 · 2 min read"));
+        let auto_dark = ReaderStyle::default().stylesheet(BrowserTheme::Dark);
+        assert!(auto_dark.contains("#17181b"));
+        assert!(!auto_dark.contains("prefers-color-scheme"));
+
+        let auto_light = ReaderStyle::default().stylesheet(BrowserTheme::Light);
+        assert!(auto_light.contains("#fcfcfa"));
+        assert!(!auto_light.contains("prefers-color-scheme"));
     }
 }

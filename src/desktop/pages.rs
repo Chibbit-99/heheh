@@ -77,9 +77,12 @@ wrap_scheme_handler_factory! {
                 None
             };
             let (status, html) = if let Some(article) = article {
-                use scterra::page_tools::reader::{READER_CSP, ReaderStyle};
-                policy = READER_CSP;
-                (200, article.render(ReaderStyle::default()))
+                policy = scterra::page_tools::reader::READER_CSP;
+                let settings = &profile.data.settings;
+                (
+                    200,
+                    article.render_for_browser(settings.reader_style, settings.theme),
+                )
             } else if let Some(page) = framed(&address, &profile.data, profile.is_private()) {
                 policy = framed_policy();
                 (200, page)
