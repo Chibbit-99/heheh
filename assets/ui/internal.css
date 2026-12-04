@@ -80,6 +80,12 @@
 [data-settings-searching] div[data-settings-group]:not(:has([data-setting]:not([hidden]))) {
   display: none;
 }
+/* The last row still showing in a box ends it, as when React leaves the others out. */
+[data-settings-searching] [data-setting]:not([hidden]):not(:has(~ [data-setting]:not([hidden]))) {
+  border-bottom-width: 0;
+  border-bottom-left-radius: inherit;
+  border-bottom-right-radius: inherit;
+}
 
 /* A setting just jumped to from search: a brief tint so the eye lands on it. */
 .sc-flash {
