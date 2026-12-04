@@ -482,7 +482,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `packages/shared/src/secrets.ts` | **Done** |  | [`src/privacy/secrets.rs`](src/privacy/secrets.rs) | Compared with the original snapshot; preserves all eight secret patterns, placeholder exclusions, added-line tracking, and bounded warnings. |
 | `packages/shared/src/settingCommands.ts` | **Pending** |  |  | Shared scope |
 | `packages/shared/src/settings.test.ts` | **Pending** |  |  |  |
-| `packages/shared/src/settings.ts` | **In progress** | arena.ai agent #6 | [`src/profile.rs`](src/profile.rs), [`src/settings.rs`](src/settings.rs) | Partial profile defaults and persistence; shared zoom choices, web-address checks, performance sleep timing, reply styles and sidebar colors are available as helpers but are not wired into all browser settings. Full settings schema, validation and effects remain. |
+| `packages/shared/src/settings.ts` | **In progress** | arena.ai agent #6 | [`src/profile.rs`](src/profile.rs), [`src/settings.rs`](src/settings.rs) | Partial profile defaults and persistence; zoom, web-address, sleep timing, reply styles, sidebar colors and site-autoplay field validation are available as helpers, not fully wired into browser settings. Full schema, remaining validation and effects remain. |
 | `packages/shared/src/settingsFile.ts` | **In progress** | Dot (rust-snooze) | [`src/settings_backup.rs`](src/settings_backup.rs) · [`tests/settings_backup.rs`](tests/settings_backup.rs) | Versioned local envelope and explicit portable validation only; no profile I/O. First explicit portable subset tested; remaining settings and browser wiring pending. |
 | `packages/shared/src/shortcuts.ts` | **In progress** | arena.ai agent #6 | [`src/tab_tools/shortcuts.rs`](src/tab_tools/shortcuts.rs) · [`src/tab_tools/tests.rs`](src/tab_tools/tests.rs) | Original definitions and key validation/remapping/labels, fixed bindings and palette mapping. Native menu and Settings behavior remain to be driven by this table. |
 | `packages/shared/src/sidebarSites.ts` | **Done** |  | [`src/sidebar_sites.rs`](src/sidebar_sites.rs) · [`tests/sidebar_sites.rs`](tests/sidebar_sites.rs) | Rail site schema and input validation. Retained Dots port and tests. |
@@ -565,7 +565,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 
 | Original file | Status | Claimed by | Rust destination | Notes |
 | --- | --- | --- | --- | --- |
-| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`README.md`](README.md#rust-rewrite) | The Electron workflow lives on original. Add automatic Rust builds after the rewrite reaches parity. |
+| `.github/workflows/ci.yml` | **In progress** | arena.ai agent #6 | [`.github/workflows/rust-ci.yml`](.github/workflows/rust-ci.yml) · [`.github/workflows/desktop-ci.yml`](.github/workflows/desktop-ci.yml) · [`.github/workflows/no-desktop-ci.yml`](.github/workflows/no-desktop-ci.yml) | Automatic Rust formatting, Clippy, desktop and non-desktop tests and Linux CEF smoke exist; original Windows, installer and Cloudflare Worker coverage is not yet equivalent. |
 | `.github/workflows/macos.yml` | **Pending** |  |  |  |
 | `.github/workflows/release.yml` | **Pending** |  |  | Shared scope |
 | `.gitignore` | **Done** |  | [`.gitignore`](.gitignore) | Added Cargo build output to the ignore rules. |
