@@ -77,3 +77,50 @@ impl HighlightStore {
         self.items.retain(|mark| mark.id != id);
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn store_deduplicates_by_fragmentless_page_and_caps_utf16_lengths() {
+        let mut store = HighlightStore::default();
+        assert_eq!(
+            store.add("https://example.com/", "Title", "   \n\t ", 1),
+            Err("Select some words to highlight.")
+        );
+
+        let id = store
+            .add(
+                "https://example.com/post#intro",
+                &"😀".repeat(200),
+                "  first\n  quote  ",
+                10,
+            )
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(store.list()[0].title.encode_utf16().count(), 300);
+        assert_eq!(store.list()[0].text, "first quote");
+
+        // Duplicate selection on another anchor of the same page returns the existing highlight.
+        let duplicate = store
+            .add(
+                "https://example.com/post#outro",
+                "Ignored",
+                "first quote",
+                20,
+            )
+            .unwrap()
+            .id
+            .clone();
+        assert_eq!(duplicate, id);
+        assert_eq!(store.for_page("https://example.com/post#any").len(), 1);
+
+        store.set_note(&id, &"👍".repeat(1_200));
+        assert_eq!(store.list()[0].note.encode_utf16().count(), MAX_NOTE_CHARS);
+
+        store.remove(&id);
+        assert!(store.list().is_empty());
+    }
+}

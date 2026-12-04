@@ -169,3 +169,62 @@ pub fn save_note_to_folder(
     }
     unreachable!()
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::collections::BTreeMap;
+
+    fn turn(role: &str, content: &str) -> Turn {
+        Turn {
+            role: role.into(),
+            content: content.into(),
+            page_title: None,
+            extra: BTreeMap::new(),
+        }
+    }
+
+    #[test]
+    fn chat_title_and_file_name_enforce_utf16_limits_and_safe_fallbacks() {
+        assert_eq!(chat_title(&[]), "Chat");
+        assert_eq!(chat_file_name(&[turn("user", "..")]), "Chat.md");
+        assert_eq!(
+            chat_file_name(&[turn("user", "a/b:c*d?\"<e>|f")]),
+            "a b c d e f.md"
+        );
+
+        let emoji_turn = [turn("user", &"😀".repeat(31))];
+        let title = chat_title(&emoji_turn);
+        assert!(title.ends_with('…'));
+        assert!(title.encode_utf16().count() <= 60);
+    }
+
+    #[test]
+    fn writes_markdown_and_numbers_colliding_notes_in_folder() {
+        let dir = tempfile::tempdir().expect("tempdir");
+        let empty_path = dir.path().join("empty.md");
+        let now = Zoned::now();
+        let blank = [turn("user", "   ")];
+        assert!(!write_chat_markdown(&empty_path, &blank, &now).unwrap());
+        assert!(!empty_path.exists());
+
+        let chat_path = dir.path().join("saved.md");
+        assert!(
+            write_chat_markdown(
+                &chat_path,
+                &[turn("user", "Hello"), turn("assistant", "Hi there")],
+                &now,
+            )
+            .unwrap()
+        );
+        let text = fs::read_to_string(&chat_path).unwrap();
+        assert!(text.contains("# Hello"));
+        assert!(text.contains("## scAI"));
+
+        let day = Date::constant(2026, 12, 3);
+        let first = save_note_to_folder(dir.path(), "one", "Study", day).unwrap();
+        let second = save_note_to_folder(dir.path(), "two", "Study", day).unwrap();
+        assert_eq!(first.file_name().unwrap(), "2026-12-03 Study.md");
+        assert_eq!(second.file_name().unwrap(), "2026-12-03 Study (2).md");
+    }
+}

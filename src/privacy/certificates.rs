@@ -38,3 +38,54 @@ impl CertificateCache {
         self.hosts.get(host)
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn cert(issuer: &str, valid_to: i64) -> CertificateSummary {
+        CertificateSummary {
+            issuer: issuer.into(),
+            subject: "example.com".into(),
+            valid_from: 1_700_000_000_000,
+            valid_to,
+        }
+    }
+
+    #[test]
+    fn remembers_newest_500_hosts_and_refreshes_recency_on_revisit() {
+        let mut cache = CertificateCache::default();
+        assert_eq!(cache.certificate_of("missing.example"), None);
+
+        for index in 0..MAX_HOSTS {
+            let host = format!("host-{index}.example");
+            cache.observe(&host, cert("CA-1", index as i64));
+        }
+        assert_eq!(
+            cache.certificate_of("host-0.example"),
+            Some(&cert("CA-1", 0))
+        );
+
+        // Revisiting host-0 updates its summary and moves it to the back of the LRU queue.
+        cache.observe("host-0.example", cert("CA-2", 9_999));
+        cache.observe("host-500.example", cert("CA-3", 500));
+
+        assert_eq!(
+            cache.certificate_of("host-0.example"),
+            Some(&cert("CA-2", 9_999))
+        );
+        assert_eq!(cache.certificate_of("host-1.example"), None);
+        assert_eq!(
+            cache.certificate_of("host-500.example"),
+            Some(&cert("CA-3", 500))
+        );
+    }
+
+    #[test]
+    fn serializes_certificate_timestamps_with_camel_case_keys() {
+        let summary = cert("Let's Encrypt", 1_800_000_000_000);
+        let json = serde_json::to_value(&summary).unwrap();
+        assert_eq!(json["validFrom"], 1_700_000_000_000_i64);
+        assert_eq!(json["validTo"], 1_800_000_000_000_i64);
+    }
+}
