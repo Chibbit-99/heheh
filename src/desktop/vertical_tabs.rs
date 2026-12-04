@@ -64,10 +64,21 @@ impl SidebarView {
         context: &mut RequestContext,
         kind: ViewKind,
     ) -> Option<Self> {
+        Self::create_with(window, context, kind, String::new())
+    }
+
+    /// [`Self::create`], with its markup in the document from the start, so it can be clicked as
+    /// soon as it has loaded rather than once it has been painted after that.
+    pub(super) fn create_with(
+        window: WindowId,
+        context: &mut RequestContext,
+        kind: ViewKind,
+        initial: String,
+    ) -> Option<Self> {
         let css = pages::styles();
         let sidebar = include_str!("vertical_tabs.css");
         let html = format!(
-            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action https://sc-sidebar.invalid\"><style>{css}{sidebar}</style></head><body></body></html>"
+            "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; style-src 'unsafe-inline'; font-src data:; img-src data:; base-uri 'none'; form-action https://sc-sidebar.invalid\"><style>{css}{sidebar}</style></head><body>{initial}</body></html>"
         );
         let encoded = base64::engine::general_purpose::STANDARD.encode(html);
         let url = CefString::from(format!("data:text/html;base64,{encoded}").as_str());
@@ -84,7 +95,7 @@ impl SidebarView {
         Some(Self {
             view,
             kind,
-            markup: RefCell::new(String::new()),
+            markup: RefCell::new(initial),
             editing: Cell::new(None),
             invalid_workspace_name: Cell::new(false),
         })
@@ -811,7 +822,6 @@ wrap_load_handler! {
     struct SidebarLoad { window: WindowId }
     impl LoadHandler {
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
-            eprintln!("AGENT4DBG sidebar doc load end");
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
                 && let Some(chrome) = active_chrome(&window)
@@ -832,7 +842,6 @@ wrap_request_handler! {
             }
             let raw = CefString::from(&request.url()).to_string();
             let current = CefString::from(&frame.url()).to_string();
-            eprintln!("AGENT4DBG browse gesture={gesture} raw={} current={}", raw.chars().take(80).collect::<String>(), current.chars().take(30).collect::<String>());
             if matches!(current.as_str(), "" | "about:blank") && raw.starts_with("data:text/html;base64,") {
                 return 0;
             }

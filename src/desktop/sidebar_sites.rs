@@ -108,6 +108,10 @@ pub(super) struct SidebarSites {
     hidden: Cell<bool>,
     dark: Cell<bool>,
     has_sites: Cell<bool>,
+    /// The window and its profile's context, for the rail's document, which is made with its first
+    /// markup in it.
+    window: Cell<Option<WindowId>>,
+    context: RefCell<Option<RequestContext>>,
 }
 
 impl SidebarSites {
@@ -160,13 +164,16 @@ impl SidebarSites {
             hidden: Cell::new(false),
             dark: Cell::new(false),
             has_sites: Cell::new(false),
+            window: Cell::new(None),
+            context: RefCell::new(None),
         }
     }
 
     /// The rail, the panel's header and its edge are drawn by the browser's own documents.
     pub(super) fn attach(&self, window: WindowId, context: &mut RequestContext) {
+        self.window.set(Some(window));
+        self.context.replace(Some(context.clone()));
         for (slot, cell) in [
-            (&self.rail, &self.rail_view),
             (&self.header_slot, &self.header_view),
             (&self.handle_slot, &self.handle_view),
         ] {
@@ -317,30 +324,26 @@ impl SidebarSites {
     }
 
     fn refresh(&self, sites: &[SidebarSite], icons: &BTreeMap<String, String>) {
-        eprintln!(
-            "AGENT4DBG rail refresh sites={} loaded={}",
-            sites.len(),
-            self.rail_view
-                .borrow()
-                .as_ref()
-                .and_then(|view| view.view.browser())
-                .and_then(|browser| browser.main_frame())
-                .map(|frame| CefString::from(&frame.url())
-                    .to_string()
-                    .chars()
-                    .take(30)
-                    .collect::<String>())
-                .unwrap_or_default()
-        );
         self.prune(sites);
         let state = self.state();
         let dark = self.dark.get();
         if let (Some(state), Some(view)) = (&state, self.header_view.borrow().as_ref()) {
             view.set_markup(header_markup(state, dark));
         }
-        if let Some(view) = self.rail_view.borrow().as_ref() {
-            let open = state.as_ref().map(|state| state.home.as_str());
-            view.set_markup(rail_markup(sites, open, icons, dark));
+        let open = state.as_ref().map(|state| state.home.as_str());
+        let markup = rail_markup(sites, open, icons, dark);
+        let made = self.rail_view.borrow().is_some();
+        if made {
+            if let Some(view) = self.rail_view.borrow().as_ref() {
+                view.set_markup(markup);
+            }
+        } else if let (Some(window), Some(mut context)) =
+            (self.window.get(), self.context.borrow().clone())
+            && let Some(view) =
+                SidebarView::create_with(window, &mut context, ViewKind::Document, markup)
+        {
+            chrome::add(&self.rail, View::from(&view.view));
+            self.rail_view.replace(Some(view));
         }
         self.has_sites.set(!sites.is_empty());
         self.apply_visibility();

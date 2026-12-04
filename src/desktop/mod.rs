@@ -654,9 +654,11 @@ wrap_window_delegate! {
                 window.set_accelerator(index as i32 + 1, *key, i32::from(*shift), i32::from(*ctrl), i32::from(*alt), 1);
             }
             refresh_theme(&state);
+            // The sites rail's document is made with its buttons in it, before the page, so it can
+            // be clicked as soon as the window shows.
+            sidebar_sites::refresh(&state);
             show_tabs(&state);
             refresh_bookmarks(&state);
-            sidebar_sites::refresh(&state);
             window.show();
             if is_new_tab(&active_saved(&state).url) {
                 enqueue(self.id, Command::FocusAddress);
@@ -2005,10 +2007,7 @@ fn dispatch(id: WindowId, command: Command) {
     let Some(window) = state(id) else { return };
     match command {
         Command::None => {}
-        Command::SidebarSites(action) => {
-            eprintln!("AGENT4DBG site command");
-            sidebar_sites::run(&window, action);
-        }
+        Command::SidebarSites(action) => sidebar_sites::run(&window, action),
         Command::CollapseSidebar => toggle_setting(&window, "sidebar-collapsed"),
         Command::SearchTabs => dispatch(id, Command::FillAddress("@tabs ".into())),
         Command::EditWorkspace(target) => {
