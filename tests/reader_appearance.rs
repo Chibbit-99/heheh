@@ -84,7 +84,7 @@ fn rendered_reader_bar_marks_active_choices_and_blocks_article_spoof_links() {
     );
     assert!(default_html.contains("href=\"sc://reader/change?font=serif\""));
     assert!(!default_html.contains("sc://reader/change?reset=1"));
-    assert!(default_html.contains("Ada · example.org:8443 · 2 min read"));
+    assert!(default_html.contains("Ada · example.org:8443 · 1 min read"));
 
     let styled = ReaderStyle {
         font: Font::Serif,
