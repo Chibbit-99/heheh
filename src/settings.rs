@@ -148,6 +148,175 @@ fn valid_keyword_settings(value: &serde_json::Value) -> bool {
     })
 }
 
+/// Validate the original new-tab patch shape without filling missing fields.
+/// This is separate from typed deserialization: JavaScript accepts integral
+/// JSON floats and, because Object.entries([]) is empty, an empty array.
+fn valid_new_tab_settings(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+    use std::collections::HashSet;
+
+    if let Some(array) = value.as_array() {
+        return array.is_empty();
+    }
+    let Some(fields) = value.as_object() else {
+        return false;
+    };
+    let choice = |value: &Value, options: &[&str]| {
+        value.as_str().is_some_and(|text| options.contains(&text))
+    };
+    let integer = |value: &Value, max: f64| {
+        value
+            .as_f64()
+            .is_some_and(|n| n.is_finite() && n.fract() == 0.0 && n >= 0.0 && n <= max)
+    };
+    let text = |value: &Value, max: usize| {
+        value
+            .as_str()
+            .is_some_and(|s| s.encode_utf16().count() <= max)
+    };
+    fields.iter().all(|(key, field)| match key.as_str() {
+        "widgets" => field.as_array().is_some_and(|widgets| {
+            let mut ids = HashSet::new();
+            widgets.iter().all(|widget| {
+                let Some(id) = widget.get("id").and_then(Value::as_str) else {
+                    return false;
+                };
+                [
+                    "greeting",
+                    "clock",
+                    "search",
+                    "ai",
+                    "shortcuts",
+                    "bookmarks",
+                    "notes",
+                    "calendar",
+                    "downloads",
+                    "reading",
+                    "watching",
+                    "briefs",
+                    "focus",
+                    "privacy",
+                ]
+                .contains(&id)
+                    && ids.insert(id)
+                    && widget
+                        .get("size")
+                        .is_some_and(|size| choice(size, &["full", "half"]))
+                    && widget
+                        .get("when")
+                        .is_none_or(|when| choice(when, &["always", "morning", "day", "evening"]))
+            })
+        }),
+        "background" => choice(field, &["none", "color", "image"]),
+        "color" => field.as_str().is_some_and(|s| {
+            s.len() == 7
+                && s.starts_with('#')
+                && s.as_bytes()[1..].iter().all(u8::is_ascii_hexdigit)
+        }),
+        "imageVersion" => integer(field, 9_007_199_254_740_991.0),
+        "dim" => integer(field, 80.0),
+        "blur" => integer(field, 24.0),
+        "clock24" | "clockSeconds" | "topSites" => field.is_boolean(),
+        "name" => text(field, 40),
+        "align" => choice(field, &["center", "top"]),
+        "width" => choice(field, &["narrow", "wide"]),
+        "links" => field.as_array().is_some_and(|links| {
+            links.len() <= 12
+                && links.iter().all(|link| {
+                    let Some(title) = link.get("title") else {
+                        return false;
+                    };
+                    let Some(url) = link.get("url").and_then(Value::as_str) else {
+                        return false;
+                    };
+                    text(title, 80)
+                        && url.encode_utf16().count() <= 2048
+                        && (url
+                            .get(..7)
+                            .is_some_and(|prefix| prefix.eq_ignore_ascii_case("http://"))
+                            || url
+                                .get(..8)
+                                .is_some_and(|prefix| prefix.eq_ignore_ascii_case("https://")))
+                })
+        }),
+        "hiddenSites" => field
+            .as_array()
+            .is_some_and(|sites| sites.len() <= 100 && sites.iter().all(|site| text(site, 2048))),
+        "notes" => text(field, 8000),
+        _ => false,
+    })
+}
+
+fn valid_blocker_settings(value: &serde_json::Value) -> bool {
+    use serde_json::Value;
+
+    fn time_text(value: &Value) -> Option<&str> {
+        // RegExp.test coerces a one-element array to its element's string in JS.
+        match value {
+            Value::String(text) => Some(text),
+            Value::Array(items) if items.len() == 1 => time_text(&items[0]),
+            _ => None,
+        }
+    }
+    fn short_list(value: Option<&Value>, max_count: usize, max_length: usize) -> bool {
+        value.and_then(Value::as_array).is_some_and(|items| {
+            items.len() <= max_count
+                && items.iter().all(|item| {
+                    item.as_str().is_some_and(|s| {
+                        let length = s.encode_utf16().count();
+                        length > 0 && length <= max_length
+                    })
+                })
+        })
+    }
+    let Some(config) = value.as_object() else {
+        return false;
+    };
+    config.get("enabled").is_some_and(Value::is_boolean)
+        && config
+            .get("rules")
+            .and_then(Value::as_array)
+            .is_some_and(|rules| {
+                rules.len() <= 500
+                    && rules.iter().all(|rule| {
+                        let text_within = |key, limit| {
+                            rule.get(key)
+                                .and_then(Value::as_str)
+                                .is_some_and(|s| s.encode_utf16().count() <= limit)
+                        };
+                        text_within("id", 64)
+                            && text_within("domain", 253)
+                            && rule
+                                .get("when")
+                                .and_then(Value::as_str)
+                                .is_some_and(|when| ["always", "schedule", "focus"].contains(&when))
+                            && rule
+                                .get("days")
+                                .and_then(Value::as_array)
+                                .is_some_and(|days| {
+                                    days.iter().all(|day| {
+                                        day.as_f64().is_some_and(|n| {
+                                            (0.0..=6.0).contains(&n) && n.fract() == 0.0
+                                        })
+                                    })
+                                })
+                            && ["start", "end"].iter().all(|key| {
+                                rule.get(*key)
+                                    .and_then(time_text)
+                                    .and_then(crate::privacy::blocker::minutes)
+                                    .is_some()
+                            })
+                    })
+            })
+        && short_list(config.get("messages"), 100, 500)
+        && short_list(config.get("categories"), 50, 80)
+        && config
+            .get("categoryMode")
+            .and_then(Value::as_str)
+            .is_some_and(|mode| ["off", "always", "focus"].contains(&mode))
+        && short_list(config.get("allowlist"), 1000, 253)
+}
+
 /// Retain validated browser fields from a JSON settings patch. This is a
 /// deliberately incomplete subset of the original settings schema; it is not
 /// a migration or a replacement for the browser's persisted Settings type.
@@ -385,6 +554,31 @@ pub fn sanitize_ported_settings_patch(input: &serde_json::Value) -> serde_json::
             "readerStyle" => {
                 value.is_object() && serde_json::from_value::<ReaderStyle>(value.clone()).is_ok()
             }
+            "newTab" => valid_new_tab_settings(value),
+            "blocker" => valid_blocker_settings(value),
+            // The reference uses JavaScript's `in`, which includes inherited
+            // Object.prototype keys. This helper validates but does not apply DNS.
+            "secureDns" => one_of(
+                value,
+                &[
+                    "default",
+                    "cloudflare",
+                    "quad9",
+                    "google",
+                    "constructor",
+                    "__defineGetter__",
+                    "__defineSetter__",
+                    "hasOwnProperty",
+                    "__lookupGetter__",
+                    "__lookupSetter__",
+                    "isPrototypeOf",
+                    "propertyIsEnumerable",
+                    "toString",
+                    "valueOf",
+                    "__proto__",
+                    "toLocaleString",
+                ],
+            ),
             "siteAutoplay" => sanitize_site_autoplay(value).is_some(),
             "siteContent" => {
                 value.is_object()

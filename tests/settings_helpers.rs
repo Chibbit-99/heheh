@@ -205,3 +205,71 @@ fn nested_browser_settings_use_the_shared_validators() {
         json!({})
     );
 }
+
+#[test]
+fn new_tab_settings_follow_original_untyped_patch_rules() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({"newTab":{
+        "widgets":[{"id":"clock", "size":"full", "extra":true},{"id":"notes", "size":"half", "when":"morning"}],
+        "background":"image", "color":"#Aa00Ff", "imageVersion":1.0, "dim":80.0, "blur":24,
+        "clock24":true, "clockSeconds":false, "topSites":true, "name":"Student", "align":"top", "width":"wide",
+        "links":[{"title":"Example", "url":"HTTPS://example.com/", "extra":true}], "hiddenSites":["unparsed"], "notes":"notes"
+    }});
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    for patch in [
+        json!({}),
+        json!([]),
+        json!({"widgets":[]}),
+        json!({"links":[{"title":"", "url":"http://"}]}),
+    ] {
+        assert_eq!(
+            sanitize_ported_settings_patch(&json!({"newTab":patch.clone()})),
+            json!({"newTab":patch})
+        );
+    }
+    for patch in [
+        json!(null),
+        json!([1]),
+        json!({"unknown":true}),
+        json!({"dim":81}),
+        json!({"blur":1.5}),
+        json!({"imageVersion":9007199254740992_u64}),
+        json!({"name":"🚀".repeat(21)}),
+        json!({"widgets":[{"id":"clock", "size":"full"},{"id":"clock", "size":"half"}]}),
+        json!({"widgets":[{"id":"clock", "size":"full", "when":null}]}),
+        json!({"links":[{"title":"x", "url":"file:///x"}]}),
+        json!({"hiddenSites":[1]}),
+    ] {
+        assert_eq!(
+            sanitize_ported_settings_patch(&json!({"newTab":patch})),
+            json!({})
+        );
+    }
+}
+
+#[test]
+fn blocker_and_dns_settings_validate_reference_shapes() {
+    use scterra::settings::sanitize_ported_settings_patch;
+    use serde_json::json;
+
+    let valid = json!({"blocker":{
+        "enabled":true, "rules":[{"id":"", "domain":"", "when":"schedule", "days":[1.0,1,6], "start":["09:00"], "end":"18:00", "extra":true}],
+        "messages":["Focus"], "categories":["Social"], "categoryMode":"focus", "allowlist":["example.com"], "extra":true
+    }, "secureDns":"cloudflare"});
+    assert_eq!(sanitize_ported_settings_patch(&valid), valid);
+    assert_eq!(
+        sanitize_ported_settings_patch(&json!({"secureDns":"toString"})),
+        json!({"secureDns":"toString"})
+    );
+    for invalid in [
+        json!({"blocker":{"enabled":true}}),
+        json!({"blocker":{"enabled":true, "rules":[], "messages":[""], "categories":[], "categoryMode":"off", "allowlist":[]}}),
+        json!({"blocker":{"enabled":true, "rules":[{"id":"x", "domain":"example.com", "when":"schedule", "days":[1.5], "start":"09:00", "end":"18:00"}], "messages":[], "categories":[], "categoryMode":"off", "allowlist":[]}}),
+        json!({"blocker":{"enabled":true, "rules":[{"id":"x", "domain":"example.com", "when":"schedule", "days":[], "start":"24:00", "end":"18:00"}], "messages":[], "categories":[], "categoryMode":"off", "allowlist":[]}}),
+        json!({"secureDns":"other"}),
+    ] {
+        assert_eq!(sanitize_ported_settings_patch(&invalid), json!({}));
+    }
+}
