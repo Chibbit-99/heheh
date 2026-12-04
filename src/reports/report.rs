@@ -1112,6 +1112,9 @@ pub fn settle_reply(mut turns: Vec<Turn>) -> (Vec<Turn>, bool) {
         if replacement.page_title.is_none() {
             replacement.page_title.clone_from(&earlier.page_title);
         }
+        let mut extra = earlier.extra.clone();
+        extra.extend(replacement.extra);
+        replacement.extra = extra;
         if asked.content == CONTINUE_PROMPT {
             replacement.content = stitch_reply(&earlier.content, &last.content);
         }

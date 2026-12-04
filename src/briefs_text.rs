@@ -147,3 +147,49 @@ pub fn clean_follow(text: &str) -> String {
     let text = CITATION.replace_all(prefix_units(text, MAX_BRIEF_TEXT_UNITS), " ");
     prefix_units(&flatten(&text), MAX_BRIEF_FOLLOW).to_owned()
 }
+
+/// Extract up to five distinct site hosts from typed URLs and host names.
+pub fn brief_sites(typed: &str) -> Vec<String> {
+    let mut hosts = Vec::new();
+    for part in typed.split(|c| js_whitespace(c) || c == ',' || c == ';') {
+        let lower = trim(part).to_lowercase();
+        let without_scheme = match lower.find("://") {
+            Some(index) if index > 0 && lower[..index].bytes().all(|b| b.is_ascii_lowercase()) => {
+                &lower[index + 3..]
+            }
+            _ => &lower,
+        };
+        let without_www = without_scheme
+            .strip_prefix("www.")
+            .unwrap_or(without_scheme);
+        let host = without_www.split(['/', '?', '#']).next().unwrap_or("");
+        // Mirrors the reference HOST expression, including its 4–100 character bound.
+        let labels: Vec<_> = host.split('.').collect();
+        let valid_label = |label: &str| {
+            let bytes = label.as_bytes();
+            !bytes.is_empty()
+                && (bytes[0].is_ascii_lowercase() || bytes[0].is_ascii_digit())
+                && (bytes[bytes.len() - 1].is_ascii_lowercase()
+                    || bytes[bytes.len() - 1].is_ascii_digit())
+                && bytes
+                    .iter()
+                    .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || *b == b'-')
+        };
+        if (4..=100).contains(&host.len())
+            && labels.len() >= 2
+            && labels[..labels.len() - 1]
+                .iter()
+                .all(|label| valid_label(label))
+            && labels
+                .last()
+                .is_some_and(|tld| tld.len() >= 2 && tld.bytes().all(|b| b.is_ascii_lowercase()))
+            && !hosts.iter().any(|old| old == host)
+        {
+            hosts.push(host.to_owned());
+            if hosts.len() == 5 {
+                break;
+            }
+        }
+    }
+    hosts
+}
