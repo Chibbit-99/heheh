@@ -23,7 +23,8 @@ pub const CHANGE: &str = "sc://bookmarks/change";
 pub const MAX_FOLDER_NAME: usize = 80;
 
 /// Rows in one box with hairlines between them, as theme.html draws lists.
-const LIST: &str = "flex flex-col divide-y divide-border rounded-lg border border-border bg-surface";
+const LIST: &str =
+    "flex flex-col divide-y divide-border rounded-lg border border-border bg-surface";
 const ROW: &str = "group relative flex min-h-11 items-center gap-3 px-3 first:rounded-t-[inherit] last:rounded-b-[inherit] hover:bg-surface-hover focus-within:bg-surface-hover";
 /// Shown on the row under the pointer or keyboard, and while its menu is open.
 const ON_HOVER: &str = "opacity-0 group-hover:opacity-100 group-focus-within:opacity-100 has-[[aria-expanded=true]]:opacity-100";
@@ -141,7 +142,10 @@ pub fn extra_copies(bookmarks: &[LibraryBookmark]) -> Vec<&LibraryBookmark> {
 }
 
 /// Bookmarks matching every word, in their title, address or folder path.
-pub fn matching<'a>(view: &BookmarksView<'a>, paths: &[(u64, String)]) -> Vec<(&'a LibraryBookmark, Option<String>)> {
+pub fn matching<'a>(
+    view: &BookmarksView<'a>,
+    paths: &[(u64, String)],
+) -> Vec<(&'a LibraryBookmark, Option<String>)> {
     let lower = view.query.to_lowercase();
     let words: Vec<&str> = lower.split_whitespace().collect();
     view.bookmarks
@@ -191,12 +195,20 @@ fn edit_row(out: &mut String, bookmark: &LibraryBookmark, editing: Editing<'_>) 
     );
 }
 
-fn bookmark_row(out: &mut String, context: &Context<'_>, bookmark: &LibraryBookmark, path: Option<&str>) {
+fn bookmark_row(
+    out: &mut String,
+    context: &Context<'_>,
+    bookmark: &LibraryBookmark,
+    path: Option<&str>,
+) {
     if !is_web(&bookmark.url) {
         return;
     }
     let view = context.view;
-    if let Some(editing) = view.editing.filter(|editing| editing.id == bookmark.id && !view.private) {
+    if let Some(editing) = view
+        .editing
+        .filter(|editing| editing.id == bookmark.id && !view.private)
+    {
         edit_row(out, bookmark, editing);
         return;
     }
@@ -205,7 +217,11 @@ fn bookmark_row(out: &mut String, context: &Context<'_>, bookmark: &LibraryBookm
     } else {
         bookmark.title.as_str()
     };
-    let favicon = match bookmark.icon.as_deref().filter(|icon| icon.starts_with("data:image/")) {
+    let favicon = match bookmark
+        .icon
+        .as_deref()
+        .filter(|icon| icon.starts_with("data:image/"))
+    {
         Some(src) => format!(
             r#"<img src="{}" alt="" class="size-4 shrink-0 rounded-sm object-contain">"#,
             escape(src)
@@ -230,8 +246,19 @@ fn bookmark_row(out: &mut String, context: &Context<'_>, bookmark: &LibraryBookm
         if !view.query.is_empty() {
             edit.push(("q", view.query));
         }
-        let _ = write!(out, r#"<div class="{}">"#, cx(&["relative flex shrink-0 items-center gap-0.5", ON_HOVER]));
-        out.push_str(&icon_button("Edit", None, true, "", &data_href(&page_url(&edit)), &icon("pencil", 12, 1.75, "")));
+        let _ = write!(
+            out,
+            r#"<div class="{}">"#,
+            cx(&["relative flex shrink-0 items-center gap-0.5", ON_HOVER])
+        );
+        out.push_str(&icon_button(
+            "Edit",
+            None,
+            true,
+            "",
+            &data_href(&page_url(&edit)),
+            &icon("pencil", 12, 1.75, ""),
+        ));
         if !view.groups.is_empty() {
             let mut rows = menu_label("Move to");
             rows.push_str(&menu_item(
@@ -249,13 +276,20 @@ fn bookmark_row(out: &mut String, context: &Context<'_>, bookmark: &LibraryBookm
                     "",
                     false,
                     Some(bookmark.group_id == Some(group.id)),
-                    &change_url("move-bookmark", &[("id", &id), ("folder", &group.id.to_string())], tidy),
+                    &change_url(
+                        "move-bookmark",
+                        &[("id", &id), ("folder", &group.id.to_string())],
+                        tidy,
+                    ),
                 ));
             }
             out.push_str(&menu(
                 &format!("Move {name} to a folder"),
                 &format!("Folder for {name}"),
-                (&icon_button_class(true, ""), &icon("folder-input", 13, 1.75, "")),
+                (
+                    &icon_button_class(true, ""),
+                    &icon("folder-input", 13, 1.75, ""),
+                ),
                 true,
                 "w-60",
                 &rows,
@@ -289,7 +323,10 @@ fn name_field(out: &mut String, label: &str, value: &str, action: &str, id: Opti
 }
 
 /// Where a folder can move to: anywhere but inside itself.
-fn folder_targets<'a>(context: &'a Context<'a>, group: &BookmarkGroup) -> Vec<&'a (&'a BookmarkGroup, usize, String)> {
+fn folder_targets<'a>(
+    context: &'a Context<'a>,
+    group: &BookmarkGroup,
+) -> Vec<&'a (&'a BookmarkGroup, usize, String)> {
     let own = context
         .tree
         .iter()
@@ -308,7 +345,13 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
     let view = context.view;
     out.push_str(r#"<div class="group flex h-8 items-center gap-1">"#);
     if view.renaming == Some(group.id) && !view.private {
-        name_field(out, &format!("Name of folder {}", group.name), &group.name, "rename-group", Some(group.id));
+        name_field(
+            out,
+            &format!("Name of folder {}", group.name),
+            &group.name,
+            "rename-group",
+            Some(group.id),
+        );
     } else {
         let count = count_in(group.id, view.groups, view.bookmarks);
         let _ = write!(
@@ -326,7 +369,11 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
     }
     if !view.private {
         let id = group.id.to_string();
-        let _ = write!(out, r#"<div class="{}">"#, cx(&["ml-auto flex shrink-0 items-center gap-0.5", ON_HOVER]));
+        let _ = write!(
+            out,
+            r#"<div class="{}">"#,
+            cx(&["ml-auto flex shrink-0 items-center gap-0.5", ON_HOVER])
+        );
         out.push_str(&icon_button(
             &format!("Add a folder inside {}", group.name),
             None,
@@ -335,7 +382,14 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
             &data_href(&page_url(&[("inside", &id)])),
             &icon("folder-plus", 13, 1.75, ""),
         ));
-        let mut rows = menu_item("pencil", "Rename", "", false, None, &page_url(&[("rename", &id)]));
+        let mut rows = menu_item(
+            "pencil",
+            "Rename",
+            "",
+            false,
+            None,
+            &page_url(&[("rename", &id)]),
+        );
         rows.push_str(MENU_SEPARATOR);
         rows.push_str(&menu_label("Move to"));
         rows.push_str(&menu_item(
@@ -353,7 +407,11 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
                 "",
                 false,
                 Some(group.parent_id == Some(target.id)),
-                &change_url("move-group", &[("id", &id), ("folder", &target.id.to_string())], None),
+                &change_url(
+                    "move-group",
+                    &[("id", &id), ("folder", &target.id.to_string())],
+                    None,
+                ),
             ));
         }
         rows.push_str(MENU_SEPARATOR);
@@ -368,7 +426,10 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
         out.push_str(&menu(
             &format!("Folder {}", group.name),
             &format!("More for folder {}", group.name),
-            (&icon_button_class(true, ""), &icon("ellipsis", 14, 1.75, "")),
+            (
+                &icon_button_class(true, ""),
+                &icon("ellipsis", 14, 1.75, ""),
+            ),
             true,
             "w-60",
             &rows,
@@ -382,14 +443,24 @@ fn folder_heading(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
 fn folder_section(out: &mut String, context: &Context<'_>, group: &BookmarkGroup, depth: usize) {
     let view = context.view;
     let panel = format!("folder-{}", group.id);
-    let _ = write!(out, r#"<section aria-label="{}" class="flex flex-col gap-1.5">"#, escape(&group.name));
+    let _ = write!(
+        out,
+        r#"<section aria-label="{}" class="flex flex-col gap-1.5">"#,
+        escape(&group.name)
+    );
     folder_heading(out, context, group, &panel);
     let _ = write!(out, r#"<div id="{panel}" class="flex flex-col gap-3">"#);
     let adding = view.adding_inside == Some(group.id) && !view.private;
     if adding {
         out.push_str(r#"<div class="flex items-center gap-2 pl-5">"#);
         out.push_str(&icon("folder-plus", 14, 1.75, "shrink-0 text-text-faint"));
-        name_field(out, &format!("New folder inside {}", group.name), "", "add-group", Some(group.id));
+        name_field(
+            out,
+            &format!("New folder inside {}", group.name),
+            "",
+            "add-group",
+            Some(group.id),
+        );
         out.push_str("</div>");
     }
     let inside: Vec<&LibraryBookmark> = view
@@ -426,14 +497,22 @@ fn folder_section(out: &mut String, context: &Context<'_>, group: &BookmarkGroup
 }
 
 fn tidy_row(out: &mut String, bookmark: &LibraryBookmark, note: &str, token: &str) {
-    let name = if bookmark.title.is_empty() { &bookmark.url } else { &bookmark.title };
+    let name = if bookmark.title.is_empty() {
+        &bookmark.url
+    } else {
+        &bookmark.title
+    };
     let _ = write!(
         out,
         r#"<li class="group flex h-9 items-center gap-3 rounded-md px-2 hover:bg-surface-hover"><a href="{}" class="min-w-0 flex-1 truncate">{}</a><span class="min-w-0 max-w-64 truncate text-xs text-text-faint">{}</span><button type="button"{} class="{}">Remove</button></li>"#,
         escape(&bookmark.url),
         escape(name),
         escape(note),
-        data_href(&change_url("remove", &[("id", &bookmark.id.to_string())], Some(token))),
+        data_href(&change_url(
+            "remove",
+            &[("id", &bookmark.id.to_string())],
+            Some(token)
+        )),
         button_class(Variant::Ghost, Size::Sm, ""),
     );
 }
@@ -445,7 +524,14 @@ fn tidy_up(out: &mut String, view: &BookmarksView<'_>, token: &str, checks: Link
     let _ = write!(
         out,
         r#"<section aria-label="Tidy up bookmarks" class="flex flex-col gap-4 rounded-lg border border-border bg-surface p-4"><div class="flex items-start justify-between gap-3"><div><h2 class="font-medium">Tidy up</h2><p class="text-xs text-text-faint">Nothing is removed until you press Remove.</p></div>{close}</div><div class="flex flex-col gap-1.5"><div class="flex items-center justify-between gap-3"><h3 class="text-sm">Saved more than once</h3>"#,
-        close = icon_button("Close tidy up", None, true, "", &data_href(PAGE), &icon("x", 13, 1.75, "")),
+        close = icon_button(
+            "Close tidy up",
+            None,
+            true,
+            "",
+            &data_href(PAGE),
+            &icon("x", 13, 1.75, "")
+        ),
     );
     if extra.len() > 1 {
         out.push_str(&confirm_button_as(
@@ -564,18 +650,30 @@ pub fn render(view: &BookmarksView<'_>) -> String {
         return empty_state_action(
             "bookmark",
             "No bookmarks yet",
-            &format!(r#"Press <kbd class="sc-kbd">Ctrl</kbd> <kbd class="sc-kbd">D</kbd> on any page to add one, import them from another browser in Settings, or from a bookmarks file.{note}"#),
+            &format!(
+                r#"Press <kbd class="sc-kbd">Ctrl</kbd> <kbd class="sc-kbd">D</kbd> on any page to add one, import them from another browser in Settings, or from a bookmarks file.{note}"#
+            ),
             &action,
         );
     }
     let tree = folder_tree(view.groups);
-    let paths: Vec<(u64, String)> = tree.iter().map(|(group, _, path)| (group.id, path.clone())).collect();
+    let paths: Vec<(u64, String)> = tree
+        .iter()
+        .map(|(group, _, path)| (group.id, path.clone()))
+        .collect();
     let context = Context { view, tree };
-    let mut out = String::from(r#"<div class="flex flex-col gap-6"><div class="flex flex-col gap-2"><div class="flex items-center gap-2">"#);
+    let mut out = String::from(
+        r#"<div class="flex flex-col gap-6"><div class="flex flex-col gap-2"><div class="flex items-center gap-2">"#,
+    );
     let _ = write!(
         out,
         r#"<form action="{PAGE}" method="get" role="search" class="relative min-w-0 flex-1"><label>{search}<input type="search" name="q" aria-label="Search bookmarks" placeholder="Search bookmarks" spellcheck="false" autocomplete="off" value="{value}" data-search="{PAGE}" data-escape-href="{PAGE}" class="{input}"></label></form>"#,
-        search = icon("search", 15, 1.75, "pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-faint"),
+        search = icon(
+            "search",
+            15,
+            1.75,
+            "pointer-events-none absolute top-1/2 left-3 -translate-y-1/2 text-text-faint"
+        ),
         value = escape(view.query),
         input = input_class("h-9 w-full pl-9"),
     );
@@ -587,17 +685,41 @@ pub fn render(view: &BookmarksView<'_>) -> String {
             button_class(Variant::Secondary, Size::Md, "h-9 shrink-0"),
             icon("folder-plus", 14, 1.75, "text-text-muted")
         );
-        let mut rows = menu_item("file-up", "Import a bookmarks file", "The HTML file every browser saves", false, None, &import);
-        rows.push_str(&menu_item("file-down", "Export as a file", "", false, None, &change_url("export-html", &[], None)));
+        let mut rows = menu_item(
+            "file-up",
+            "Import a bookmarks file",
+            "The HTML file every browser saves",
+            false,
+            None,
+            &import,
+        );
+        rows.push_str(&menu_item(
+            "file-down",
+            "Export as a file",
+            "",
+            false,
+            None,
+            &change_url("export-html", &[], None),
+        ));
         if view.bookmarks.len() > 1 {
             rows.push_str(MENU_SEPARATOR);
             // The original's sparkles: the tidy-up finds things without the assistant.
-            rows.push_str(&menu_item("sparkles", "Tidy up: find duplicates and dead links", "", false, None, &page_url(&[("tidy", "1")])));
+            rows.push_str(&menu_item(
+                "sparkles",
+                "Tidy up: find duplicates and dead links",
+                "",
+                false,
+                None,
+                &page_url(&[("tidy", "1")]),
+            ));
         }
         out.push_str(&menu(
             "Bookmark tools",
             "More bookmark actions",
-            (&icon_button_class(false, "size-9 shrink-0 border border-border"), &icon("ellipsis", 15, 1.75, "")),
+            (
+                &icon_button_class(false, "size-9 shrink-0 border border-border"),
+                &icon("ellipsis", 15, 1.75, ""),
+            ),
             true,
             "w-72",
             &rows,
@@ -605,14 +727,25 @@ pub fn render(view: &BookmarksView<'_>) -> String {
     }
     let mut counts = plural(view.bookmarks.len(), "bookmark", "bookmarks");
     if !view.groups.is_empty() {
-        let _ = write!(counts, ", {}", plural(view.groups.len(), "folder", "folders"));
+        let _ = write!(
+            counts,
+            ", {}",
+            plural(view.groups.len(), "folder", "folders")
+        );
     }
-    let _ = write!(out, r#"</div><p class="flex flex-wrap gap-x-3 px-1 text-xs text-text-faint"><span>{counts}</span>"#);
+    let _ = write!(
+        out,
+        r#"</div><p class="flex flex-wrap gap-x-3 px-1 text-xs text-text-faint"><span>{counts}</span>"#
+    );
     if let Some((text, error)) = view.note {
         let _ = write!(
             out,
             r#"<span role="status" class="{}">{}</span>"#,
-            if error { "text-danger" } else { "text-text-muted" },
+            if error {
+                "text-danger"
+            } else {
+                "text-text-muted"
+            },
             escape(text)
         );
     }
@@ -633,7 +766,11 @@ pub fn render(view: &BookmarksView<'_>) -> String {
         for group in view.groups.iter().filter(|group| group.parent_id.is_none()) {
             folder_section(&mut out, &context, group, 0);
         }
-        let loose: Vec<&LibraryBookmark> = view.bookmarks.iter().filter(|bookmark| bookmark.group_id.is_none()).collect();
+        let loose: Vec<&LibraryBookmark> = view
+            .bookmarks
+            .iter()
+            .filter(|bookmark| bookmark.group_id.is_none())
+            .collect();
         if !loose.is_empty() {
             out.push_str(r#"<section aria-label="Not in a folder" class="flex flex-col gap-1.5">"#);
             if !view.groups.is_empty() {
@@ -655,7 +792,10 @@ pub fn render(view: &BookmarksView<'_>) -> String {
         if matches.is_empty() {
             out.push_str(&no_matches());
         } else {
-            let _ = write!(out, r#"<ul aria-label="Matching bookmarks" class="{LIST}">"#);
+            let _ = write!(
+                out,
+                r#"<ul aria-label="Matching bookmarks" class="{LIST}">"#
+            );
             for (bookmark, path) in matches {
                 bookmark_row(&mut out, &context, bookmark, path.as_deref());
             }
@@ -691,7 +831,10 @@ mod tests {
         }
     }
 
-    fn view<'a>(bookmarks: &'a [LibraryBookmark], groups: &'a [BookmarkGroup]) -> BookmarksView<'a> {
+    fn view<'a>(
+        bookmarks: &'a [LibraryBookmark],
+        groups: &'a [BookmarkGroup],
+    ) -> BookmarksView<'a> {
         BookmarksView {
             bookmarks,
             groups,
@@ -710,12 +853,19 @@ mod tests {
     fn addresses_lose_what_everyone_knows() {
         assert_eq!(short_address("https://www.example.com/"), "example.com");
         assert_eq!(short_address("HTTP://Example.com/a/"), "Example.com/a");
-        assert_eq!(short_address("https://example.com/a?b=1"), "example.com/a?b=1");
+        assert_eq!(
+            short_address("https://example.com/a?b=1"),
+            "example.com/a?b=1"
+        );
     }
 
     #[test]
     fn folders_count_everything_inside_however_deep() {
-        let groups = [folder(1, "Work", None), folder(2, "Docs", Some(1)), folder(3, "Home", None)];
+        let groups = [
+            folder(1, "Work", None),
+            folder(2, "Docs", Some(1)),
+            folder(3, "Home", None),
+        ];
         let bookmarks = [
             bookmark(10, "https://a.example/", "A", Some(1)),
             bookmark(11, "https://b.example/", "B", Some(2)),
@@ -737,13 +887,20 @@ mod tests {
 
     #[test]
     fn folders_never_move_inside_themselves() {
-        let groups = [folder(1, "Work", None), folder(2, "Docs", Some(1)), folder(3, "Home", None)];
+        let groups = [
+            folder(1, "Work", None),
+            folder(2, "Docs", Some(1)),
+            folder(3, "Home", None),
+        ];
         let bookmarks = [bookmark(10, "https://a.example/", "A", Some(1))];
         let html = render(&view(&bookmarks, &groups));
         let work_menu = &html[html.find(r#"aria-label="Folder Work""#).unwrap()..];
         let work_menu = &work_menu[..work_menu.find("Delete folder").unwrap()];
         assert!(work_menu.contains("Home") && !work_menu.contains("Work / Docs"));
-        assert!(work_menu.contains(r#"aria-checked="true""#), "Work is on the bar");
+        assert!(
+            work_menu.contains(r#"aria-checked="true""#),
+            "Work is on the bar"
+        );
     }
 
     #[test]
@@ -803,15 +960,25 @@ mod tests {
         let html = render(&tidy);
         assert!(html.contains("Remove all 2 copies") && html.contains("Check 4 links"));
         let results = [
-            LinkCheck { url: "https://gone.example/".into(), state: LinkState::Dead, status: Some(404) },
-            LinkCheck { url: "https://a.example/".into(), state: LinkState::Unknown, status: None },
+            LinkCheck {
+                url: "https://gone.example/".into(),
+                state: LinkState::Dead,
+                status: Some(404),
+            },
+            LinkCheck {
+                url: "https://a.example/".into(),
+                state: LinkState::Unknown,
+                status: None,
+            },
         ];
         tidy.tidy = Some(("t1", LinkChecks::Done(&results)));
         let html = render(&tidy);
         assert!(html.contains("Answered 404"));
         assert!(html.contains("action=remove&amp;id=4&amp;tidy=1&amp;check=t1"));
         tidy.tidy = Some(("t1", LinkChecks::Done(&results[1..])));
-        assert!(render(&tidy).contains("Every page answered, apart from 1 that didn’t reply in time"));
+        assert!(
+            render(&tidy).contains("Every page answered, apart from 1 that didn’t reply in time")
+        );
         tidy.tidy = Some(("t1", LinkChecks::Running));
         assert!(render(&tidy).contains("Checking…"));
     }

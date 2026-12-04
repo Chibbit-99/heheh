@@ -232,13 +232,23 @@ pub fn confirm_button_as(
 /// The original's `Menu`: a button and the panel it opens below it. Rows move with the arrow keys;
 /// Escape or a press elsewhere closes it. `trigger` is the button's look and contents, as from
 /// [`icon_button_class`]; `rows` are [`menu_item`]s, [`menu_label`]s and [`menu_separator`]s.
-pub fn menu(label: &str, trigger_label: &str, trigger: (&str, &str), end: bool, width: &str, rows: &str) -> String {
+pub fn menu(
+    label: &str,
+    trigger_label: &str,
+    trigger: (&str, &str),
+    end: bool,
+    width: &str,
+    rows: &str,
+) -> String {
     let (class, content) = trigger;
     format!(
         r#"<div class="relative" data-menu><button type="button" aria-haspopup="menu" aria-expanded="false" aria-label="{}"{} class="{class}">{content}</button><div hidden class="{}"><div role="menu" aria-label="{}" tabindex="-1" class="{}">{rows}</div></div></div>"#,
         escape(trigger_label),
         tooltip(trigger_label, None),
-        cx(&["absolute top-full z-30 mt-1", if end { "right-0" } else { "left-0" }]),
+        cx(&[
+            "absolute top-full z-30 mt-1",
+            if end { "right-0" } else { "left-0" }
+        ]),
         escape(label),
         cx(&[
             "sc-glass-strong z-30 flex max-h-[min(28rem,70vh)] flex-col overflow-y-auto rounded-lg p-1 text-text shadow-3 outline-none",
@@ -249,7 +259,14 @@ pub fn menu(label: &str, trigger_label: &str, trigger: (&str, &str), end: bool, 
 
 /// One row of a [`menu`]: an optional icon, the words, a quieter line under them, and a tick when
 /// `checked` is `Some(true)`. `Some(_)` makes it one of a set of choices. It goes to `href`.
-pub fn menu_item(icon_name: &str, label: &str, hint: &str, danger: bool, checked: Option<bool>, href: &str) -> String {
+pub fn menu_item(
+    icon_name: &str,
+    label: &str,
+    hint: &str,
+    danger: bool,
+    checked: Option<bool>,
+    href: &str,
+) -> String {
     let role = match checked {
         None => r#"role="menuitem""#.to_owned(),
         Some(checked) => format!(r#"role="menuitemradio" aria-checked="{checked}""#),
@@ -261,7 +278,11 @@ pub fn menu_item(icon_name: &str, label: &str, hint: &str, danger: bool, checked
             r#"<span class="{}">{}</span>"#,
             cx(&[
                 "flex size-4 shrink-0 items-center justify-center",
-                if danger { "text-danger" } else { "text-text-muted" }
+                if danger {
+                    "text-danger"
+                } else {
+                    "text-text-muted"
+                }
             ]),
             self::icon(icon_name, 13, 1.75, "")
         )
@@ -269,7 +290,10 @@ pub fn menu_item(icon_name: &str, label: &str, hint: &str, danger: bool, checked
     let hint = if hint.is_empty() {
         String::new()
     } else {
-        format!(r#"<span class="text-2xs leading-snug text-text-faint">{}</span>"#, escape(hint))
+        format!(
+            r#"<span class="text-2xs leading-snug text-text-faint">{}</span>"#,
+            escape(hint)
+        )
     };
     let tick = if checked == Some(true) {
         r#"<svg aria-hidden="true" viewBox="0 0 16 16" class="size-3.5 shrink-0 text-accent"><path d="M3.5 8.5l3 3 6-7" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"/></svg>"#
@@ -289,10 +313,14 @@ pub fn menu_item(icon_name: &str, label: &str, hint: &str, danger: bool, checked
 
 /// A small heading over a group of a [`menu`]'s rows.
 pub fn menu_label(text: &str) -> String {
-    format!(r#"<p class="px-2 pt-2 pb-1 text-2xs font-medium text-text-faint">{}</p>"#, escape(text))
+    format!(
+        r#"<p class="px-2 pt-2 pb-1 text-2xs font-medium text-text-faint">{}</p>"#,
+        escape(text)
+    )
 }
 
-pub const MENU_SEPARATOR: &str = r#"<div role="separator" class="mx-1 my-1 h-px shrink-0 bg-border"></div>"#;
+pub const MENU_SEPARATOR: &str =
+    r#"<div role="separator" class="mx-1 my-1 h-px shrink-0 bg-border"></div>"#;
 
 /// The script every page of ours shares: tooltips, confirm buttons, live search and returning to the
 /// same scroll position after an action. Pages allow only this script, by its hash.

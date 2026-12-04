@@ -70,7 +70,11 @@ pub(super) fn render(route: &Url, data: &Data, private: bool) -> String {
     let imported = parameter(route, "count").parse::<usize>().unwrap_or(0);
     let imported_note = format!(
         "Imported {imported} {}, in their folders.",
-        if imported == 1 { "bookmark" } else { "bookmarks" }
+        if imported == 1 {
+            "bookmark"
+        } else {
+            "bookmarks"
+        }
     );
     let note = match parameter(route, "result").as_str() {
         "exported" => Some(("Saved. Any browser can import that file.", false)),
@@ -579,14 +583,19 @@ pub(super) fn import_result(
             ),
         )
     } else {
-        let count = imported.map_or(0, |(bookmarks, _, _)| bookmarks).to_string();
+        let count = imported
+            .map_or(0, |(bookmarks, _, _)| bookmarks)
+            .to_string();
         let notice = match imported {
             Some((_, _, true)) => "empty-file",
             Some((0, _, _)) => "no-new",
             Some(_) => "imported",
             None => "invalid",
         };
-        ("bookmarks", make_url(PAGE, &[("result", notice), ("count", &count)]))
+        (
+            "bookmarks",
+            make_url(PAGE, &[("result", notice), ("count", &count)]),
+        )
     };
     let still_here = window
         .borrow()

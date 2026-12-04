@@ -125,14 +125,19 @@ fn rows_say_how_far_and_how_long_as_the_original() {
     assert!(html.contains(r#"<option value="10" selected>10 min</option>"#));
     assert!(html.contains("Long read, 6 min left"));
     // No reading times, no quick pick; no summary, no Summary button.
-    let plain = render(&[item("b", "https://example.net", "Plain", None)], ReadingFilter::Unread);
+    let plain = render(
+        &[item("b", "https://example.net", "Plain", None)],
+        ReadingFilter::Unread,
+    );
     assert!(!plain.contains("Read something in") && !plain.contains("Summary"));
     let mut summarised = item("c", "https://example.org", "Summed", None);
     summarised.summary = Some("First point.\n\nSecond <b>point</b>.".into());
     let html = render(&[summarised], ReadingFilter::Unread);
     assert!(html.contains(r#"data-open-label="Hide summary""#));
     assert!(html.contains("<p class=\"whitespace-pre-line\">Second &lt;b&gt;point&lt;/b&gt;.</p>"));
-    assert!(html.contains(r#"aria-pressed="false""#) && html.contains(r#"aria-label="Mark as read""#));
+    assert!(
+        html.contains(r#"aria-pressed="false""#) && html.contains(r#"aria-label="Mark as read""#)
+    );
 }
 #[test]
 fn minutes_come_only_from_the_choices() {
@@ -142,7 +147,11 @@ fn minutes_come_only_from_the_choices() {
         ("sc://reading/?minutes=7", 10),
         ("sc://reading/", 10),
     ] {
-        assert_eq!(quick_minutes(&Url::parse(address).unwrap()), minutes, "{address}");
+        assert_eq!(
+            quick_minutes(&Url::parse(address).unwrap()),
+            minutes,
+            "{address}"
+        );
     }
     assert_eq!(
         ReadingFilter::from_view(&Url::parse("sc://reading/?show=all&minutes=15").unwrap()),

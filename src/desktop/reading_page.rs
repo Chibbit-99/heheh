@@ -208,9 +208,9 @@ pub fn detail_line(item: &ReadingItem, zone: &TimeZone) -> String {
 }
 
 fn quick_read(out: &mut String, items: &[ReadingItem], filter: ReadingFilter, minutes: u8) {
-    let timed = items.iter().any(|item| {
-        (item.read_at.is_none() || is_half_read(item)) && item.minutes.is_some()
-    });
+    let timed = items
+        .iter()
+        .any(|item| (item.read_at.is_none() || is_half_read(item)) && item.minutes.is_some());
     if !timed {
         return;
     }
@@ -219,11 +219,18 @@ fn quick_read(out: &mut String, items: &[ReadingItem], filter: ReadingFilter, mi
         || (String::new(), String::new()),
         |pick| {
             let length = if is_half_read(pick) {
-                format!("{} min left", minutes_left(pick).map(minutes_text).unwrap_or_default())
+                format!(
+                    "{} min left",
+                    minutes_left(pick).map(minutes_text).unwrap_or_default()
+                )
             } else {
                 format!("{} min", pick.minutes.map(minutes_text).unwrap_or_default())
             };
-            let name = if pick.title.is_empty() { &pick.url } else { &pick.title };
+            let name = if pick.title.is_empty() {
+                &pick.url
+            } else {
+                &pick.title
+            };
             (
                 format!(r#" title="{}""#, escape(&format!("{name}, {length}"))),
                 data_href(&action_url(ReadingActionKind::Open, &pick.id, filter)),
@@ -271,7 +278,11 @@ fn row(out: &mut String, item: &ReadingItem, filter: ReadingFilter, zone: &TimeZ
             escape(title)
         );
     } else {
-        let _ = write!(out, r#"<span class="{title_class}">{}</span>"#, escape(title));
+        let _ = write!(
+            out,
+            r#"<span class="{title_class}">{}</span>"#,
+            escape(title)
+        );
     }
     let _ = write!(
         out,
@@ -279,7 +290,10 @@ fn row(out: &mut String, item: &ReadingItem, filter: ReadingFilter, zone: &TimeZ
         escape(&detail_line(item, zone))
     );
     let summary_id = format!("summary-{}", item.id);
-    let summary = item.summary.as_deref().filter(|summary| !summary.trim().is_empty());
+    let summary = item
+        .summary
+        .as_deref()
+        .filter(|summary| !summary.trim().is_empty());
     if summary.is_some() {
         let _ = write!(
             out,
@@ -322,7 +336,11 @@ fn row(out: &mut String, item: &ReadingItem, filter: ReadingFilter, zone: &TimeZ
             escape(&summary_id)
         );
         for paragraph in summary.split("\n\n").filter(|part| !part.trim().is_empty()) {
-            let _ = write!(out, r#"<p class="whitespace-pre-line">{}</p>"#, escape(paragraph.trim()));
+            let _ = write!(
+                out,
+                r#"<p class="whitespace-pre-line">{}</p>"#,
+                escape(paragraph.trim())
+            );
         }
         out.push_str("</div>");
     }
@@ -340,7 +358,12 @@ fn row(out: &mut String, item: &ReadingItem, filter: ReadingFilter, zone: &TimeZ
 
 /// The page under its heading, as the original's `ReadingPage`. Summarise and the digest join it
 /// once the assistant is part of the Rust browser.
-pub fn render(items: &[ReadingItem], filter: ReadingFilter, minutes: u8, zone: &TimeZone) -> String {
+pub fn render(
+    items: &[ReadingItem],
+    filter: ReadingFilter,
+    minutes: u8,
+    zone: &TimeZone,
+) -> String {
     if items.is_empty() {
         return empty_state(
             "book-marked",
