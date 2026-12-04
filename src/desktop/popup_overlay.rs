@@ -49,8 +49,8 @@ static NEXT_SESSION: AtomicU64 = AtomicU64::new(1);
 pub(super) enum Action {
     OpenTabSearch,
     ToggleSiteControls,
-    Close(u64),
-    Route(u64, Url),
+    CloseCurrent,
+    RouteCurrent(Url),
     TabText(u64, TabId, String),
 }
 
@@ -68,34 +68,62 @@ pub(super) enum ActiveKind {
     },
 }
 
-pub(super) struct Popup {
-    session: u64,
+pub(super) struct PopupHost {
     view: BrowserView,
     overlay: OverlayController,
-    address: String,
+}
+
+pub(super) struct Popup {
+    session: u64,
     kind: ActiveKind,
     dark: bool,
 }
 
-impl Drop for Popup {
-    fn drop(&mut self) {
-        if let Some(host) = self.view.browser().and_then(|browser| browser.host()) {
-            host.close_browser(1);
-        }
-        self.overlay.destroy();
-    }
+pub(super) fn attach(window: &BrowserWindow, native: &Window, context: &mut RequestContext) {
+    let window_id = window.borrow().id;
+    let css = pages::styles();
+    let popup_css = include_str!("popup_overlay.css");
+    let html = format!(
+        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action https://{ACTION_HOST}\"><title>Overlay</title><style>{css}{popup_css}</style></head><body></body></html>"
+    );
+    let encoded = base64::engine::general_purpose::STANDARD.encode(html);
+    let address = format!("data:text/html;base64,{encoded}");
+    let mut client = PopupClient::new(window_id, address.clone());
+    let Some(view) = browser_view_create(
+        Some(&mut client),
+        Some(&CefString::from(address.as_str())),
+        Some(&BrowserSettings::default()),
+        None,
+        Some(context),
+        Some(&mut PopupDelegate::new()),
+    ) else {
+        return;
+    };
+    view.set_prefer_accelerators(1);
+    let Some(overlay) =
+        native.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)
+    else {
+        return;
+    };
+    overlay.set_visible(0);
+    window.borrow_mut().popup_host = Some(PopupHost { view, overlay });
 }
 
 pub(super) fn run(window: &BrowserWindow, action: Action) {
     match action {
         Action::OpenTabSearch => open_tab_search(window),
         Action::ToggleSiteControls => toggle_site_controls(window),
-        Action::Close(session) => {
-            if matches_session(window, session) {
+        Action::CloseCurrent => {
+            if window.borrow().popup.is_some() {
                 close(window);
             }
         }
-        Action::Route(session, route) => handle_route(window, session, &route),
+        Action::RouteCurrent(route) => {
+            let session = window.borrow().popup.as_ref().map(|p| p.session);
+            if let Some(session) = session {
+                handle_route(window, session, &route);
+            }
+        }
         Action::TabText(session, tab_id, text) => {
             let should_paint = {
                 let mut state = window.borrow_mut();
@@ -120,11 +148,13 @@ pub(super) fn run(window: &BrowserWindow, action: Action) {
 }
 
 pub(super) fn resize(window: &BrowserWindow, bounds: &Rect) {
-    let overlay = window
-        .borrow()
-        .popup
-        .as_ref()
-        .map(|popup| popup.overlay.clone());
+    let (overlay, active) = {
+        let state = window.borrow();
+        (
+            state.popup_host.as_ref().map(|host| host.overlay.clone()),
+            state.popup.is_some(),
+        )
+    };
     if let Some(overlay) = overlay.filter(|overlay| overlay.is_valid() != 0) {
         overlay.set_bounds(Some(&Rect {
             x: 0,
@@ -132,14 +162,41 @@ pub(super) fn resize(window: &BrowserWindow, bounds: &Rect) {
             width: bounds.width,
             height: bounds.height,
         }));
-        paint_current(window);
+        if active {
+            paint_current(window);
+        }
     }
 }
 
 pub(super) fn close(window: &BrowserWindow) {
-    let removed = window.borrow_mut().popup.take();
-    drop(removed);
-    focus_page(window);
+    let (had_popup, host) = {
+        let mut state = window.borrow_mut();
+        let had = state.popup.take().is_some();
+        let host = state
+            .popup_host
+            .as_ref()
+            .map(|h| (h.view.clone(), h.overlay.clone()));
+        (had, host)
+    };
+    if let Some((view, overlay)) = host {
+        if overlay.is_valid() != 0 {
+            overlay.set_visible(0);
+        }
+        if let Some(frame) = view.browser().and_then(|browser| browser.main_frame())
+            && CefString::from(&frame.url())
+                .to_string()
+                .starts_with("data:text/html;base64,")
+        {
+            frame.execute_java_script(
+                Some(&CefString::from("document.body.innerHTML='';")),
+                None,
+                0,
+            );
+        }
+    }
+    if had_popup {
+        focus_page(window);
+    }
 }
 
 fn matches_session(window: &BrowserWindow, session: u64) -> bool {
@@ -150,59 +207,39 @@ fn matches_session(window: &BrowserWindow, session: u64) -> bool {
         .is_some_and(|popup| popup.session == session)
 }
 
-fn create_popup(window: &BrowserWindow, kind: ActiveKind) -> Option<u64> {
-    let prev = window.borrow_mut().popup.take();
-    drop(prev);
-
-    let (window_id, native, mut context, profile, system_dark) = {
-        let state = window.borrow();
-        (
-            state.id,
-            state.window.clone()?,
-            state.context.clone(),
-            state.profile.clone(),
-            state.system_dark,
-        )
+fn activate_popup(window: &BrowserWindow, kind: ActiveKind) -> Option<u64> {
+    let (session, view, overlay, size) = {
+        let mut state = window.borrow_mut();
+        let native = state.window.clone()?;
+        let host = state.popup_host.as_ref()?;
+        let view = host.view.clone();
+        let overlay = host.overlay.clone();
+        let dark = state
+            .profile
+            .lock()
+            .is_ok_and(|profile| profile.data.settings.theme.is_dark(state.system_dark));
+        let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
+        state.popup = Some(Popup {
+            session,
+            kind,
+            dark,
+        });
+        (session, view, overlay, native.size())
     };
-    let dark = profile
-        .lock()
-        .is_ok_and(|profile| profile.data.settings.theme.is_dark(system_dark));
-    let session = NEXT_SESSION.fetch_add(1, Ordering::Relaxed);
-    let css = pages::styles();
-    let popup_css = include_str!("popup_overlay.css");
-    let html = format!(
-        "<!doctype html><html lang=\"en\"><head><meta charset=\"utf-8\"><meta http-equiv=\"Content-Security-Policy\" content=\"default-src 'none'; img-src data:; style-src 'unsafe-inline'; font-src data:; base-uri 'none'; form-action https://{ACTION_HOST}\"><title>Overlay</title><style>{css}{popup_css}</style></head><body></body></html>"
-    );
-    let encoded = base64::engine::general_purpose::STANDARD.encode(html);
-    let address = format!("data:text/html;base64,{encoded}");
-    let mut client = PopupClient::new(window_id, session, address.clone());
-    let view = browser_view_create(
-        Some(&mut client),
-        Some(&CefString::from(address.as_str())),
-        Some(&BrowserSettings::default()),
-        None,
-        Some(&mut context),
-        Some(&mut PopupDelegate::new()),
-    )?;
-    view.set_prefer_accelerators(0);
-    let overlay = native.add_overlay_view(Some(&mut View::from(&view)), DockingMode::CUSTOM, 1)?;
-    let bounds = native.size();
-    overlay.set_bounds(Some(&Rect {
-        x: 0,
-        y: 0,
-        width: bounds.width,
-        height: bounds.height,
-    }));
-    overlay.set_visible(1);
+    if overlay.is_valid() != 0 {
+        overlay.set_bounds(Some(&Rect {
+            x: 0,
+            y: 0,
+            width: size.width,
+            height: size.height,
+        }));
+        overlay.set_visible(1);
+    }
+    paint_current(window);
     view.request_focus();
-    window.borrow_mut().popup = Some(Popup {
-        session,
-        view,
-        overlay,
-        address,
-        kind,
-        dark,
-    });
+    if let Some(host) = view.browser().and_then(|browser| browser.host()) {
+        host.set_focus(1);
+    }
     Some(session)
 }
 
@@ -216,7 +253,7 @@ fn open_tab_search(window: &BrowserWindow) {
         close(window);
         return;
     }
-    let Some(session) = create_popup(
+    let Some(session) = activate_popup(
         window,
         ActiveKind::TabSearch {
             query: String::new(),
@@ -257,7 +294,7 @@ fn toggle_site_controls(window: &BrowserWindow) {
     if !is_web(&saved.url) {
         return;
     }
-    create_popup(
+    activate_popup(
         window,
         ActiveKind::SiteControls {
             qr_open: false,
@@ -819,11 +856,11 @@ pub(super) fn forget_site_now(window: &BrowserWindow, url: &str) {
         let state = window.borrow();
         (state.profile.clone(), state.context.clone())
     };
-    if let Ok(mut profile) = profile.lock() {
-        if !forget_site_history(&mut profile.data.history, &site).is_empty() {
-            profile.changed();
-            flush(&mut profile);
-        }
+    if let Ok(mut profile) = profile.lock()
+        && !forget_site_history(&mut profile.data.history, &site).is_empty()
+    {
+        profile.changed();
+        flush(&mut profile);
     }
     if let Some(cookies) = context.cookie_manager(None) {
         for scheme in ["https", "http"] {
@@ -865,12 +902,15 @@ fn adjust_zoom(window: &BrowserWindow, step: Option<f64>) {
 }
 
 pub(super) fn paint_current(window: &BrowserWindow) {
-    let (frame, address, html, flags, is_tab_search) = {
+    let (frame, session, html, rows_only, flags, is_tab_search) = {
         let state = window.borrow();
         let Some(popup) = state.popup.as_ref() else {
             return;
         };
-        let Some(frame) = popup
+        let Some(host) = state.popup_host.as_ref() else {
+            return;
+        };
+        let Some(frame) = host
             .view
             .browser()
             .and_then(|browser| browser.main_frame())
@@ -890,21 +930,26 @@ pub(super) fn paint_current(window: &BrowserWindow) {
             .map(|p| p.data.settings.flags.clone())
             .unwrap_or_default();
         let is_tab_search = matches!(popup.kind, ActiveKind::TabSearch { .. });
-        let address = popup.address.clone();
+        let session = popup.session;
         let dark = popup.dark;
         drop(state);
 
-        let markup = if is_tab_search {
-            render_tab_search_html(window, &bounds, dark)
+        if is_tab_search {
+            let Some((full, rows)) = render_tab_search_html(window, &bounds, dark, session) else {
+                return;
+            };
+            (frame, session, full, Some(rows), flags, true)
         } else {
-            render_site_controls_html(window, &bounds, dark)
-        };
-        let Some(markup) = markup else {
-            return;
-        };
-        (frame, address, markup, flags, is_tab_search)
+            let Some(full) = render_site_controls_html(window, &bounds, dark) else {
+                return;
+            };
+            (frame, session, full, None, flags, false)
+        }
     };
-    if CefString::from(&frame.url()).to_string() != address {
+    if !CefString::from(&frame.url())
+        .to_string()
+        .starts_with("data:text/html;base64,")
+    {
         return;
     }
     let Ok(html_json) = serde_json::to_string(&html) else {
@@ -913,33 +958,30 @@ pub(super) fn paint_current(window: &BrowserWindow) {
     let flag_refs = flags.iter().map(String::as_str).collect::<Vec<_>>();
     let fun_script = scterra::fun_flags::apply_fun_flags_script(&flag_refs);
     let script = if is_tab_search {
+        let rows_json =
+            serde_json::to_string(rows_only.as_deref().unwrap_or_default()).unwrap_or_default();
         format!(
             r#"(() => {{
-  const prev = document.getElementById('tab-search-input');
-  const prevVal = prev?.value;
-  const selStart = prev?.selectionStart ?? null;
-  const selEnd = prev?.selectionEnd ?? null;
-  document.body.innerHTML = {html_json};
-  const input = document.getElementById('tab-search-input');
-  if (input) {{
-    if (prevVal !== undefined) {{
-      input.value = prevVal;
-      if (selStart !== null && selEnd !== null) input.setSelectionRange(selStart, selEnd);
+  const existing = document.querySelector('.popup-backdrop[data-session="{session}"]');
+  const list = document.getElementById('tab-search-list');
+  if (existing && list) {{
+    list.innerHTML = {rows_json};
+  }} else {{
+    document.body.innerHTML = {html_json};
+    const input = document.getElementById('tab-search-input');
+    if (input) {{
+      input.focus();
+      input.addEventListener('input', () => {{
+        location.replace('https://{ACTION_HOST}/tab-search/query?q=' + encodeURIComponent(input.value));
+      }});
+      input.addEventListener('keydown', (e) => {{
+        if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
+          e.preventDefault();
+          const d = e.key === 'ArrowDown' ? 1 : -1;
+          location.replace('https://{ACTION_HOST}/tab-search/step?delta=' + d + '&q=' + encodeURIComponent(input.value));
+        }}
+      }});
     }}
-    input.focus();
-    input.addEventListener('input', () => {{
-      location.replace('https://{ACTION_HOST}/tab-search/query?q=' + encodeURIComponent(input.value));
-    }});
-    input.addEventListener('keydown', (e) => {{
-      if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {{
-        e.preventDefault();
-        const d = e.key === 'ArrowDown' ? 1 : -1;
-        location.replace('https://{ACTION_HOST}/tab-search/step?delta=' + d + '&q=' + encodeURIComponent(input.value));
-      }} else if (e.key === 'Enter') {{
-        e.preventDefault();
-        location.replace('https://{ACTION_HOST}/tab-search/confirm?q=' + encodeURIComponent(input.value));
-      }}
-    }});
   }}
   document.querySelector('[data-selected="true"]')?.scrollIntoView({{ block: 'nearest' }});
   {fun_script}
@@ -950,10 +992,14 @@ pub(super) fn paint_current(window: &BrowserWindow) {
             r#"(() => {{
   const activeHref = document.activeElement?.getAttribute?.('href');
   document.body.innerHTML = {html_json};
+  let restored = false;
   if (activeHref) {{
     for (const el of document.querySelectorAll('a[href]')) {{
-      if (el.getAttribute('href') === activeHref) {{ el.focus(); break; }}
+      if (el.getAttribute('href') === activeHref) {{ el.focus(); restored = true; break; }}
     }}
+  }}
+  if (!restored) {{
+    document.querySelector('.popup-card a[href]')?.focus();
   }}
   document.getElementById('sc-forget-select')?.addEventListener('change', (e) => {{
     location.replace('https://{ACTION_HOST}/site/forget?mode=' + encodeURIComponent(e.target.value));
@@ -979,7 +1025,12 @@ fn host_label(url: &str) -> String {
         .unwrap_or_default()
 }
 
-fn render_tab_search_html(window: &BrowserWindow, bounds: &Size, dark: bool) -> Option<String> {
+fn render_tab_search_html(
+    window: &BrowserWindow,
+    bounds: &Size,
+    dark: bool,
+    session: u64,
+) -> Option<(String, String)> {
     let data = collect_tab_search_data(window)?;
     let view = tab_search_view(
         &data.query,
@@ -1092,13 +1143,14 @@ fn render_tab_search_html(window: &BrowserWindow, bounds: &Size, dark: bool) -> 
     }
 
     let query = pages::escape(&data.query);
-    Some(format!(
-        r#"<div class="popup-backdrop" data-theme="{theme}"><a class="popup-scrim" href="https://{ACTION_HOST}/close" aria-hidden="true" tabindex="-1"></a><div class="popup-card" role="dialog" aria-modal="true" aria-label="{}" style="left:{left}px;top:{top}px;width:{width}px;height:{height}px"><div class="tab-search-header"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="tab-search-input" role="combobox" aria-expanded="true" aria-controls="tab-search-list" aria-label="{}" placeholder="{}" value="{query}" autocomplete="off" spellcheck="false"></div><div id="tab-search-list" class="tab-search-list" role="listbox" aria-label="{}">{rows}</div></div></div>"#,
+    let full = format!(
+        r#"<div class="popup-backdrop" data-theme="{theme}" data-session="{session}"><a class="popup-scrim" href="https://{ACTION_HOST}/close" aria-hidden="true" tabindex="-1"></a><div class="popup-card" role="dialog" aria-modal="true" aria-label="{}" style="left:{left}px;top:{top}px;width:{width}px;height:{height}px"><form class="tab-search-header" action="https://{ACTION_HOST}/tab-search/confirm" method="get"><svg aria-hidden="true" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg><input id="tab-search-input" name="q" role="combobox" aria-expanded="true" aria-controls="tab-search-list" aria-label="{}" placeholder="{}" value="{query}" autocomplete="off" spellcheck="false"></form><div id="tab-search-list" class="tab-search-list" role="listbox" aria-label="{}">{rows}</div></div></div>"#,
         pages::escape(view.dialog_label),
         pages::escape(view.dialog_label),
         pages::escape(view.input_placeholder),
         pages::escape(view.listbox_label),
-    ))
+    );
+    Some((full, rows))
 }
 
 fn render_site_controls_html(window: &BrowserWindow, bounds: &Size, dark: bool) -> Option<String> {
@@ -1574,31 +1626,33 @@ wrap_browser_view_delegate! {
 }
 
 wrap_client! {
-    struct PopupClient { window: WindowId, session: u64, address: String }
+    struct PopupClient { window: WindowId, address: String }
 
     impl Client {
         fn keyboard_handler(&self) -> Option<KeyboardHandler> {
-            Some(PopupKeys::new(self.window, self.session))
+            Some(PopupKeys::new(self.window))
         }
         fn life_span_handler(&self) -> Option<LifeSpanHandler> {
             Some(super::client::LifespanEvents::new(0, 0))
         }
         fn load_handler(&self) -> Option<LoadHandler> {
-            Some(PopupLoad::new(self.window, self.session))
+            Some(PopupLoad::new(self.window))
         }
         fn request_handler(&self) -> Option<RequestHandler> {
-            Some(PopupNav::new(self.window, self.session, self.address.clone()))
+            Some(PopupNav::new(self.window, self.address.clone()))
         }
     }
 }
 
 wrap_keyboard_handler! {
-    struct PopupKeys { window: WindowId, session: u64 }
+    struct PopupKeys { window: WindowId }
 
     impl KeyboardHandler {
         fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
-            if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27) {
-                enqueue(self.window, Command::Popup(Action::Close(self.session)));
+            if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27)
+                && state(self.window).is_some_and(|window| window.borrow().popup.is_some())
+            {
+                enqueue(self.window, Command::Popup(Action::CloseCurrent));
                 return 1;
             }
             0
@@ -1607,22 +1661,35 @@ wrap_keyboard_handler! {
 }
 
 wrap_load_handler! {
-    struct PopupLoad { window: WindowId, session: u64 }
+    struct PopupLoad { window: WindowId }
 
     impl LoadHandler {
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _status: i32) {
             if frame.is_some_and(|frame| frame.is_main() != 0)
                 && let Some(window) = state(self.window)
-                && matches_session(&window, self.session)
             {
-                paint_current(&window);
+                let active_view = {
+                    let state = window.borrow();
+                    state
+                        .popup
+                        .as_ref()
+                        .and(state.popup_host.as_ref())
+                        .map(|host| host.view.clone())
+                };
+                if let Some(view) = active_view {
+                    paint_current(&window);
+                    view.request_focus();
+                    if let Some(host) = view.browser().and_then(|browser| browser.host()) {
+                        host.set_focus(1);
+                    }
+                }
             }
         }
     }
 }
 
 wrap_request_handler! {
-    struct PopupNav { window: WindowId, session: u64, address: String }
+    struct PopupNav { window: WindowId, address: String }
 
     impl RequestHandler {
         fn on_before_browse(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, request: Option<&mut Request>, _gesture: i32, redirected: i32) -> i32 {
@@ -1635,12 +1702,12 @@ wrap_request_handler! {
             if matches!(current.as_str(), "" | "about:blank") && target == self.address {
                 return 0;
             }
-            if current == self.address
+            if current.starts_with("data:text/html;base64,")
                 && let Ok(route) = Url::parse(&target)
                 && route.scheme() == "https"
                 && route.host_str() == Some(ACTION_HOST)
             {
-                enqueue(self.window, Command::Popup(Action::Route(self.session, route)));
+                enqueue(self.window, Command::Popup(Action::RouteCurrent(route)));
             }
             1
         }

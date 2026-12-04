@@ -39,6 +39,7 @@ html, body {
     align-items: center;
     gap: 8px;
     height: 44px;
+    margin: 0;
     padding: 0 14px;
     border-bottom: 1px solid var(--sc-border);
     flex-shrink: 0;

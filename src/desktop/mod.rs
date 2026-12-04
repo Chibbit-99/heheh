@@ -171,6 +171,7 @@ struct WindowState {
     find_query: String,
     find_match_case: bool,
     print_dialog: Option<print_dialog::Dialog>,
+    popup_host: Option<popup_overlay::PopupHost>,
     popup: Option<popup_overlay::Popup>,
 }
 
@@ -409,6 +410,7 @@ fn create_window(context: RequestContext, profile: SharedProfile, mut session: S
         find_query: String::new(),
         find_match_case: false,
         print_dialog: None,
+        popup_host: None,
         popup: None,
     }));
     APP.with(|app| {
@@ -599,6 +601,7 @@ wrap_window_delegate! {
             chrome::flex(&window_layout, View::from(&chrome.root), 1);
             let mut context = state.borrow().context.clone();
             chrome.attach(window, self.id, &mut context);
+            popup_overlay::attach(&state, window, &mut context);
             set_drag_area(window);
             if let Some(mut icon) = image_create() {
                 icon.add_png(1.0, Some(include_bytes!("../../assets/icon.png")));
@@ -1842,12 +1845,12 @@ fn dispatch(id: WindowId, command: Command) {
                 vertical_tabs::MAX_SIDEBAR_WIDTH,
             );
             let profile = window.borrow().profile.clone();
-            if let Ok(mut profile) = profile.lock() {
-                if profile.data.settings.sidebar_width != clamped {
-                    profile.data.settings.sidebar_width = clamped;
-                    profile.changed();
-                    flush(&mut profile);
-                }
+            if let Ok(mut profile) = profile.lock()
+                && profile.data.settings.sidebar_width != clamped
+            {
+                profile.data.settings.sidebar_width = clamped;
+                profile.changed();
+                flush(&mut profile);
             }
             refresh_profile_chrome(&profile);
         }
@@ -2463,9 +2466,7 @@ fn check_scheduled_workspaces(profile: &SharedProfile, windows: &[BrowserWindow]
     });
     let changed = APP.with(|state| {
         let mut borrow = state.borrow_mut();
-        let Some(app) = borrow.as_mut() else {
-            return None;
-        };
+        let app = borrow.as_mut()?;
         let next_id = due.map(|(id, _)| id);
         if app.last_scheduled_workspace != next_id {
             app.last_scheduled_workspace = next_id;
@@ -2513,11 +2514,11 @@ fn maybe_forget_closed_site(window: &BrowserWindow, closed_url: &str) {
     if still_open {
         return;
     }
-    if let Ok(mut profile) = profile.lock() {
-        if !scterra::library::forget_site_history(&mut profile.data.history, &site).is_empty() {
-            profile.changed();
-            flush(&mut profile);
-        }
+    if let Ok(mut profile) = profile.lock()
+        && !scterra::library::forget_site_history(&mut profile.data.history, &site).is_empty()
+    {
+        profile.changed();
+        flush(&mut profile);
     }
     if let Some(cookies) = context.cookie_manager(None) {
         for scheme in ["https", "http"] {
@@ -2543,10 +2544,10 @@ fn forget_quit_sites(window: &BrowserWindow) {
                 .and_then(|v| v.as_object())
                 .map(|obj| {
                     obj.iter()
-                        .filter_map(|(site, mode)| {
+                        .filter(|(_, mode)| {
                             matches!(mode.as_str(), Some("close" | "quit" | "tabs"))
-                                .then(|| site.clone())
                         })
+                        .map(|(site, _)| site.clone())
                         .collect::<Vec<_>>()
                 })
         })
