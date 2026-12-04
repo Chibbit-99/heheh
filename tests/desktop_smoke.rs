@@ -989,14 +989,14 @@ ys = range(by0, by1 + 1, 2)
 in_group = [False] * w
 in_pill = [False] * w
 for x in range(242, x_end):
-    for y in ys:
-        c = rgb(x, y)
-        if near(c, pill, 2):
-            in_pill[x] = True
-            in_group[x] = True
-            break
-        if near(c, box, 3) or near(c, line, 3):
-            in_group[x] = True
+    samples = [rgb(x, y) for y in ys]
+    # A filled active pill spans most of these rows. Inactive label glyphs share
+    # its ink colour but occupy too few rows to count as an active background.
+    in_pill[x] = sum(near(c, pill, 2) for c in samples) >= 9
+    in_group[x] = any(
+        near(c, pill, 2) or near(c, box, 3) or near(c, line, 3)
+        for c in samples
+    )
 
 spans = []
 x = 242
