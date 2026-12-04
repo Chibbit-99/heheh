@@ -140,9 +140,9 @@ fn canonical_host(host: &str) -> Option<String> {
     if host.is_empty()
         || host.len() > MAX_HOST_BYTES
         || (host.contains(':') && !(host.starts_with('[') && host.ends_with(']')))
-        || host.chars().any(|ch| {
-            ch.is_whitespace() || matches!(ch, '/' | '\\' | '?' | '#' | '@' | '%' | '=')
-        })
+        || host
+            .chars()
+            .any(|ch| ch.is_whitespace() || matches!(ch, '/' | '\\' | '?' | '#' | '@' | '%' | '='))
     {
         return None;
     }

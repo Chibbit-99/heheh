@@ -98,7 +98,10 @@ fn late_tick_keeps_the_original_phase_and_shutdown_flushes_dirty_counts() {
     store.note_blocked(today(), None).unwrap();
     let late = start + Duration::from_millis(3 * FLUSH_MS + 25_500);
     assert!(store.on_tick(late, today()).unwrap());
-    assert_eq!(store.next_flush_in(late), Some(Duration::from_millis(4_500)));
+    assert_eq!(
+        store.next_flush_in(late),
+        Some(Duration::from_millis(4_500))
+    );
     assert!(!store.on_tick(late, today()).unwrap());
     assert!(
         !store
