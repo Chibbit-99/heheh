@@ -28,7 +28,7 @@ jobs:
         run: |
           sudo apt-get update
           sudo apt-get install --no-install-recommends -y \
-            libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb imagemagick fonts-dejavu-core fonts-noto-color-emoji
+            libasound2 libgbm1 libgtk-3-0 libnss3 libxss1 xauth xdotool xvfb imagemagick poppler-utils fonts-dejavu-core fonts-noto-color-emoji
       - name: Resolve CEF
         id: cef
         run: |

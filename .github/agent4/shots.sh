@@ -7,7 +7,7 @@ mkdir -p "$out"
 bin="$PWD/target/debug/scterra"
 . .github/agent4/cef-env.sh
 profile="$(mktemp -d)"
-export PROFILE="$profile"
+export PROFILE="$profile" out
 pid=""
 win() { xdotool search --onlyvisible --name 'scTerra' 2>/dev/null | head -1; }
 while IFS= read -r line; do

@@ -5,9 +5,17 @@ sleep 1
 key ctrl+k
 sleep 1
 key Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down Down
-shot print-menu
 key Return
 sleep 6
 shot print-dialog
+click 989 384
+sleep 5
+shot print-landscape
+click 989 309
+sleep 1
+type 1-2
+sleep 5
+shot print-custom
 key Escape
 sleep 1
+quit
