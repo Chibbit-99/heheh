@@ -10,6 +10,7 @@ Variants separate timing from behaviour:
   settle - the same, but 1.5 s after the right-click, once the editor has certainly been drawn.
   idle   - 3 s of idling after the windows show before the right-click, then as `test`.
   delay<N> - N seconds of idling (for example delay0.5), then as `test`: when the sidebar answers.
+  early<N> - N seconds of idling, right-click, screenshot 0.3 s later, then no keys: did the editor open?
   probe  - as `idle`, but records which window has the keyboard focus every 10 ms for 0.6 s after
            the right-click and takes a screenshot at 0.3 s, before pressing Tab and Return.
 
@@ -113,7 +114,7 @@ for run in range(1, runs + 1):
         shown = time.monotonic() - started
         if variant in ("idle", "probe"):
             time.sleep(3)
-        elif variant.startswith("delay"):
+        elif variant.startswith("delay") or variant.startswith("early"):
             time.sleep(float(variant[5:]))
         data = profile(directory)
         size = data["windows"][0]["size"] if data else None
@@ -139,6 +140,18 @@ for run in range(1, runs + 1):
                         shot = True
                     time.sleep(0.01)
                 focus_note = " focus(ms after right-click): " + ", ".join(f"{at}={name}" for at, name in seen)
+            if variant.startswith("early"):
+                time.sleep(0.3)
+                subprocess.run(["import", "-window", "root", "-resize", "50%", os.path.join(out, f"ws-{variant}-{run}-editor.png")])
+                results.append("shot")
+                with open(os.path.join(out, f"ws-{variant}.txt"), "a") as file:
+                    file.write(f"{run} shot windows showed {shown:.2f}s after launch\n")
+                os.remove(log.name)
+                browser.terminate()
+                browser.wait(10)
+                log.close()
+                shutil.rmtree(directory, ignore_errors=True)
+                continue
             xdotool("key", "--delay", "160", "Tab", "Return")
             # Watch the profile change, without slowing the browser down.
             last = None

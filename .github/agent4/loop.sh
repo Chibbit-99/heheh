@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # Repeats the desktop smoke test's "navigates" scenario, each run under its own Xvfb and with the
 # test's own disposable profile. Usage: loop.sh <out> <plain|watch> <runs>
-# plain: nothing else runs. watch: also snapshots the profile and the screen, kept for failed runs.
+# plain: nothing else runs. load: one busy loop per CPU runs alongside, like a slow runner. watch: also snapshots the profile and the screen, kept for failed runs.
 set -u
 out="$1"; mode="$2"; runs="$3"
 mkdir -p "$out"
@@ -33,6 +33,14 @@ for i in $(seq 1 "$runs"); do
       status=$?
       kill $watcher 2>/dev/null
       exit $status' _ "$watch" > "$log" 2>&1
+  elif [ "$mode" = load ]; then
+    hogs=()
+    for _ in $(seq 1 "$(nproc)"); do yes > /dev/null & hogs+=($!); done
+    xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
+      cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture navigates > "$log" 2>&1
+    status=$?
+    kill "${hogs[@]}" 2>/dev/null; wait "${hogs[@]}" 2>/dev/null
+    ( exit $status )
   else
     xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' \
       cargo test --locked --features desktop --test desktop_smoke -- --ignored --test-threads=1 --nocapture navigates > "$log" 2>&1
