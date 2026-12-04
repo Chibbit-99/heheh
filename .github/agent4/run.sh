@@ -21,6 +21,7 @@ while read -r task args; do
     test) run_task test cargo test --locked $args ;;
     nodesk) run_task nodesk cargo test --locked --no-default-features $args ;;
     smoke) . .github/agent4/cef-env.sh; run_task smoke xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' cargo test --locked --test desktop_smoke -- --ignored --test-threads=1 --nocapture $args ;;
+    smokeshots) . .github/agent4/cef-env.sh; run_task smoke xvfb-run -a -s '-screen 0 1280x1024x24 -nolisten tcp' bash -c 'for i in $(seq 1 40); do import -window root "$0/shots/s-$i.png" 2>/dev/null; sleep 0.4; done & cargo test --locked --test desktop_smoke -- --ignored --test-threads=1 --nocapture navigates' "$out" ;;
     shots) run_task shots xvfb-run -a -s '-screen 0 1280x860x24 -nolisten tcp' bash .github/agent4/shots.sh "$out/shots" .github/agent4/$args ;;
     *) echo "unknown task $task" >> "$summary" ;;
   esac
