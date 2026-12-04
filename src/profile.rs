@@ -38,6 +38,31 @@ pub struct Settings {
     pub home_page: String,
 }
 
+impl Settings {
+    fn tracked_values(&self) -> std::collections::BTreeMap<String, serde_json::Value> {
+        use serde_json::json;
+        let appearance = json!(self.site_appearance);
+        let values = json!({
+            "searchEngine": self.search_template, "addressAutofill": self.address_autofill,
+            "theme": self.theme, "tabLayout": if self.vertical_tabs { "vertical" } else { "horizontal" },
+            "verticalTabsCollapsed": self.sidebar_collapsed, "sidebarSites": self.sidebar_sites,
+            "bookmarksBar": self.bookmarks_bar,
+            "startup": if self.restore_session { "restore" } else if self.open_startup_pages { "pages" } else { "new-tab" },
+            "startupPages": self.startup_pages, "homePage": self.home_page,
+            "crashReports": self.crash_reports, "usageStats": self.usage_stats,
+            "cleanLinks": self.strip_tracking, "httpsOnly": self.privacy.https_only,
+            "globalPrivacyControl": self.global_privacy_control,
+            "siteCss": appearance["css"], "hiddenElements": appearance["hidden"],
+        });
+        values
+            .as_object()
+            .expect("settings object")
+            .iter()
+            .map(|(key, value)| (key.clone(), value.clone()))
+            .collect()
+    }
+}
+
 impl Default for Settings {
     fn default() -> Self {
         Self {
@@ -104,8 +129,8 @@ pub struct Download {
 }
 
 impl Download {
-    pub fn repository_record(&self) -> crate::library::downloads::DownloadInfo {
-        use crate::library::downloads::{DownloadInfo, DownloadState};
+    pub fn repository_record(&self) -> crate::library::DownloadInfo {
+        use crate::library::{DownloadInfo, DownloadState};
         DownloadInfo {
             id: self
                 .repository_id
@@ -300,6 +325,7 @@ pub struct Profile {
     directory: Option<PathBuf>,
     _lease: Option<File>,
     dirty: bool,
+    settings_snapshot: Settings,
 }
 
 impl Profile {
@@ -333,6 +359,7 @@ impl Profile {
             write_atomic(&directory, &data)?;
         }
         Ok(Self {
+            settings_snapshot: data.settings.clone(),
             data,
             reader_articles: Default::default(),
             directory: Some(directory),
@@ -342,14 +369,16 @@ impl Profile {
     }
 
     pub fn private(seed: &Data) -> Self {
+        let settings = Settings {
+            theme: Theme::Dark,
+            crash_reports: false,
+            usage_stats: false,
+            ..seed.settings.clone()
+        };
         Self {
+            settings_snapshot: settings.clone(),
             data: Data {
-                settings: Settings {
-                    theme: Theme::Dark,
-                    crash_reports: false,
-                    usage_stats: false,
-                    ..seed.settings.clone()
-                },
+                settings,
                 bookmarks: seed.bookmarks.clone(),
                 library: crate::library::LibraryData {
                     bookmarks: seed.library.bookmarks.clone(),
@@ -526,7 +555,51 @@ impl Profile {
     }
 
     pub fn changed(&mut self) {
+        self.record_settings_changes_at(now_ms());
         self.dirty = true;
+    }
+
+    /// Original settings:changed-at semantics: accepted changes only, including
+    /// resets, with one timestamp for all keys in a patch. Startup validation
+    /// and unrelated history/session writes must not appear as user changes.
+    pub fn record_settings_changes_at(&mut self, now: u64) {
+        if self.settings_snapshot == self.data.settings {
+            return;
+        }
+        let before = self.settings_snapshot.tracked_values();
+        let after = self.data.settings.tracked_values();
+        let mut saved = self.settings_changed_at();
+        for (key, value) in after {
+            if before.get(&key) != Some(&value) {
+                saved.insert(key, now as f64);
+            }
+        }
+        self.data
+            .library
+            .values
+            .set("settings:changed-at", serde_json::json!(saved));
+        self.settings_snapshot = self.data.settings.clone();
+        self.dirty = true;
+    }
+
+    pub fn settings_changed_at(&self) -> std::collections::BTreeMap<String, f64> {
+        self.data
+            .library
+            .values
+            .get("settings:changed-at")
+            .and_then(serde_json::Value::as_object)
+            .map(|values| {
+                values
+                    .iter()
+                    .filter_map(|(key, value)| {
+                        value
+                            .as_f64()
+                            .filter(|at| at.is_finite())
+                            .map(|at| (key.clone(), at))
+                    })
+                    .collect()
+            })
+            .unwrap_or_default()
     }
 
     pub fn flush(&mut self) -> io::Result<()> {

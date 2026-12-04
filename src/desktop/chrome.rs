@@ -225,7 +225,18 @@ impl Chrome {
         }
     }
 
+    // CEF discards custom colors before its theme callback, even when dark
+    // mode itself did not change. Reapply without recursively notifying CEF.
+    pub fn reset_theme(&self, window: &Window, dark: bool) {
+        self.dark.set(None);
+        self.paint_theme(window, dark, false);
+    }
+
     pub fn apply_theme(&self, window: &Window, dark: bool) {
+        self.paint_theme(window, dark, true);
+    }
+
+    fn paint_theme(&self, window: &Window, dark: bool, notify: bool) {
         if self.dark.replace(Some(dark)) == Some(dark) {
             return;
         }
@@ -249,7 +260,9 @@ impl Chrome {
         ] {
             window.set_theme_color(id as i32, value);
         }
-        window.theme_changed();
+        if notify {
+            window.theme_changed();
+        }
         self.sidebar_sites.theme(dark);
         for panel in [
             &self.root,

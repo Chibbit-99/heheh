@@ -124,17 +124,14 @@ fn native_progress_repository_reload_and_clear_use_one_stable_record() {
     let repo = profile.data.library.downloads.list()[0];
     assert_eq!(repo.id, "legacy-download-uuid");
     assert_eq!(repo.started_at, 10);
-    assert_eq!(
-        repo.state,
-        scterra::library::downloads::DownloadState::Paused
-    );
+    assert_eq!(repo.state, scterra::library::DownloadState::Paused);
     profile.changed();
     profile.flush().unwrap();
     drop(profile);
     let mut profile = Profile::open(directory.path().into()).unwrap();
     assert_eq!(
         profile.data.library.downloads.list()[0].state,
-        scterra::library::downloads::DownloadState::Interrupted
+        scterra::library::DownloadState::Interrupted
     );
     assert_eq!(
         profile

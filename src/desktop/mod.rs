@@ -672,6 +672,23 @@ wrap_window_delegate! {
             }
         }
 
+        fn on_theme_colors_changed(&self, native: Option<&mut Window>, chrome_theme: i32) {
+            let (Some(native), Some(window)) = (native, state(self.id)) else { return };
+            let (chrome, profile, system_dark) = {
+                let mut state = window.borrow_mut();
+                if chrome_theme == 0 {
+                    let color = native.theme_color(sys::cef_color_id_t::CEF_ColorPrimaryBackground as i32);
+                    state.system_dark = color & 0xff < 128;
+                }
+                (state.chrome.clone(), state.profile.clone(), state.system_dark)
+            };
+            if let (Some(chrome), Ok(profile)) = (chrome, profile.lock()) {
+                let dark = profile.data.settings.theme.is_dark(system_dark);
+                drop(profile);
+                chrome.reset_theme(native, dark);
+            }
+        }
+
         fn on_accelerator(&self, _window: Option<&mut Window>, index: i32) -> i32 {
             if let Some((_, _, _, _, command)) = SHORTCUTS.get(index.saturating_sub(1) as usize) {
                 enqueue(self.id, command.clone());
@@ -1023,19 +1040,30 @@ fn refresh(window: &BrowserWindow, location: bool) {
 }
 
 fn refresh_theme(window: &BrowserWindow) {
-    let (native, chrome, profile, system_dark) = {
+    let (native, chrome, profile, context, system_dark) = {
         let state = window.borrow();
         (
             state.window.clone(),
             state.chrome.clone(),
             state.profile.clone(),
+            state.context.clone(),
             state.system_dark,
         )
     };
-    if let (Some(native), Some(chrome), Ok(profile)) = (native, chrome, profile.lock()) {
-        let dark = profile.data.settings.theme.is_dark(system_dark);
-        drop(profile);
-        chrome.apply_theme(&native, dark);
+    let theme = profile
+        .lock()
+        .map(|profile| profile.data.settings.theme)
+        .unwrap_or_default();
+    let variant = match theme {
+        scterra::native_theme::Theme::System => ColorVariant::SYSTEM,
+        scterra::native_theme::Theme::Light => ColorVariant::LIGHT,
+        scterra::native_theme::Theme::Dark => ColorVariant::DARK,
+    };
+    if context.chrome_color_scheme_mode() != variant {
+        context.set_chrome_color_scheme(variant, 0);
+    }
+    if let (Some(native), Some(chrome)) = (native, chrome) {
+        chrome.apply_theme(&native, theme.is_dark(system_dark));
     }
 }
 
