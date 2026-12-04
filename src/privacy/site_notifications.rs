@@ -144,6 +144,17 @@ pub fn secure_notification_address(address: &str) -> bool {
     })
 }
 
+/// Only an exact, already-granted secure origin may contribute inbox entries.
+/// Frame URLs come from CEF, never from the message payload.
+pub fn permitted_notification_source(
+    address: &str,
+    permissions: &super::permissions::PermissionStore,
+) -> bool {
+    secure_notification_address(address)
+        && web_origin(address)
+            .is_some_and(|origin| permissions.get(&origin, "notifications") == Some(true))
+}
+
 /// A profile's memory-only inbox. Window-local tab numbers are never used as
 /// global identities: entries carry bounded source tokens resolved at activation.
 #[derive(Default)]

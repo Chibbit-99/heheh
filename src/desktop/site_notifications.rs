@@ -6,8 +6,7 @@ use cef::*;
 use scterra::{
     privacy::{
         notification_renderer::{MESSAGE, POLICY},
-        permissions::web_origin,
-        site_notifications::{notification_label, secure_notification_address},
+        site_notifications::{notification_label, permitted_notification_source},
     },
     profile::now_ms,
 };
@@ -80,12 +79,6 @@ pub(super) fn receive(
         return 1;
     }
     let address = CefString::from(&frame.url()).to_string();
-    if !secure_notification_address(&address) {
-        return 1;
-    }
-    let Some(origin) = web_origin(&address) else {
-        return 1;
-    };
     let title = CefString::from(&args.string(0)).to_string();
     let body = CefString::from(&args.string(1)).to_string();
     if title.encode_utf16().count() > 500 || body.encode_utf16().count() > 500 {
@@ -93,15 +86,11 @@ pub(super) fn receive(
     }
     let profile = window.borrow().profile.clone();
     if !profile.lock().is_ok_and(|profile| {
-        profile
-            .data
-            .library
-            .permissions
-            .get(&origin, "notifications")
-            == Some(true)
+        permitted_notification_source(&address, &profile.data.library.permissions)
     }) {
         return 1;
     }
+
     let state = window.borrow();
     if !state.tabs.iter().any(|item| {
         item.id == tab

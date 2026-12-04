@@ -97,3 +97,44 @@ fn evicted_or_cleared_entries_never_activate_reused_sources() {
     assert_eq!(inbox.target(first_id), None);
     assert_eq!(inbox.target(inbox.all().next().unwrap().id), Some((1, 1)));
 }
+
+#[test]
+fn source_authorization_requires_an_exact_granted_secure_origin() {
+    use scterra::privacy::{
+        permissions::PermissionStore, site_notifications::permitted_notification_source,
+    };
+    let mut permissions = PermissionStore::default();
+    permissions.set("https://site.test", "notifications", true);
+    permissions.set("http://site.test", "notifications", true);
+    permissions.set("http://127.0.0.1:8080", "notifications", true);
+    assert!(permitted_notification_source(
+        "https://site.test/path#fragment",
+        &permissions
+    ));
+    assert!(permitted_notification_source(
+        "http://127.0.0.1:8080/path",
+        &permissions
+    ));
+    for address in [
+        "https://site.test:444/",
+        "https://sub.site.test/",
+        "http://site.test/",
+        "http://127.0.0.1:8081/",
+        "sc://settings/",
+    ] {
+        assert!(
+            !permitted_notification_source(address, &permissions),
+            "{address}"
+        );
+    }
+    permissions.set("https://site.test", "notifications", false);
+    assert!(!permitted_notification_source(
+        "https://site.test/",
+        &permissions
+    ));
+    permissions.revoke("http://127.0.0.1:8080", "notifications");
+    assert!(!permitted_notification_source(
+        "http://127.0.0.1:8080/",
+        &permissions
+    ));
+}
