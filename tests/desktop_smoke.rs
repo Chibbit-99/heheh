@@ -1038,15 +1038,27 @@ print(",".join(out))
 #[test]
 #[ignore = "launches real X11 CEF windows with disposable Reader Mode and file preview fixtures"]
 fn reader_mode_and_file_preview_disposable_fixtures() {
-    // Surface Reader milestones in CI annotations as well as the full smoke log.
+    // Keep failures visible even when the CI log archive cannot be downloaded.
     fn wait_for<T>(message: &str, check: impl FnMut() -> Option<T>) -> T {
-        println!("::notice::Reader smoke waiting for: {message}");
-        crate::wait_for(message, check)
+        match std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+            crate::wait_for(message, check)
+        })) {
+            Ok(result) => result,
+            Err(panic) => {
+                println!("::error::Reader smoke timed out: {message}");
+                std::panic::resume_unwind(panic)
+            }
+        }
     }
 
     fn expect_title(window: &str, title: &str) {
-        println!("::notice::Reader smoke waiting for title: {title}");
-        crate::expect_title(window, title);
+        if let Err(panic) = std::panic::catch_unwind(|| crate::expect_title(window, title)) {
+            println!(
+                "::error::Reader smoke expected title {title}; actual: {}",
+                xdotool(&["getwindowname", window])
+            );
+            std::panic::resume_unwind(panic);
+        }
     }
 
     let fixture_dir = tempfile::tempdir().expect("disposable fixture directory");
