@@ -1,7 +1,7 @@
 # Rust rewrite checklist
 
 The [original snapshot](https://github.com/Chibbit-99/scBrowser-in-rust/tree/7b7943774120b021254a9174587c686e25fb14b6) contains 615 tracked files.
-This checklist tracks 512 files. **133 done**, **173 in progress**, and **206 pending**. **26.0% verified**.
+This checklist tracks 512 files. **133 done**, **177 in progress**, and **202 pending**. **26.0% verified**.
 The 88 VPN- or Terra Code-specific files and 15 reference-only files are listed at the end for inventory verification.
 
 **Pending** = unclaimed. **In progress** = claimed. **Done** = the Rust equivalent has been verified against the original.
@@ -26,9 +26,9 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/main/ai/pdfWorker.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/reportCall.test.ts` | **Done** |  | [`tests/reports.rs`](tests/reports.rs) | Exercises incremental reports whole-call fallback empty calls and multiple reports. |
 | `apps/desktop/src/main/ai/reportCall.ts` | **Done** |  | [`src/reports/report_call.rs`](src/reports/report_call.rs) | Ports provider report tool calls into streaming fenced report text. |
-| `apps/desktop/src/main/ai/service.ts` | **Pending** |  |  | Shared scope |
+| `apps/desktop/src/main/ai/service.ts` | **In progress** | Codex (web search integration) |  | Shared scope |
 | `apps/desktop/src/main/ai/siteTweak.ts` | **Pending** |  |  |  |
-| `apps/desktop/src/main/ai/store.ts` | **Pending** |  |  |  |
+| `apps/desktop/src/main/ai/store.ts` | **In progress** | Codex (web search integration) |  |  |
 | `apps/desktop/src/main/ai/voice.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/main/ai/webSearch.test.ts` | **Done** |  | [`tests/web_search.rs`](tests/web_search.rs) · [`src/assistant/web_search.rs`](src/assistant/web_search.rs) | Verified all six original redirect, result parsing, page extraction and entity cases; local fixtures also cover request and context behavior. |
 | `apps/desktop/src/main/ai/webSearch.ts` | **In progress** | Codex (web search) | [`src/assistant/web_search.rs`](src/assistant/web_search.rs) · [`tests/web_search.rs`](tests/web_search.rs) | Result and page parsing, search fallback, recency, pinned sites and context construction have a CEF request-context transport verified through a local proxy. Assistant action wiring and exact UTF-16 truncation parity remain. |
@@ -184,7 +184,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/overlay.html` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/App.tsx` | **Done** | arena.ai agent #3 | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Rust desktop shell, tabs and toolbar. |
 | `apps/desktop/src/renderer/src/components/AppWindowBar.tsx` | **In progress** | Dot (rust-feature-integration) | [`src/app_window_policy.rs`](src/app_window_policy.rs) · [`tests/app_window_policy.rs`](tests/app_window_policy.rs) | Pure installed-site window control metadata and dispatch policy only. Tab-scoped inert control intent and enabled-state fixtures; native browser controls remain pending. |
-| `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` | **Pending** |  |  | Shared scope |
+| `apps/desktop/src/renderer/src/components/AssistantPanel.tsx` | **In progress** | Codex (web search integration) |  | Shared scope |
 | `apps/desktop/src/renderer/src/components/BookmarksBar.tsx` | **Done** | arena.ai agent #3 | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) · [`src/desktop/bookmark_actions.rs`](src/desktop/bookmark_actions.rs) | The native bar presents saved pages and top-level folders. Inline folder menus, drag reordering, and overflow parity remain. |
 | `apps/desktop/src/renderer/src/components/ExtensionPanel.tsx` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/components/Favicon.tsx` | **In progress** | Dot (rust-paste) | [`src/favicon_choice.rs`](src/favicon_choice.rs) · [`tests/favicon_choice.rs`](tests/favicon_choice.rs) | Shared scope · Pure favicon presentation choice; no image fetch or rendering. Original spinner, glyph and fallback order, ASCII prefix, image size and error handling tested; native tab rendering still pending. |
@@ -287,7 +287,7 @@ Tests map to Rust tests or desktop smoke tests. Media, license text and configur
 | `apps/desktop/src/renderer/src/shared/stopNotes.ts` | **In progress** | Dot (rust-paste) | [`src/reply_stop_labels.rs`](src/reply_stop_labels.rs) · [`tests/reply_stop_labels.rs`](tests/reply_stop_labels.rs) | Static reason-to-label lookup only. |
 | `apps/desktop/src/renderer/src/shared/useAutofill.ts` | **In progress** | arena.ai agent #5 | [`src/desktop/chrome.rs`](src/desktop/chrome.rs) | Inline completion, Enter acceptance and continued typing pass the desktop smoke test. IME and edit-edge cases still need comparison. |
 | `apps/desktop/src/renderer/src/state/app.ts` | **Pending** |  |  |  |
-| `apps/desktop/src/renderer/src/state/assistant.ts` | **Pending** |  |  | Shared scope |
+| `apps/desktop/src/renderer/src/state/assistant.ts` | **In progress** | Codex (web search integration) |  | Shared scope |
 | `apps/desktop/src/renderer/src/state/files.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/state/overlay.ts` | **Pending** |  |  |  |
 | `apps/desktop/src/renderer/src/state/tabDrag.ts` | **In progress** | Dot (rust-snooze) | [`src/tab_drag_state.rs`](src/tab_drag_state.rs) · [`tests/tab_drag_state.rs`](tests/tab_drag_state.rs) | Pure eligibility and preview lifecycle only. Eligibility and generation-checked capture/paint fixtures; actual drag and native capture remain pending. |
