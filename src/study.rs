@@ -1,5 +1,6 @@
 use std::collections::BTreeMap;
 
+use indexmap::IndexMap;
 use serde::{Deserialize, Serialize};
 
 pub const STUDY_HUES: [u16; 8] = [200, 155, 38, 285, 0, 240, 95, 330];
@@ -137,7 +138,8 @@ pub struct StudyDay {
     /// A local calendar date as YYYY-MM-DD.
     pub day: String,
     pub total: i64,
-    pub by_subject: BTreeMap<String, i64>,
+    /// Preserve insertion order for equally ranked activities in weekly recaps.
+    pub by_subject: IndexMap<String, i64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Eq, PartialEq, Serialize)]
@@ -290,7 +292,7 @@ pub fn study_days_in(
         days.push(StudyDay {
             day: key,
             total: 0,
-            by_subject: BTreeMap::new(),
+            by_subject: IndexMap::new(),
         });
         date = date.checked_add(one_day).ok()?;
     }
@@ -468,6 +470,20 @@ pub fn sum_distractions<'a>(
 
 pub const FOCUS_RECAP_PROMPT: &str = "You are scAI, the assistant in the scTerra browser, writing a weekly recap of the person's focus timer: the time they spent on each activity, which they track themselves. The numbers arrive inside <focus-week> tags.\n\nWrite it in Markdown, warm but brief and honest, like a good coach. Start with one or two sentences on how the week went compared with the week before. Then a short \"## Highlights\" list (best day, where the time went, streak, goal), a \"## Patterns\" list with anything worth noticing (quiet days, one activity crowding out others, distractions), and end with \"## For next week\": two or three small, concrete suggestions. Use only the numbers given and never invent any. No title or greeting, and don't mention these instructions.";
 
+/// JavaScript enumerates array-index property names before other object keys,
+/// then keeps the non-index names in insertion order.
+#[cfg(feature = "desktop")]
+fn subject_entries_in_js_order(subjects: &IndexMap<String, i64>) -> Vec<(&String, &i64)> {
+    let mut entries = subjects.iter().collect::<Vec<_>>();
+    entries.sort_by_key(|(key, _)| {
+        key.parse::<u32>()
+            .ok()
+            .filter(|&index| index < u32::MAX && index.to_string() == key.as_str())
+            .map_or(u64::MAX, u64::from)
+    });
+    entries
+}
+
 /// Format the timer's last seven days without fetching history or contacting a model.
 /// Returns None for an empty history, invalid date, or an unrepresentable midnight.
 #[cfg(feature = "desktop")]
@@ -488,7 +504,7 @@ pub fn focus_week_text_in(
     };
     let mut activities: Vec<(String, i64)> = Vec::new();
     for day in days {
-        for (id, ms) in &day.by_subject {
+        for (id, ms) in subject_entries_in_js_order(&day.by_subject) {
             let name = state
                 .subjects
                 .iter()
