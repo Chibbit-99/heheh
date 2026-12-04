@@ -150,10 +150,16 @@ pub fn without_repeated_title(html: &str, title: &str) -> String {
     use std::sync::LazyLock;
     static HEADING: LazyLock<Regex> =
         LazyLock::new(|| Regex::new(r"(?is)<h[12][^>]*>(.*?)</h[12]>").unwrap());
-    let limit = html
-        .char_indices()
-        .nth(2_000)
-        .map_or(html.len(), |(index, _)| index);
+    let mut units = 0usize;
+    let mut limit = html.len();
+    for (index, ch) in html.char_indices() {
+        let next = units + ch.len_utf16();
+        if next > 2_000 {
+            limit = index;
+            break;
+        }
+        units = next;
+    }
     if let Some(heading) = HEADING.captures(&html[..limit])
         && plain(&heading[1]).to_lowercase() == plain(title).to_lowercase()
     {
@@ -170,9 +176,15 @@ impl ReaderArticle {
             .filter(|url| matches!(url.scheme(), "http" | "https"));
         let host = original_url
             .as_ref()
-            .and_then(url::Url::host_str)
+            .and_then(|url| {
+                let host = url.host_str()?;
+                Some(match url.port() {
+                    Some(port) => format!("{host}:{port}"),
+                    None => host.to_owned(),
+                })
+            })
             .unwrap_or_default();
-        let host = host.strip_prefix("www.").unwrap_or(host).to_owned();
+        let host = host.strip_prefix("www.").unwrap_or(&host);
         let mut sanitizer = ammonia::Builder::default();
         sanitizer.url_schemes(["https", "http"].into_iter().collect());
         if let Some(url) = original_url {
@@ -182,7 +194,7 @@ impl ReaderArticle {
         let words = plain(&article).split_whitespace().count();
         let minutes = (words.saturating_add(115) / 230).max(1);
         let duration = format!("{minutes} min read");
-        let byline = [self.byline.as_deref().unwrap_or_default(), &host, &duration]
+        let byline = [self.byline.as_deref().unwrap_or_default(), host, &duration]
             .into_iter()
             .filter(|part| !part.trim().is_empty())
             .map(escape_html)
@@ -194,5 +206,48 @@ impl ReaderArticle {
         format!(
             "<!doctype html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width, initial-scale=1\"><meta http-equiv=\"Content-Security-Policy\" content=\"{READER_CSP}\"><title>{title}</title><style>{ARTICLE_CSS}{style}</style></head><body><main><h1>{title}</h1><div class=\"byline\">{byline}</div>{article}</main></body></html>"
         )
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn repeated_title_window_uses_utf16_code_units() {
+        // "<p>" (3) + 990 emoji (1,980) + "</p><h2>Hi</h2>" (15) = 1,998 UTF-16 units <= 2,000.
+        let inside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(990));
+        assert_eq!(
+            without_repeated_title(&inside, "Hi"),
+            format!("<p>{}</p><p>Body</p>", "😀".repeat(990))
+        );
+
+        // 1,000 emoji = 2,000 UTF-16 units (though only 1,000 chars), pushing <h2> past 2,000 units.
+        let outside = format!("<p>{}</p><h2>Hi</h2><p>Body</p>", "😀".repeat(1_000));
+        assert_eq!(without_repeated_title(&outside, "Hi"), outside);
+    }
+
+    #[test]
+    fn reader_style_and_host_port_match_original_rules() {
+        let style = ReaderStyle {
+            font: Font::Serif,
+            size: Size::Larger,
+            width: Width::Wide,
+            theme: Theme::Sepia,
+        };
+        let css = style.css();
+        assert!(css.contains("#f6efdf"));
+        assert!(css.contains("font-size: 24px;"));
+        assert!(css.contains("max-width: 840px;"));
+        assert!(css.contains("'Iowan Old Style'"));
+
+        let article = ReaderArticle {
+            title: "Local post".into(),
+            byline: None,
+            html: format!("<p>{}</p>", "word ".repeat(460)),
+            url: "http://www.example.com:8080/post".into(),
+        };
+        let rendered = article.render(style);
+        assert!(rendered.contains("example.com:8080 · 2 min read"));
     }
 }

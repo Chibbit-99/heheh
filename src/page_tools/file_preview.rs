@@ -71,3 +71,45 @@ impl FilePreview {
         )
     }
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn enforces_utf16_request_bounds_lru_cap_and_frame_navigation_guard() {
+        assert!(valid_file_request(&"😀".repeat(100), "ok"));
+        assert!(!valid_file_request(&"😀".repeat(101), "ok"));
+
+        let mut store = FilePreviews::default();
+        let first = store.store("first.txt", "0").unwrap();
+        for index in 1..=MAX_STORED_PREVIEWS {
+            store
+                .store(&format!("file-{index}.txt"), &index.to_string())
+                .unwrap();
+        }
+        assert!(store.get(&first).is_none());
+
+        let preview_frame = Url::parse("sc-preview://0123456789abcdef0123456789abcdef/a.html")
+            .expect("preview url");
+        let next_preview = Url::parse("sc-preview://fedcba9876543210fedcba9876543210/b.html")
+            .expect("preview url");
+        let external = Url::parse("https://example.com/").expect("web url");
+
+        assert!(!preview_navigation_allowed(
+            false,
+            std::slice::from_ref(&preview_frame),
+            &external
+        ));
+        assert!(preview_navigation_allowed(
+            false,
+            std::slice::from_ref(&preview_frame),
+            &next_preview
+        ));
+        assert!(preview_navigation_allowed(
+            true,
+            std::slice::from_ref(&preview_frame),
+            &external
+        ));
+    }
+}
