@@ -1069,3 +1069,181 @@ fn original_report_export_and_multireport_edit_fixtures() {
     assert_eq!(second.report, Some(edited));
     assert!(replace_report("No report here", &one, &two).is_none());
 }
+
+#[test]
+fn original_report_stream_and_invalid_json_boundaries() {
+    let plain = split_reply("Hello", false);
+    assert_eq!(
+        (plain.before.as_str(), plain.after.as_str(), plain.writing),
+        ("Hello", "", false)
+    );
+    assert!(plain.report.is_none());
+    let raw = "Intro\n```scterra-report\n{\"title\":\"Pl";
+    let parts = split_reply(raw, false);
+    assert_eq!(parts.before, "Intro");
+    assert!(parts.writing && parts.report.is_none());
+    let code = "Config:\n```json\n{\"title\": nope}\n```";
+    let parts = split_reply(code, true);
+    assert_eq!(parts.before, code);
+    assert!(parts.report.is_none() && !parts.writing);
+    let cut = "Intro\n```scterra-report\n{\"title\":\"Plan\",\"blocks\":[{\"type\":\"paragraph\",\"text\":\"One\"},{\"type\":\"list\",\"items\":[\"a\",\"b";
+    let parts = split_reply(cut, true);
+    assert!(!parts.writing);
+    assert_eq!(
+        parts.report.unwrap().blocks,
+        [
+            ReportBlock::Paragraph { text: "One".into() },
+            ReportBlock::List {
+                items: vec!["a".into(), "b".into()],
+                ordered: false
+            },
+        ]
+    );
+    assert!(!split_reply("```scterra-report\n", true).writing);
+    let quote = fenced(r#"{"title":"Plan","blocks":[{"type":"paragraph","text":"say "hi" now"}]}"#);
+    assert_eq!(split_reply(&quote, true).report.unwrap().title, "Plan");
+    let apostrophe = fenced("{\"title\":\"It\\'s\",\"blocks\":[{\"type\":\"divider\"}]}");
+    assert_eq!(split_reply(&apostrophe, true).report.unwrap().title, "It's");
+}
+
+#[test]
+fn original_miscounted_brackets_preserve_tables_and_following_text() {
+    let head = r#"{"title":"Study notes","theme":"notebook","blocks":[{"type":"heading","level":2,"text":"Key terms"},{"type":"table","headers":["Term","Definition"],"rows":[["Headway","Time between services."],["Social exclusion","Being cut off."]"#;
+    let tail = r#",{"type":"heading","level":2,"text":"Practice questions"},{"type":"quiz","items":[{"question":"Why?","answer":"Because."}]}]}"#;
+    let all = ["heading", "table", "heading", "quiz"];
+    for (closers, marks) in [
+        ("]}]}", "```"),
+        ("]}}", "````"),
+        ("]]]}", "```"),
+        ("]}", "````"),
+        ("]]}}", "```"),
+    ] {
+        let text = format!(
+            "Here are your notes.\n\n{marks}scterra-report\n{head}{closers}{tail}\n{marks}\n\nGood luck."
+        );
+        let parts = split_reply(&text, true);
+        assert_eq!(parts.before, "Here are your notes.");
+        assert_eq!(parts.after, "Good luck.");
+        let report = parts.report.unwrap();
+        assert_eq!(types(report.blocks.clone()), all);
+        assert_eq!(
+            serde_json::to_value(&report.blocks[1]).unwrap()["rows"],
+            json!([
+                ["Headway", "Time between services."],
+                ["Social exclusion", "Being cut off."]
+            ])
+        );
+    }
+    for text in [
+        format!("Notes:\n\n{head}]}}]}}{tail}"),
+        format!("Notes:\n\n```json\n{head}]}}}}{tail}\n```"),
+    ] {
+        assert_eq!(types(split_reply(&text, true).report.unwrap().blocks), all);
+    }
+    let arriving = format!("```scterra-report\n{head}]}}]}}{}", &tail[..40]);
+    let pending = split_reply(&arriving, false);
+    assert!(pending.writing && pending.report.is_none());
+    assert_eq!(
+        types(split_reply(&arriving, true).report.unwrap().blocks),
+        ["heading", "table", "heading"]
+    );
+    let early = "```scterra-report\n{\"title\":\"T\",\"blocks\":[{\"type\":\"list\",\"items\":[\"a\"]}]},{\"type\":\"paragraph\",\"text\":\"Kept\"}]}\n```";
+    assert_eq!(
+        types(split_reply(early, true).report.unwrap().blocks),
+        ["list", "paragraph"]
+    );
+    let nested = "```scterra-report\n```json\n{\"title\":\"T\",\"blocks\":[{\"type\":\"divider\"}]}\n```\n```\nDone.";
+    let parts = split_reply(nested, true);
+    assert_eq!(parts.after, "Done.");
+    assert_eq!(parts.report.unwrap().title, "T");
+    let quoted = fenced(
+        r#"{"title":"T","blocks":[{"type":"paragraph","text":"Known as "transport deserts", these areas"},{"type":"divider"}]}"#,
+    );
+    assert_eq!(
+        split_reply(&quoted, true).report.unwrap().blocks,
+        [
+            ReportBlock::Paragraph {
+                text: "Known as \"transport deserts\", these areas".into()
+            },
+            ReportBlock::Divider,
+        ]
+    );
+}
+
+#[test]
+fn original_report_presets_versions_quiz_and_sources() {
+    use scterra::reports::{presets::REPORT_PRESETS, report::THEMES};
+    let draft = |text: &str, title: &str| {
+        format!(
+            "Intro.\n{}",
+            fenced(&json!({"title":title,"blocks":[{"type":"paragraph","text":text}]}).to_string())
+        )
+    };
+    let turns = vec![
+        turn("user", "Plan it"),
+        turn("assistant", draft("One", "Plan")),
+        turn("user", revise_report_prompt("Plan", "Shorter")),
+        turn("assistant", draft("Two", "Plan")),
+        turn("assistant", draft("Other", "Something else")),
+    ];
+    assert_eq!(
+        report_versions(&turns, "Plan")
+            .iter()
+            .map(|r| r.blocks[0].clone())
+            .collect::<Vec<_>>(),
+        [
+            ReportBlock::Paragraph { text: "One".into() },
+            ReportBlock::Paragraph { text: "Two".into() }
+        ]
+    );
+    assert_eq!(
+        shown_message(&turns[2].content),
+        "Change to “Plan”: Shorter"
+    );
+    assert_eq!(shown_message("A normal question"), "A normal question");
+    let swot = preset_by_id("swot").unwrap();
+    assert_eq!(
+        shown_message(&preset_prompt(swot, "Our bakery", false)),
+        "SWOT analysis: Our bakery"
+    );
+    assert_eq!(
+        shown_message(&preset_prompt(swot, "", true)),
+        "SWOT analysis: this page"
+    );
+    assert!(
+        REPORT_PRESETS
+            .iter()
+            .all(|preset| THEMES.iter().any(|theme| theme.0 == preset.theme))
+    );
+    let quiz = to_report(r#"{"title":"T","blocks":[{"type":"flashcards","items":[{"q":"Capital of France?","a":"Paris"}]}]}"#, false).unwrap();
+    assert_eq!(
+        serde_json::to_value(&quiz.blocks).unwrap(),
+        json!([{"type":"quiz","items":[{"question":"Capital of France?","answer":"Paris"}]}])
+    );
+    assert!(
+        report_html(&quiz, "")
+            .contains("<details><summary>Capital of France?</summary><p>Paris</p></details>")
+    );
+    assert!(report_markdown(&quiz).contains("Answer: Paris"));
+    let mut report = to_report(
+        r#"{"title":"T","blocks":[{"type":"paragraph","text":"A claim [1]"}]}"#,
+        false,
+    )
+    .unwrap();
+    report.sources = Some(vec![ReportSource {
+        n: 1,
+        title: "Bus <times>".into(),
+        url: "https://example.com/bus".into(),
+    }]);
+    assert!(
+        report_html(&report, "")
+            .contains("<h2>Sources</h2><ol><li value=\"1\"><span>Bus &lt;times&gt;</span>")
+    );
+    assert!(
+        report_markdown(&report).contains("## Sources\n\n1. Bus <times> <https://example.com/bus>")
+    );
+    let rich = to_report(r#"{"kind":"<b>","title":"T","blocks":[{"type":"cards","items":[{"title":"<script>","text":"x"}]}]}"#, false).unwrap();
+    let html = report_html(&rich, "");
+    assert!(!html.contains("<script>"));
+    assert!(html.contains("&lt;script&gt;"));
+}
