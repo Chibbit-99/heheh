@@ -1002,7 +1002,7 @@ fn omnibox_tab_search_site_controls_sidebar_resize_and_flags_smoke() {
     thread::sleep(Duration::from_millis(250));
     xdotool(&["windowfocus", &window, "key", "alt+i"]);
     thread::sleep(Duration::from_millis(280));
-    xdotool(&["key", "--delay", "100", "Down", "Down", "Down", "Return"]);
+    xdotool(&["key", "--delay", "100", "Down", "Down", "Return"]);
     let ai_persisted = || {
         let data = read_profile(profile.path())?;
         data.library

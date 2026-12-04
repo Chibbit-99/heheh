@@ -234,7 +234,7 @@ fn paint_script(html: &str, fun_script: &str) -> String {
 
 const PAINT_SCRIPT: &str = r#"{
   const sidebar = (window.__scSidebar ??= (() => {
-    const state = { pressing: false, pending: null };
+    const state = { pressing: false, pending: null, lastSepTap: 0 };
     state.apply = (html) => {
       const previous = document.getElementById('workspace-name');
       const draft = previous?.value;
@@ -298,6 +298,13 @@ const PAINT_SCRIPT: &str = r#"{
         });
         sep.addEventListener('pointerdown', (e) => {
           if (e.button !== 0) return;
+          const now = Date.now();
+          if (now - state.lastSepTap < 400) {
+            state.lastSepTap = 0;
+            location.replace('https://__ACTION_HOST__/resize/__DEF_W__');
+            return;
+          }
+          state.lastSepTap = now;
           sep.focus();
           const startX = e.screenX;
           const startW = Number(sep.getAttribute('aria-valuenow')) || __DEF_W__;
@@ -588,16 +595,35 @@ wrap_keyboard_handler! {
 
     impl KeyboardHandler {
         fn on_pre_key_event(&self, _browser: Option<&mut Browser>, event: Option<&KeyEvent>, _os_event: Option<&mut sys::XEvent>, _shortcut: Option<&mut i32>) -> i32 {
-            if let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN)
-                && super::popup_overlay::handle_key_code(self.window, event.windows_key_code)
-            {
+            let Some(event) = event.filter(|e| e.type_ == KeyEventType::RAWKEYDOWN) else {
+                return 0;
+            };
+            if super::popup_overlay::handle_key_code(self.window, event.windows_key_code) {
                 return 1;
             }
-            if event.is_some_and(|event| event.type_ == KeyEventType::RAWKEYDOWN && event.windows_key_code == 27)
+            if event.windows_key_code == 27
                 && state(self.window).and_then(|window| active_chrome(&window)).is_some_and(|chrome| chrome.workspace_editor().is_some())
             {
                 enqueue(self.window, Command::EditWorkspace(None));
                 return 1;
+            }
+            if event.modifiers == 0
+                && matches!(event.windows_key_code, 37 | 39)
+                && let Some(window) = state(self.window)
+                && active_chrome(&window).is_some_and(|chrome| chrome.workspace_editor().is_none())
+            {
+                let step = if event.windows_key_code == 39 { 16 } else { -16 };
+                let next = window
+                    .borrow()
+                    .profile
+                    .lock()
+                    .ok()
+                    .filter(|p| !p.data.settings.sidebar_collapsed)
+                    .map(|p| (p.data.settings.sidebar_width + step).clamp(MIN_SIDEBAR_WIDTH, MAX_SIDEBAR_WIDTH));
+                if let Some(width) = next {
+                    enqueue(self.window, Command::ResizeSidebar(width));
+                    return 1;
+                }
             }
             0
         }

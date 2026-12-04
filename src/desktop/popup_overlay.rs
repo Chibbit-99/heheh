@@ -1100,7 +1100,7 @@ fn adjust_zoom(window: &BrowserWindow, step: Option<f64>) {
 }
 
 pub(super) fn paint_current(window: &BrowserWindow) {
-    let (frame, session, html, rows_only, flags, is_tab_search) = {
+    let (frame, session, html, rows_only, flags, is_tab_search, site_selected) = {
         let state = window.borrow();
         let Some(popup) = state.popup.as_ref() else {
             return;
@@ -1123,7 +1123,10 @@ pub(super) fn paint_current(window: &BrowserWindow) {
             .lock()
             .map(|p| p.data.settings.flags.clone())
             .unwrap_or_default();
-        let is_tab_search = matches!(popup.kind, ActiveKind::TabSearch { .. });
+        let (is_tab_search, site_selected) = match popup.kind {
+            ActiveKind::TabSearch { .. } => (true, 0),
+            ActiveKind::SiteControls { selected, .. } => (false, selected),
+        };
         let session = popup.session;
         let dark = popup.dark;
         drop(state);
@@ -1132,12 +1135,12 @@ pub(super) fn paint_current(window: &BrowserWindow) {
             let Some((full, rows)) = render_tab_search_html(window, &bounds, dark, session) else {
                 return;
             };
-            (frame, session, full, Some(rows), flags, true)
+            (frame, session, full, Some(rows), flags, true, 0)
         } else {
             let Some(full) = render_site_controls_html(window, &bounds, dark) else {
                 return;
             };
-            (frame, session, full, None, flags, false)
+            (frame, session, full, None, flags, false, site_selected)
         }
     };
     if !CefString::from(&frame.url())
@@ -1184,20 +1187,11 @@ pub(super) fn paint_current(window: &BrowserWindow) {
     } else {
         format!(
             r#"(() => {{
-  const activeHref = document.activeElement?.getAttribute?.('href');
   document.body.innerHTML = {html_json};
   const items = [...document.querySelectorAll('.popup-card a[href], .popup-card select')];
-  if (window.__scSiteSession !== {session}) {{
-    window.__scSiteSession = {session};
-    window.__scSiteIdx = 0;
-  }}
-  let restored = false;
-  if (activeHref) {{
-    const idx = items.findIndex((el) => el.getAttribute('href') === activeHref);
-    if (idx >= 0) {{ window.__scSiteIdx = idx; items[idx].focus(); restored = true; }}
-  }}
-  if (!restored && items.length > 0) {{
-    const idx = Math.min(window.__scSiteIdx || 0, items.length - 1);
+  window.__scSiteSession = {session};
+  if (items.length > 0) {{
+    const idx = Math.min({site_selected}, items.length - 1);
     window.__scSiteIdx = idx;
     items[idx].focus();
     requestAnimationFrame(() => {{
